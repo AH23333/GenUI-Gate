@@ -9,6 +9,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "devDependencies": {
+    "@genui/adapter-a2ui": "workspace:*"
+  },
   "dependencies": {
     "@genui/gate": "workspace:*",
     "@genui/ir": "workspace:*"

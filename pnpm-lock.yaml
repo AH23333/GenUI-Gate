@@ -157,6 +157,10 @@ importers:
       '@genui/ir':
         specifier: workspace:*
         version: link:../ir
+    devDependencies:
+      '@genui/adapter-a2ui':
+        specifier: workspace:*
+        version: link:../adapter-a2ui
 
   packages/proposer-example:
     dependencies:
