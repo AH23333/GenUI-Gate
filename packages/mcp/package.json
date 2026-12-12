@@ -1,0 +1,45 @@
+{
+  "name": "genui-audit-mcp",
+  "version": "0.1.0",
+  "description": "MCP server exposing GenUI Gate as a tool: let agents audit and self-fix A2UI specs before rendering.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "genui-audit-mcp": "./bin/genui-audit-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "a2ui",
+    "genui",
+    "generative-ui",
+    "agent-ui",
+    "audit",
+    "accessibility",
+    "a11y",
+    "claude",
+    "cursor"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AH23333/GenUI-Gate.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/AH23333/GenUI-Gate/issues"
+  },
+  "homepage": "https://github.com/AH23333/GenUI-Gate#readme",
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0"
+  }
+}
