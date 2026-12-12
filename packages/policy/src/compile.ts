@@ -42,6 +42,19 @@ const PROPS_FIELDS = new Set(['present', 'absent']);
 
 const NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 
+const SEVERITIES = ['info', 'warn', 'error', 'critical'] as const;
+const ACTIONS = ['pass', 'transform', 'requireApproval', 'block'] as const;
+const MODES = ['off', 'shadow', 'enforce'] as const;
+
+function readEnumField<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  for (const candidate of allowed) {
+    if (value === candidate) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 /** 编译错误（fail-closed：收集全部 issue 后抛出，gate 不吞） */
 export class PolicyCompileError extends Error {
   readonly issues: readonly PolicyIssue[];
@@ -70,6 +83,22 @@ function makeCollector(): Collector {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function reportUnknownFields(
+  value: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  layer: PolicyLayerName,
+  ruleId: string | null,
+  label: string,
+  hint: string,
+  collector: Collector,
+): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      collector.add(layer, ruleId, `${label} has unknown field "${key}" (${hint})`);
+    }
+  }
 }
 
 function validateName(value: unknown, what: string): string | null {
@@ -109,11 +138,7 @@ function validateMatch(layer: PolicyLayerName, ruleId: string, value: unknown, c
     collector.add(layer, ruleId, 'match must be an object');
     return null;
   }
-  for (const key of Object.keys(value)) {
-    if (!MATCH_FIELDS.has(key)) {
-      collector.add(layer, ruleId, `match has unknown field "${key}" (closed set: component, props)`);
-    }
-  }
+  reportUnknownFields(value, MATCH_FIELDS, layer, ruleId, 'match', 'closed set: component, props', collector);
   let component: string | null = null;
   if (value['component'] !== undefined) {
     const error = validateName(value['component'], 'match.component');
@@ -123,29 +148,53 @@ function validateMatch(layer: PolicyLayerName, ruleId: string, value: unknown, c
     }
     component = value['component'] as string;
   }
-  let present: string[] = [];
-  let absent: string[] = [];
-  if (value['props'] !== undefined) {
-    if (!isObject(value['props'])) {
-      collector.add(layer, ruleId, 'match.props must be an object');
-      return null;
-    }
-    for (const key of Object.keys(value['props'])) {
-      if (!PROPS_FIELDS.has(key)) {
-        collector.add(layer, ruleId, `match.props has unknown field "${key}" (closed set: present, absent)`);
-      }
-    }
-    const errors: string[] = [];
-    const presentResult = validateStringArray(value['props']['present'], 'match.props.present', errors);
-    const absentResult = validateStringArray(value['props']['absent'], 'match.props.absent', errors);
-    if (presentResult === null || absentResult === null) {
-      for (const message of errors) collector.add(layer, ruleId, message);
-      return null;
-    }
-    present = presentResult;
-    absent = absentResult;
+  if (value['props'] === undefined) {
+    return { component, present: [], absent: [] };
   }
-  return { component, present, absent };
+  if (!isObject(value['props'])) {
+    collector.add(layer, ruleId, 'match.props must be an object');
+    return null;
+  }
+  reportUnknownFields(value['props'], PROPS_FIELDS, layer, ruleId, 'match.props', 'closed set: present, absent', collector);
+  const errors: string[] = [];
+  const presentResult = validateStringArray(value['props']['present'], 'match.props.present', errors);
+  const absentResult = validateStringArray(value['props']['absent'], 'match.props.absent', errors);
+  if (presentResult === null || absentResult === null) {
+    for (const message of errors) collector.add(layer, ruleId, message);
+    return null;
+  }
+  return { component, present: presentResult, absent: absentResult };
+}
+
+/**
+ * fixer 三态校验：返回 undefined = 校验失败（issue 已收集，调用方须 bail）；
+ * null = 非 transform 规则无 fixer（合法）；string = fixer 名称。
+ */
+function validateFixer(action: VerdictAction, raw: unknown, layer: PolicyLayerName, ruleId: string, collector: Collector): string | null | undefined {
+  if (action === 'transform') {
+    if (raw === undefined) {
+      collector.add(layer, ruleId, 'transform rules must declare a named fixer (v2 6.4)');
+      return undefined;
+    }
+    const fixerError = validateName(raw, 'rule.fixer');
+    if (fixerError !== null) {
+      collector.add(layer, ruleId, fixerError);
+      return undefined;
+    }
+    return raw as string;
+  }
+  if (raw !== undefined) {
+    collector.add(layer, ruleId, `fixer is only allowed on transform rules (action is "${action}")`);
+    return undefined;
+  }
+  return null;
+}
+
+function validateMessage(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 200) {
+    return null;
+  }
+  return raw;
 }
 
 function validateRule(layer: PolicyLayerName, value: unknown, collector: Collector): CompiledRule | null {
@@ -153,11 +202,7 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
     collector.add(layer, null, 'rule must be an object');
     return null;
   }
-  for (const key of Object.keys(value)) {
-    if (!RULE_FIELDS.has(key)) {
-      collector.add(layer, null, `rule has unknown field "${key}" (closed field set, v2 7.2: policy documents are data, not code)`);
-    }
-  }
+  reportUnknownFields(value, RULE_FIELDS, layer, null, 'rule', 'closed field set, v2 7.2: policy documents are data, not code', collector);
   const idError = validateName(value['id'], 'rule.id');
   if (idError !== null) {
     collector.add(layer, null, idError);
@@ -168,14 +213,14 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
   const match = validateMatch(layer, ruleId, value['match'], collector);
   if (match === null) return null;
 
-  const severity = value['severity'];
-  if (severity !== 'info' && severity !== 'warn' && severity !== 'error' && severity !== 'critical') {
-    collector.add(layer, ruleId, `invalid severity "${String(severity)}"`);
+  const severity = readEnumField(value['severity'], SEVERITIES);
+  if (severity === null) {
+    collector.add(layer, ruleId, `invalid severity "${String(value['severity'])}"`);
     return null;
   }
-  const action = value['action'];
-  if (action !== 'pass' && action !== 'transform' && action !== 'requireApproval' && action !== 'block') {
-    collector.add(layer, ruleId, `invalid action "${String(action)}"`);
+  const action = readEnumField(value['action'], ACTIONS);
+  if (action === null) {
+    collector.add(layer, ruleId, `invalid action "${String(value['action'])}"`);
     return null;
   }
   if (!isValidVerdictCombo(severity, action)) {
@@ -183,13 +228,10 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
     return null;
   }
 
-  let mode: RuleMode = 'enforce';
-  if (value['mode'] !== undefined) {
-    if (value['mode'] !== 'off' && value['mode'] !== 'shadow' && value['mode'] !== 'enforce') {
-      collector.add(layer, ruleId, `invalid mode "${String(value['mode'])}" (off | shadow | enforce)`);
-      return null;
-    }
-    mode = value['mode'];
+  const mode = value['mode'] === undefined ? 'enforce' : readEnumField(value['mode'], MODES);
+  if (mode === null) {
+    collector.add(layer, ruleId, `invalid mode "${String(value['mode'])}" (off | shadow | enforce)`);
+    return null;
   }
 
   let check = 'always';
@@ -202,25 +244,11 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
     check = value['check'] as string;
   }
 
-  let fixer: string | null = null;
-  if (action === 'transform') {
-    if (value['fixer'] === undefined) {
-      collector.add(layer, ruleId, 'transform rules must declare a named fixer (v2 6.4)');
-      return null;
-    }
-    const fixerError = validateName(value['fixer'], 'rule.fixer');
-    if (fixerError !== null) {
-      collector.add(layer, ruleId, fixerError);
-      return null;
-    }
-    fixer = value['fixer'] as string;
-  } else if (value['fixer'] !== undefined) {
-    collector.add(layer, ruleId, `fixer is only allowed on transform rules (action is "${action}")`);
-    return null;
-  }
+  const fixer = validateFixer(action, value['fixer'], layer, ruleId, collector);
+  if (fixer === undefined) return null;
 
-  const message = value['message'];
-  if (typeof message !== 'string' || message.length === 0 || message.length > 200) {
+  const message = validateMessage(value['message']);
+  if (message === null) {
     collector.add(layer, ruleId, 'rule.message must be a non-empty string (<= 200 chars)');
     return null;
   }
@@ -261,6 +289,20 @@ function hashableRule(rule: CompiledRule): JsonValue {
     fixer: rule.fixer ?? null,
     message: rule.message,
   };
+}
+
+function findRelaxations(previous: CompiledRule, current: CompiledRule): string[] {
+  const relaxations: string[] = [];
+  if (ACTION_RANK[current.action] < ACTION_RANK[previous.action]) {
+    relaxations.push(`action ${previous.action} -> ${current.action}`);
+  }
+  if (SEVERITY_RANK[current.severity] < SEVERITY_RANK[previous.severity]) {
+    relaxations.push(`severity ${previous.severity} -> ${current.severity}`);
+  }
+  if (MODE_RANK[current.mode] < MODE_RANK[previous.mode]) {
+    relaxations.push(`mode ${previous.mode} -> ${current.mode}`);
+  }
+  return relaxations;
 }
 
 export interface CompilePolicyOptions {
@@ -304,16 +346,7 @@ export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions
       }
       const previous = byId.get(compiled.id);
       if (previous !== undefined) {
-        const relaxations: string[] = [];
-        if (ACTION_RANK[compiled.action] < ACTION_RANK[previous.action]) {
-          relaxations.push(`action ${previous.action} -> ${compiled.action}`);
-        }
-        if (SEVERITY_RANK[compiled.severity] < SEVERITY_RANK[previous.severity]) {
-          relaxations.push(`severity ${previous.severity} -> ${compiled.severity}`);
-        }
-        if (MODE_RANK[compiled.mode] < MODE_RANK[previous.mode]) {
-          relaxations.push(`mode ${previous.mode} -> ${compiled.mode}`);
-        }
+        const relaxations = findRelaxations(previous, compiled);
         if (relaxations.length > 0) {
           collector.add(layer, compiled.id, `rule relaxes lower layer rule "${compiled.id}" (${relaxations.join(', ')}); merge is monotone tighten-only (v2 7.1)`);
           continue;

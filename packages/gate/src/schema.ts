@@ -58,6 +58,53 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function checkEnumKeyword(value: unknown, path: string, errors: string[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length === 0) {
+    errors.push(`${path}.enum: must be a non-empty array`);
+  } else if (!value.every((candidate) => isJsonValue(candidate))) {
+    errors.push(`${path}.enum: entries must be JSON values`);
+  }
+}
+
+function checkRequiredKeyword(value: unknown, path: string, errors: string[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length === 0) {
+    errors.push(`${path}.required: must be a non-empty array`);
+  } else if (!value.every((key) => typeof key === 'string' && key.length > 0)) {
+    errors.push(`${path}.required: entries must be non-empty strings`);
+  }
+}
+
+function checkFiniteNumberKeyword(value: unknown, keyword: string, path: string, errors: string[]): void {
+  if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+    errors.push(`${path}.${keyword}: must be a finite number`);
+  }
+}
+
+function checkCountKeyword(value: unknown, keyword: string, path: string, errors: string[]): void {
+  if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 0)) {
+    errors.push(`${path}.${keyword}: must be a non-negative integer`);
+  }
+}
+
+function checkSchemaKeywords(schema: JsonSchemaSubset, path: string, errors: string[]): void {
+  const type = (schema as Record<string, unknown>)['type'];
+  if (type !== undefined && (typeof type !== 'string' || !SCHEMA_TYPES.has(type as SchemaType))) {
+    errors.push(`${path}.type: must be one of object|array|string|number|boolean|null`);
+  }
+  checkEnumKeyword(schema.enum, path, errors);
+  checkRequiredKeyword(schema.required, path, errors);
+  checkFiniteNumberKeyword(schema.minimum, 'minimum', path, errors);
+  checkFiniteNumberKeyword(schema.maximum, 'maximum', path, errors);
+  checkCountKeyword(schema.minLength, 'minLength', path, errors);
+  checkCountKeyword(schema.maxLength, 'maxLength', path, errors);
+  checkCountKeyword(schema.maxItems, 'maxItems', path, errors);
+  if (schema.additionalProperties !== undefined && schema.additionalProperties !== false) {
+    errors.push(`${path}.additionalProperties: only "false" is supported`);
+  }
+}
+
 function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number, errors: string[]): void {
   if (!isPlainObject(schema)) {
     errors.push(`${path}: schema must be an object`);
@@ -68,42 +115,7 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
       errors.push(`${path}: unsupported keyword "${key}" (subset: type/const/enum/required/properties/additionalProperties/minimum/maximum/minLength/maxLength/maxItems)`);
     }
   }
-  const type = (schema as Record<string, unknown>)['type'];
-  if (type !== undefined && (typeof type !== 'string' || !SCHEMA_TYPES.has(type as SchemaType))) {
-    errors.push(`${path}.type: must be one of object|array|string|number|boolean|null`);
-  }
-  if (schema.enum !== undefined) {
-    if (!Array.isArray(schema.enum) || schema.enum.length === 0) {
-      errors.push(`${path}.enum: must be a non-empty array`);
-    } else if (!schema.enum.every((candidate) => isJsonValue(candidate))) {
-      errors.push(`${path}.enum: entries must be JSON values`);
-    }
-  }
-  if (schema.required !== undefined) {
-    if (!Array.isArray(schema.required) || schema.required.length === 0) {
-      errors.push(`${path}.required: must be a non-empty array`);
-    } else if (!schema.required.every((key) => typeof key === 'string' && key.length > 0)) {
-      errors.push(`${path}.required: entries must be non-empty strings`);
-    }
-  }
-  if (schema.minimum !== undefined && (typeof schema.minimum !== 'number' || !Number.isFinite(schema.minimum))) {
-    errors.push(`${path}.minimum: must be a finite number`);
-  }
-  if (schema.maximum !== undefined && (typeof schema.maximum !== 'number' || !Number.isFinite(schema.maximum))) {
-    errors.push(`${path}.maximum: must be a finite number`);
-  }
-  if (schema.minLength !== undefined && (typeof schema.minLength !== 'number' || !Number.isInteger(schema.minLength) || schema.minLength < 0)) {
-    errors.push(`${path}.minLength: must be a non-negative integer`);
-  }
-  if (schema.maxLength !== undefined && (typeof schema.maxLength !== 'number' || !Number.isInteger(schema.maxLength) || schema.maxLength < 0)) {
-    errors.push(`${path}.maxLength: must be a non-negative integer`);
-  }
-  if (schema.maxItems !== undefined && (typeof schema.maxItems !== 'number' || !Number.isInteger(schema.maxItems) || schema.maxItems < 0)) {
-    errors.push(`${path}.maxItems: must be a non-negative integer`);
-  }
-  if (schema.additionalProperties !== undefined && schema.additionalProperties !== false) {
-    errors.push(`${path}.additionalProperties: only "false" is supported`);
-  }
+  checkSchemaKeywords(schema, path, errors);
   if (depth > MAX_SCHEMA_DEPTH) {
     errors.push(`${path}: schema nesting exceeds max depth ${MAX_SCHEMA_DEPTH}`);
     return;
@@ -171,6 +183,53 @@ function canonicalEqual(a: JsonValue, b: JsonValue): boolean {
   return canonicalize(a) === canonicalize(b);
 }
 
+function validateEqualityKeywords(schema: JsonSchemaSubset, value: JsonValue, path: string, issues: SchemaIssue[]): void {
+  if (schema.const !== undefined && !canonicalEqual(value, schema.const)) {
+    issues.push({ path, keyword: 'const', message: 'value does not match const' });
+  }
+  if (schema.enum !== undefined && !schema.enum.some((candidate) => canonicalEqual(value, candidate))) {
+    issues.push({ path, keyword: 'enum', message: 'value does not match any enum entry' });
+  }
+}
+
+function validateNumberBounds(schema: JsonSchemaSubset, value: number, path: string, issues: SchemaIssue[]): void {
+  if (schema.minimum !== undefined && value < schema.minimum) {
+    issues.push({ path, keyword: 'minimum', message: `value ${value} is below minimum ${schema.minimum}` });
+  }
+  if (schema.maximum !== undefined && value > schema.maximum) {
+    issues.push({ path, keyword: 'maximum', message: `value ${value} is above maximum ${schema.maximum}` });
+  }
+}
+
+function validateStringLengths(schema: JsonSchemaSubset, value: string, path: string, issues: SchemaIssue[]): void {
+  const length = codePointLength(value);
+  if (schema.minLength !== undefined && length < schema.minLength) {
+    issues.push({ path, keyword: 'minLength', message: `string length ${length} is below minLength ${schema.minLength}` });
+  }
+  if (schema.maxLength !== undefined && length > schema.maxLength) {
+    issues.push({ path, keyword: 'maxLength', message: `string length ${length} is above maxLength ${schema.maxLength}` });
+  }
+}
+
+function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string, unknown>, path: string, issues: SchemaIssue[], depth: number): void {
+  const properties = schema.properties!;
+  for (const key of schema.required ?? []) {
+    if (!Object.hasOwn(value, key)) {
+      issues.push({ path, keyword: 'required', message: `missing required property "${key}"` });
+    }
+  }
+  for (const key of Object.keys(value)) {
+    const childSchema = Object.hasOwn(properties, key) ? properties[key] : undefined;
+    if (childSchema === undefined) {
+      if (schema.additionalProperties === false) {
+        issues.push({ path: `${path}.${key}`, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
+      }
+      continue;
+    }
+    validateValue(childSchema, value[key] as JsonValue, `${path}.${key}`, issues, depth + 1);
+  }
+}
+
 function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string, issues: SchemaIssue[], depth: number): void {
   if (depth > MAX_SCHEMA_DEPTH) {
     issues.push({ path, keyword: 'type', message: `schema nesting exceeds max depth ${MAX_SCHEMA_DEPTH}` });
@@ -187,49 +246,18 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
       return;
     }
   }
-  if (schema.const !== undefined && !canonicalEqual(value, schema.const)) {
-    issues.push({ path, keyword: 'const', message: 'value does not match const' });
-  }
-  if (schema.enum !== undefined && !schema.enum.some((candidate) => canonicalEqual(value, candidate))) {
-    issues.push({ path, keyword: 'enum', message: 'value does not match any enum entry' });
-  }
+  validateEqualityKeywords(schema, value, path, issues);
   if (typeof value === 'number') {
-    if (schema.minimum !== undefined && value < schema.minimum) {
-      issues.push({ path, keyword: 'minimum', message: `value ${value} is below minimum ${schema.minimum}` });
-    }
-    if (schema.maximum !== undefined && value > schema.maximum) {
-      issues.push({ path, keyword: 'maximum', message: `value ${value} is above maximum ${schema.maximum}` });
-    }
+    validateNumberBounds(schema, value, path, issues);
   }
   if (typeof value === 'string') {
-    const length = codePointLength(value);
-    if (schema.minLength !== undefined && length < schema.minLength) {
-      issues.push({ path, keyword: 'minLength', message: `string length ${length} is below minLength ${schema.minLength}` });
-    }
-    if (schema.maxLength !== undefined && length > schema.maxLength) {
-      issues.push({ path, keyword: 'maxLength', message: `string length ${length} is above maxLength ${schema.maxLength}` });
-    }
+    validateStringLengths(schema, value, path, issues);
   }
   if (Array.isArray(value) && schema.maxItems !== undefined && value.length > schema.maxItems) {
     issues.push({ path, keyword: 'maxItems', message: `array has ${value.length} items, maxItems ${schema.maxItems}` });
   }
   if (isPlainObject(value) && schema.properties !== undefined) {
-    const properties = schema.properties;
-    for (const key of schema.required ?? []) {
-      if (!Object.hasOwn(value, key)) {
-        issues.push({ path, keyword: 'required', message: `missing required property "${key}"` });
-      }
-    }
-    for (const key of Object.keys(value)) {
-      const childSchema = Object.hasOwn(properties, key) ? properties[key] : undefined;
-      if (childSchema === undefined) {
-        if (schema.additionalProperties === false) {
-          issues.push({ path: `${path}.${key}`, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
-        }
-        continue;
-      }
-      validateValue(childSchema, value[key] as JsonValue, `${path}.${key}`, issues, depth + 1);
-    }
+    validateObjectProperties(schema, value, path, issues, depth);
   }
 }
 
