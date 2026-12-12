@@ -66,6 +66,25 @@ $ echo $?
 
 Exit codes: `0` audit passed · `1` usage / file read error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
+## The MCP server
+
+Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call the same audit as a tool and act on the structured report — generate UI, audit it, self-fix, re-audit:
+
+```json
+{
+  "mcpServers": {
+    "genui-audit": {
+      "command": "node",
+      "args": ["<path-to-this-repo>/packages/mcp/bin/genui-audit-mcp.mjs"]
+    }
+  }
+}
+```
+
+(`npx -y genui-audit-mcp` once the package is published to npm.)
+
+One tool: `audit_a2ui_spec(spec)` → the full JSON report. A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again. Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
+
 ## What it checks
 
 | Layer | Checks |
@@ -112,6 +131,7 @@ packages/
   proposer-example/ example rule proposer + closed-loop measurement rig
   demo-app/         closed-loop demo app (propose -> gate -> preview -> confirm -> revert)
   audit/            genui-audit CLI (headless report, text + --json; published as `genui-audit`)
+  mcp/              genui-audit-mcp MCP server (audit_a2ui_spec tool; zero-dep JSON-RPC over stdio)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now)
 ```
@@ -122,7 +142,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 583 tests, incl. property tests + official-corpus goldens
+pnpm test        # 614 tests, incl. property tests + official-corpus goldens
 pnpm typecheck   # tsc --noEmit (three segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
