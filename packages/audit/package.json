@@ -1,23 +1,47 @@
 {
-  "name": "@genui/audit",
+  "name": "genui-audit",
   "version": "0.1.0",
-  "description": "Headless GenUI quality report CLI: genui-audit <spec-file> (Lighthouse mode)",
+  "description": "Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit agent-emitted specs before your app renders them.",
   "license": "Apache-2.0",
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "bin": {
     "genui-audit": "./bin/genui-audit.mjs"
   },
-  "dependencies": {
+  "files": [
+    "bin",
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [
+    "a2ui",
+    "agent-ui",
+    "generative-ui",
+    "genui",
+    "accessibility",
+    "a11y",
+    "audit",
+    "linter",
+    "lighthouse",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AH23333/GenUI-Gate.git",
+    "directory": "packages/audit"
+  },
+  "bugs": {
+    "url": "https://github.com/AH23333/GenUI-Gate/issues"
+  },
+  "homepage": "https://github.com/AH23333/GenUI-Gate#readme",
+  "devDependencies": {
     "@genui/adapter-a2ui": "workspace:*",
     "@genui/gate": "workspace:*",
-    "@genui/ir": "workspace:*"
-  },
-  "devDependencies": {
+    "@genui/ir": "workspace:*",
+    "esbuild": "^0.25.0",
     "tsx": "^4.19.0"
   }
 }
