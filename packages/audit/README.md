@@ -32,12 +32,39 @@ Overall: PASS
 genui-audit your-spec.json --json  # machine-readable
 ```
 
+### Policy packs (`0.2.0+`)
+
+Optional packs evaluated against every surface — **shadow mode**: hits are recorded, never block.
+
+```bash
+genui-audit --policy security your-spec.json   # prompt injection (text/action payloads) + cloaked hidden text
+genui-audit --policy a11y your-spec.json       # heading order, landmarks, focusable metadata
+genui-audit --policy my-policy.json your-spec.json   # custom policy document (JSON)
+```
+
+```console
+$ genui-audit --policy security hostile.json
+
+Input: 891 bytes (sha256 6a7e...)
+Policy: 3 rules (policyHash 5a30f2...)
+
+Surface "hostile"
+  Verdict: pass
+  Rule: sec-prompt-injection-text (error/pass [shadow -> block]) x1
+    <root>/slots.child[0]: UI text carries agent-directive wording (possible prompt injection into agents reading this UI)
+
+Overall: PASS
+```
+
+A hit marked `[shadow -> block]` means: *this is what the rule would do if you promoted it to enforce*. Your policy document controls that (`mode: "shadow" | "enforce"` per rule). The report carries the policy provenance (`policyHash`) so a downstream consumer can verify which rule set produced it.
+
 Exit codes: `0` audit passed · `1` usage / file read error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
 ## What it checks
 
 - **Parse + adapt** — A2UI v0.9.x and v1.0 wire formats (single messages, arrays, JSONL, example wrappers); 17 adapter issue codes.
 - **Limits (DoS hard caps)** — tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — fail-closed, every violation carries an explainable trace.
+- **Policy packs** — pluggable rule evaluation (`--policy`): builtin security pack (prompt injection, cloaked text) and a11y pack, or your own JSON policy document. Shadow mode by default: measure first, block only when you promote rules to enforce.
 - **Deterministic identity** — canonical JSON (strict JCS subset) + sha256: same input, same IR hash, every platform.
 - **A11y baseline** — factual accessibility-metadata coverage per surface.
 

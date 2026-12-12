@@ -1,6 +1,6 @@
 {
   "name": "genui-audit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit agent-emitted specs before your app renders them.",
   "license": "Apache-2.0",
   "type": "module",
