@@ -93,7 +93,7 @@ One tool: `audit_a2ui_spec(spec)` → the full JSON report. A blocked verdict is
 | **Limits (DoS hard caps)** | tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — fail-closed, every violation carries an explainable trace (`ruleId` + node path + reason) |
 | **Schema + whitelist** | catalog manifest validation (props schema subset), unknown components blocked — with `GateOptions.catalog` |
 | **Budget** | max text length / list length per prop (recursive discovery, code-point counted) — always on, host-tunable |
-| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack (heading order, landmarks, interactive-focusable) in **shadow** mode — measures first, never silently blocks |
+| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack (heading order, landmarks, interactive-focusable) and a baseline security pack (prompt-injection text / action payloads, cloaked hidden text) — both in **shadow** mode: measure first, never silently block |
 | **Deterministic identity** | canonical JSON + sha256: same input, same IR hash, every platform — locked by cross-platform pipeline goldens in CI |
 | **A11y baseline** | factual accessibility-metadata coverage per surface (label / description / live region / hidden) |
 
@@ -124,7 +124,7 @@ Runtime packages currently run from the repo; they ship to npm once the API stab
 packages/
   ir/               IR model, canonical JSON, sync sha256
   gate/             limits → schema/whitelist → budget → policy → fix pipeline
-  policy/           policy compilation + baseline a11y pack (shadow mode)
+  policy/           policy compilation + baseline a11y / security packs (shadow mode)
   session/          backpressure queue + proposal state machine + local metrics
   adapter-a2ui/     A2UI message streams -> IR (official corpus as goldens)
   gate-react/       pending-inert rendering layer (React)
