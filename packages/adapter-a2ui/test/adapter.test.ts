@@ -326,3 +326,83 @@ describe('A2UISession', () => {
     expect(adaptA2UIMessages(parseA2UISpec(source).messages).surfaces).toEqual(first.surfaces);
   });
 });
+
+describe('input boundary hardening (adapter-side TD-004, v2 §14 adapter row)', () => {
+  it('rejects a cyclic createSurface.dataModel instead of hanging', () => {
+    const cyclic: Record<string, unknown> = { self: null };
+    cyclic['self'] = cyclic;
+    const session = new A2UISession();
+    session.apply({ kind: 'createSurface', payload: { surfaceId: 's', dataModel: cyclic } });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({});
+  });
+
+  it('rejects a cyclic updateDataModel.value and keeps the prior model', () => {
+    const cyclic: Record<string, unknown> = { self: null };
+    cyclic['self'] = cyclic;
+    const session = new A2UISession();
+    session.applyAll([
+      msg(CREATE_MAIN),
+      msg('{"version":"1.0","updateDataModel":{"surfaceId":"main","value":{"user":"Ada"}}}'),
+    ]);
+    session.apply({ kind: 'updateDataModel', payload: { surfaceId: 'main', value: cyclic } });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ user: 'Ada' });
+  });
+
+  it('rejects a cyclic components entry and keeps the valid ones', () => {
+    const cyclic: Record<string, unknown> = { id: 'cyc', component: 'Text' };
+    cyclic['props'] = { back: cyclic };
+    const session = new A2UISession();
+    session.apply(msg(CREATE_MAIN));
+    session.apply({
+      kind: 'updateComponents',
+      payload: {
+        surfaceId: 'main',
+        components: [cyclic, { id: 'root', component: 'Text' }],
+      },
+    });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-components']);
+    expect(snapshot.surfaces[0]!.ir).not.toBeNull();
+    expect(snapshot.surfaces[0]!.ir!.id).toBe('root');
+  });
+
+  it('rejects a component entry carrying a function-valued prop', () => {
+    const session = new A2UISession();
+    session.apply(msg(CREATE_MAIN));
+    session.apply({
+      kind: 'updateComponents',
+      payload: {
+        surfaceId: 'main',
+        components: [{ id: 'root', component: 'Button', onClick: () => 'nope' }],
+      },
+    });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-components', 'missing-root']);
+    expect(snapshot.surfaces[0]!.ir).toBeNull();
+  });
+
+  it('rejects dataModel deeper than the canonical JSON depth limit (256)', () => {
+    let deep: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) deep = { n: deep };
+    const session = new A2UISession();
+    session.apply({ kind: 'createSurface', payload: { surfaceId: 's', dataModel: deep } });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({});
+  });
+
+  it('boundary rejects are deterministic across runs', () => {
+    const run = (): string => {
+      const cyclic: Record<string, unknown> = { self: null };
+      cyclic['self'] = cyclic;
+      const session = new A2UISession();
+      session.apply({ kind: 'createSurface', payload: { surfaceId: 's', dataModel: cyclic } });
+      return JSON.stringify(session.snapshot());
+    };
+    expect(run()).toBe(run());
+  });
+});

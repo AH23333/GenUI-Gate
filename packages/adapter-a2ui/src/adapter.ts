@@ -1,4 +1,5 @@
 import type { BindingRef, IRNode, JsonObject, JsonValue } from '@genui/ir';
+import { isJsonValue } from '@genui/ir';
 import { pointerSet, PointerError } from './pointer';
 import { parseA2UISpec } from './parse';
 import type {
@@ -29,33 +30,8 @@ function clone(value: JsonValue): JsonValue {
 
 function toJsonObject(value: unknown): JsonObject | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  if (!isPlainJson(value)) return null;
+  if (!isJsonValue(value)) return null;
   return value as JsonObject;
-}
-
-function isPlainJson(value: unknown): boolean {
-  const stack: unknown[] = [value];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === null) continue;
-    if (typeof current === 'boolean' || typeof current === 'string') continue;
-    if (typeof current === 'number') {
-      if (!Number.isFinite(current)) return false;
-      continue;
-    }
-    if (typeof current !== 'object') return false;
-    if (Array.isArray(current)) {
-      for (const item of current) stack.push(item);
-      continue;
-    }
-    const proto = Object.getPrototypeOf(current);
-    if (proto !== Object.prototype && proto !== null) return false;
-    const keys = Object.keys(current);
-    for (let i = keys.length - 1; i >= 0; i--) {
-      stack.push((current as Record<string, unknown>)[keys[i]!]);
-    }
-  }
-  return true;
 }
 
 function collectBindings(value: unknown, source: string, out: BindingRef[]): void {
@@ -439,7 +415,7 @@ export class A2UISession {
       return;
     }
     const value = payload['value'];
-    if (value !== undefined && !isPlainJson(value)) {
+    if (value !== undefined && !isJsonValue(value)) {
       this.pushIssue(message, {
         code: 'invalid-data-model',
         message: '"updateDataModel.value" is not a plain JSON value',
@@ -521,6 +497,15 @@ export class A2UISession {
         this.pushIssue(message, {
           code: 'invalid-components',
           message: 'components entry is not a JSON object',
+          surfaceId: state.surfaceId,
+        });
+        continue;
+      }
+      if (!isJsonValue(entry)) {
+        this.pushIssue(message, {
+          code: 'invalid-components',
+          message:
+            'components entry is not plain JSON (cycle, non-JSON value, or depth over 256)',
           surfaceId: state.surfaceId,
         });
         continue;
