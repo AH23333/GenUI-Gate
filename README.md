@@ -136,6 +136,7 @@ packages/
   policy/           policy compilation + baseline a11y / security packs (shadow mode)
   session/          backpressure queue + proposal state machine + local metrics
   timetravel/       time-travel debugger core (timeline, snapshot diffs, step replay)
+  tx/               @genui/tx agent action transactions (hash-chained evidence ledger first)
   adapter-a2ui/     A2UI message streams -> IR (official corpus as goldens)
   gate-react/       pending-inert rendering layer (React)
   proposer-example/ example rule proposer + closed-loop measurement rig
