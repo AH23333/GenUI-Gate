@@ -2,9 +2,9 @@
 
 **A deterministic quality and accessibility gate for agent-generated UI.** Protocol-agnostic, A2UI first. Apache-2.0, no telemetry, no accounts.
 
-Agents increasingly emit UI declarations (A2UI and friends) that hosts render directly. Nothing in that pipeline answers: *is this structure sound? how big is it? can it hurt the host? is it accessible?* GenUI Gate answers those questions deterministically — think ESLint + Lighthouse for agent UI, plus a runtime gate (roadmap).
+Agents increasingly emit UI declarations (A2UI and friends) that hosts render directly. Nothing in that pipeline answers: *is this structure sound? how big is it? can it hurt the host? is it accessible?* GenUI Gate answers those questions deterministically — think ESLint + Lighthouse for agent UI, plus a runtime gate: proposals are previewed inert, confirmed, and can be rolled back.
 
-> Status: M0 (headless reporter). Internal design docs are Chinese for now; English docs land with the 0.x releases.
+> Status: M1 (embeddable runtime gate). Internal design docs are Chinese for now; English docs land with the 0.x releases.
 
 <!-- Demo GIF lands here once recorded:
 ![genui-audit demo](docs/demo.gif)
@@ -12,8 +12,12 @@ Agents increasingly emit UI declarations (A2UI and friends) that hosts render di
 
 ## The CLI in 30 seconds
 
+```bash
+npm i -g genui-audit
+```
+
 ```console
-$ node packages/audit/bin/genui-audit.mjs official-samples/live-invitation-builder.json
+$ genui-audit official-samples/live-invitation-builder.json
 
 GenUI Gate audit report
 =======================
@@ -36,7 +40,7 @@ Overall: PASS
 And when a spec goes wrong — a 33-deep card stack, exactly the DoS shape limits exist for:
 
 ```console
-$ node packages/audit/bin/genui-audit.mjs too-deep.json
+$ genui-audit too-deep.json
 
 GenUI Gate audit report
 =======================
@@ -60,69 +64,76 @@ $ echo $?
 2
 ```
 
-## Quick start
-
-Requires Node >= 20 and pnpm 11 (M0 runs from the repo; `npm i -g genui-audit` lands with the first release).
-
-```bash
-git clone https://github.com/AH23333/GenUI-Gate.git genui-gate
-cd genui-gate
-pnpm install
-
-# audit any A2UI spec: single message, message array, JSONL, or example wrapper
-node packages/audit/bin/genui-audit.mjs your-spec.json        # text report
-node packages/audit/bin/genui-audit.mjs your-spec.json --json # machine-readable
-```
-
 Exit codes: `0` audit passed · `1` usage / file read error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
-## What it checks today (M0)
+## What it checks
 
 | Layer | Checks |
 |---|---|
 | **Parse + adapt** | A2UI v0.9.x and v1.0 wire formats (JSONL, arrays, example wrappers); 17 adapter issue codes: missing/duplicate component ids, dangling child refs, reference cycles, invalid envelopes, bad JSON pointers... |
 | **Limits (DoS hard caps)** | tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — fail-closed, every violation carries an explainable trace (`ruleId` + node path + reason) |
+| **Schema + whitelist** | catalog manifest validation (props schema subset), unknown components blocked — with `GateOptions.catalog` |
+| **Budget** | max text length / list length per prop (recursive discovery, code-point counted) — always on, host-tunable |
+| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack (heading order, landmarks, interactive-focusable) in **shadow** mode — measures first, never silently blocks |
 | **Deterministic identity** | canonical JSON + sha256: same input, same IR hash, every platform — locked by cross-platform pipeline goldens in CI |
-| **A11y baseline** | factual accessibility-metadata coverage per surface (label / description / live region / hidden) — policy rules land in M1 |
+| **A11y baseline** | factual accessibility-metadata coverage per surface (label / description / live region / hidden) |
 
 The whole official A2UI fixture corpus (53 examples, v0.9.1 + v1.0) is embedded as a golden test set — every one parses, adapts, and audits deterministically.
 
+## The runtime gate (M1)
+
+The CLI audits a spec offline; the runtime gate does the same job inside a host that renders agent UI live:
+
+- **`@genui/session`** — a protocol-agnostic session layer: bounded frame queue with backpressure (overflow drops oldest + resync flag, oversized/invalid frames isolated at the door), a proposal state machine (`stage → confirm → revert`, single-writer, poisoned-snapshot detection), arbitration (user-lock outranks everything), path-keyed tree diff, and local metrics (interaction classes, rollback accounting, false-green risk) with zero network egress.
+- **`@genui/gate-react`** — pending-inert rendering: proposals render inside an `inert` boundary ("review before it goes live"), `GateSurface` composes applied / staged / denied states, confirmation happens outside the inert zone. Controller is React-free and testable headlessly.
+- **`@genui/demo-app`** — a closed-loop demo: propose → gate → inert preview → confirm → revert, with a local devtools panel (`pnpm demo` → http://localhost:4173). Zero telemetry, verified.
+
+Runtime packages currently run from the repo; they ship to npm once the API stabilizes.
+
 ## Determinism is the product
 
-- Core packages (`ir`, `gate`, `adapter`) are **zero-dependency, pure, synchronous** — no `Date.now()`, no `Math.random()`, no locale-sensitive comparison.
+- Core packages (`ir`, `gate`, `policy`, `session`) are **zero-dependency, pure, synchronous** — no `Date.now()`, no `Math.random()`, no locale-sensitive comparison.
 - Canonical JSON is a strict JCS (RFC 8785) subset; sha256 is a pure-TS implementation cross-checked against NIST vectors and `node:crypto`.
 - All tree traversal uses explicit stacks — a 10k-deep tree cannot overflow the call stack.
-- The full pipeline (parse → adapt → hash → gate) over the whole official corpus is digest-pinned; CI re-verifies identical hashes on ubuntu/windows × Node 20/22.
+- The full pipeline (parse → adapt → hash → gate) over the whole official corpus is digest-pinned; CI re-verifies identical hashes on ubuntu/windows.
 - Bench (A6 budget, 500 nodes / depth 12): `gate()` p99 **0.81 ms** against a **5 ms** budget, no memoization needed.
+- Failure behavior is goldens-tested: a five-package failure matrix (gate / session / policy / proposer / demo) pins exact outcomes for every failure row — fail-closed, never fail-dead.
 
 ## Repository layout
 
 ```
 packages/
-  ir/             IR model, canonical JSON, sync sha256
-  gate/           limits enforcement + verdict aggregation
-  adapter-a2ui/   A2UI message streams -> IR (official corpus as goldens)
-  audit/          genui-audit CLI (headless report, text + --json)
-scripts/
-  bench-gate.ts   A6 budget bench (deterministic 500-node/depth-12 tree)
-docs/             product design, execution log, pitfalls (Chinese for now)
+  ir/               IR model, canonical JSON, sync sha256
+  gate/             limits → schema/whitelist → budget → policy → fix pipeline
+  policy/           policy compilation + baseline a11y pack (shadow mode)
+  session/          backpressure queue + proposal state machine + local metrics
+  adapter-a2ui/     A2UI message streams -> IR (official corpus as goldens)
+  gate-react/       pending-inert rendering layer (React)
+  proposer-example/ example rule proposer + closed-loop measurement rig
+  demo-app/         closed-loop demo app (propose -> gate -> preview -> confirm -> revert)
+  audit/            genui-audit CLI (headless report, text + --json; published as `genui-audit`)
+scripts/            bench-gate / bench-session (A6 budget benches)
+docs/               product design, execution log, pitfalls (Chinese for now)
 ```
 
 ## Development
 
+Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
+
 ```bash
 pnpm install     # install
-pnpm test        # 188 tests, incl. property tests + official-corpus goldens
-pnpm typecheck   # tsc --noEmit
+pnpm test        # 583 tests, incl. property tests + official-corpus goldens
+pnpm typecheck   # tsc --noEmit (three segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
+pnpm demo        # closed-loop demo app at http://localhost:4173
 ```
 
 ## Roadmap
 
 - **M0 (done)** — headless reporter: `genui-audit` CLI, deterministic pipeline, official-corpus goldens, bench.
-- **M1** — policy engine (a11y rule pack: heading structure / landmarks / focus order, per-rule `off|shadow|enforce`), session + runtime gate, pending-inert, spec rollback.
-- **M2** — framework integration (`gate-react`), public *GenUI accessibility field survey* built with this CLI.
+- **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y pack in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert, local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens.
+- **M2** — public *GenUI accessibility field survey* built with this CLI; a11y rule pack expansion + enforce paths; real-browser (Playwright) verification of inert behavior; additional protocol adapters.
 
 Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).
 
