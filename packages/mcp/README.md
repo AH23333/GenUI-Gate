@@ -7,8 +7,8 @@
 | | |
 |---|---|
 | **Tool** | `audit_a2ui_spec` |
-| **Input** | `spec` (string) — A2UI spec text: a single message object, an array of messages, or newline-delimited JSONL (same formats as the [`genui-audit` CLI](../audit)) |
-| **Output** | The full audit report as JSON (see `genui-audit --json`) |
+| **Input** | `spec` (string) — A2UI spec text: a single message object, an array of messages, or newline-delimited JSONL (same formats as the [`genui-audit` CLI](../audit))<br>`policy` (optional string) — builtin pack evaluated against every surface: `"a11y"` (baseline accessibility) or `"security"` (prompt injection + cloaked text). Both record shadow hits into `ruleHits` (entries carry `shadow: true` + `shadowAction`) without blocking. |
+| **Output** | The full audit report as JSON (see `genui-audit --json`); with `policy` set, the report carries a `policy` provenance object (`policyHash`, `ruleCount`) |
 
 ## Install
 
@@ -53,7 +53,7 @@ From the repo (unpublished / development):
 - Spec size cap: 16 MiB per call (matches the CLI).
 - Protocol versions supported: `2024-11-05`, `2025-03-26`, `2025-06-18`; unknown versions fall back to `2024-11-05`.
 - Parse errors in the *spec* are audit findings (fail-closed, in-band), not tool errors.
-- Wrong tool usage (unknown tool, non-string `spec`, oversized input) is a JSON-RPC `-32602` error.
+- Wrong tool usage (unknown tool, non-string `spec`, unknown `policy` value, oversized input) is a JSON-RPC `-32602` error.
 - Deterministic: same spec in, byte-identical report out.
 
 ## License

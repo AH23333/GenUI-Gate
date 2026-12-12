@@ -27,6 +27,11 @@ export function renderText(report: AuditReport): string {
   lines.push('=======================');
   lines.push('');
   lines.push(`Input: ${report.inputBytes} bytes (sha256 ${report.inputSha256})`);
+  if (report.policy !== undefined) {
+    lines.push(
+      `Policy: ${report.policy.ruleCount} rules (policyHash ${safeText(report.policy.policyHash)})`,
+    );
+  }
   lines.push('');
   lines.push(
     `Surfaces: ${report.surfaceCount} (${report.liveSurfaceCount} live), ` +
@@ -68,7 +73,9 @@ function pushSurface(lines: string[], surface: SurfaceAudit): void {
 }
 
 function pushRuleHit(lines: string[], hit: RuleHit): void {
-  lines.push(`  Rule: ${hit.ruleId} (${hit.severity}/${hit.action}) x${hit.count}`);
+  const shadowSuffix =
+    hit.shadow === true && hit.shadowAction !== undefined ? ` [shadow -> ${hit.shadowAction}]` : '';
+  lines.push(`  Rule: ${hit.ruleId} (${hit.severity}/${hit.action}${shadowSuffix}) x${hit.count}`);
   for (const sample of hit.samples) {
     lines.push(`    ${safeText(sample.nodePath)}: ${safeText(sample.message)}`);
   }

@@ -41,6 +41,7 @@
     "@genui/adapter-a2ui": "workspace:*",
     "@genui/gate": "workspace:*",
     "@genui/ir": "workspace:*",
+    "@genui/policy": "workspace:*",
     "esbuild": "^0.25.0",
     "tsx": "^4.19.0"
   }

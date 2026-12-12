@@ -31,7 +31,12 @@ export const TOOL_DESCRIPTION =
   'Run the GenUI Gate audit on an A2UI spec: parse, adapt to IR, deterministic rule checks, and ' +
   'accessibility coverage. Returns a JSON report with per-surface verdicts (pass/warn/block), rule ' +
   'violations with node paths, adapter issues, and a11y stats. A blocked verdict is not a tool ' +
-  'error: read the ruleHits, fix the spec, and call again.';
+  'error: read the ruleHits, fix the spec, and call again. Optional policy: "a11y" (baseline ' +
+  'accessibility) or "security" (prompt injection + cloaked text) — both record shadow hits ' +
+  '(ruleHits with shadow/shadowAction) without blocking.';
+
+/** Builtin policy pack names accepted by the tool's optional `policy` argument. */
+export type PolicyPackName = 'a11y' | 'security';
 
 type JsonObject = Record<string, unknown>;
 
@@ -40,7 +45,7 @@ export interface McpServerDeps {
   serverName: string;
   serverVersion: string;
   maxSpecBytes: number;
-  auditSpec: (raw: string) => AuditReport;
+  auditSpec: (raw: string, policy: PolicyPackName | undefined) => AuditReport;
 }
 
 const PARSE_ERROR = -32700;
@@ -176,7 +181,16 @@ function handleToolsCall(
   if (spec.length > deps.maxSpecBytes) {
     return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${spec.length} bytes, over the ${deps.maxSpecBytes} byte limit`);
   }
-  const report = deps.auditSpec(spec);
+  const rawPolicy: unknown = argsObj?.['policy'];
+  let policy: PolicyPackName | undefined;
+  if (rawPolicy === undefined) {
+    policy = undefined;
+  } else if (rawPolicy === 'a11y' || rawPolicy === 'security') {
+    policy = rawPolicy;
+  } else {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y" or "security"');
+  }
+  const report = deps.auditSpec(spec, policy);
   const result: McpToolsCallResult = {
     content: [{ type: 'text', text: JSON.stringify(report) }],
   };
@@ -194,6 +208,11 @@ function toolDescriptor(): McpToolDescriptor {
           type: 'string',
           description:
             'A2UI spec text: a single message object, an array of messages, or newline-delimited JSONL — the same formats the genui-audit CLI accepts.',
+        },
+        policy: {
+          type: 'string',
+          description:
+            'Optional policy pack evaluated against every surface: "a11y" (baseline accessibility) or "security" (prompt injection + cloaked text). Shadow hits are recorded into ruleHits without blocking.',
         },
       },
       required: ['spec'],

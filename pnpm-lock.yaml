@@ -53,6 +53,9 @@ importers:
       '@genui/ir':
         specifier: workspace:*
         version: link:../ir
+      '@genui/policy':
+        specifier: workspace:*
+        version: link:../policy
       esbuild:
         specifier: ^0.25.0
         version: 0.25.0

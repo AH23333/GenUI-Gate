@@ -6,6 +6,7 @@ import { sha256Hex, specHash } from '@genui/ir';
 import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
 import type {
   A11yBaseline,
+  AuditOptions,
   AuditReport,
   IssueGroup,
   RuleHit,
@@ -75,12 +76,14 @@ function groupTrace(trace: TraceEntry[]): RuleHit[] {
   for (const entry of trace) {
     let hit = byRuleId.get(entry.ruleId);
     if (hit === undefined) {
+      const shadow = entry.shadowAction !== undefined;
       hit = {
         ruleId: entry.ruleId,
         severity: entry.severity,
         action: entry.action,
         count: 0,
         samples: [],
+        ...(shadow ? { shadow: true, shadowAction: entry.shadowAction } : {}),
       };
       byRuleId.set(entry.ruleId, hit);
       hits.push(hit);
@@ -117,8 +120,11 @@ function groupIssues(issues: AdapterIssue[]): {
 /**
  * One-shot audit: A2UI spec text → deterministic quality report
  * (parse + adapt + gate + factual a11y coverage). Pure, no I/O.
+ * Optional `options.policy` injects a policy evaluator per surface
+ * (shadow hits are recorded into ruleHits with `shadow: true`; verdict
+ * semantics unchanged — v2 §7.3).
  */
-export function audit(rawInput: string): AuditReport {
+export function audit(rawInput: string, options: AuditOptions = {}): AuditReport {
   const text = rawInput.startsWith('\uFEFF') ? rawInput.slice(1) : rawInput;
   const inputSha256 = sha256Hex(text);
   const inputBytes = new TextEncoder().encode(text).length;
@@ -145,7 +151,10 @@ export function audit(rawInput: string): AuditReport {
       maxDepth = stats.maxDepth;
       a11y = stats.a11y;
       irHash = specHash(surface.ir);
-      const gateResult = gate(surface.ir);
+      const gateResult = gate(
+        surface.ir,
+        options.policy !== undefined ? { policy: options.policy } : {},
+      );
       verdict = gateResult.verdict;
       ruleHits = groupTrace(gateResult.trace);
     }
@@ -172,6 +181,7 @@ export function audit(rawInput: string): AuditReport {
   return {
     inputSha256,
     inputBytes,
+    ...(options.policyMeta !== undefined ? { policy: options.policyMeta } : {}),
     surfaceCount: surfaces.length,
     liveSurfaceCount,
     blockedSurfaceCount,

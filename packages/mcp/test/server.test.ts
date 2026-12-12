@@ -78,7 +78,7 @@ const realDeps: McpServerDeps = {
   serverName: 'real-server',
   serverVersion: '0.0.0-test',
   maxSpecBytes: MAX_SPEC_BYTES,
-  auditSpec: audit,
+  auditSpec: (raw) => audit(raw),
 };
 
 function send(payload: unknown, deps: McpServerDeps = stubDeps): JsonRpcResponse | undefined {
@@ -187,6 +187,10 @@ describe('handleMcpLine: tools/list', () => {
       type: 'object',
       properties: {
         spec: {
+          type: 'string',
+          description: expect.any(String),
+        },
+        policy: {
           type: 'string',
           description: expect.any(String),
         },
@@ -322,6 +326,63 @@ describe('handleMcpLine: tools/call', () => {
       ),
     );
     expect(exactly.content).toHaveLength(1);
+  });
+});
+
+describe('handleMcpLine: tools/call policy argument', () => {
+  it('passes the optional policy pack through to the audit dependency', () => {
+    const calls: Array<[string, string | undefined]> = [];
+    const recordingDeps: McpServerDeps = {
+      ...stubDeps,
+      auditSpec: (raw, policy) => {
+        calls.push([raw, policy]);
+        return STUB_REPORT;
+      },
+    };
+    callResult(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: 'x', policy: 'security' } },
+        },
+        recordingDeps,
+      ),
+    );
+    expect(calls).toEqual([['x', 'security']]);
+    callResult(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: 'y' } },
+        },
+        recordingDeps,
+      ),
+    );
+    expect(calls[1]).toEqual(['y', undefined]);
+  });
+
+  it('rejects an unknown policy pack with -32602', () => {
+    const res = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: TOOL_NAME, arguments: { spec: 'x', policy: 'nope' } },
+      }),
+    );
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('policy');
+  });
+
+  it('lists the optional policy property in the tool schema without making it required', () => {
+    const res = listResult(send({ jsonrpc: '2.0', id: 4, method: 'tools/list' }));
+    const tool = res.tools[0]!;
+    expect(tool.inputSchema.properties['policy']).toBeDefined();
+    expect(tool.inputSchema.required).toEqual(['spec']);
   });
 });
 
