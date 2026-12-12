@@ -66,6 +66,14 @@ $ echo $?
 
 Exit codes: `0` audit passed · `1` usage / file read error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
+Optional policy packs (shadow mode — hits are recorded, never block):
+
+```bash
+genui-audit --policy security spec.json   # prompt injection (text/action payloads) + cloaked hidden text
+genui-audit --policy a11y spec.json       # heading order, landmarks, focusable
+genui-audit --policy my-policy.json spec.json   # custom policy document (JSON)
+```
+
 ## The MCP server
 
 Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call the same audit as a tool and act on the structured report — generate UI, audit it, self-fix, re-audit:
@@ -83,7 +91,7 @@ Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call t
 
 (`npx -y genui-audit-mcp` once the package is published to npm.)
 
-One tool: `audit_a2ui_spec(spec)` → the full JSON report. A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again. Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
+One tool: `audit_a2ui_spec(spec, policy?)` → the full JSON report (`policy`: optional `"a11y"` / `"security"` pack, same shadow semantics as the CLI flag). A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again. Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
 
 ## What it checks
 
@@ -142,7 +150,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 614 tests, incl. property tests + official-corpus goldens
+pnpm test        # 647 tests, incl. property tests + official-corpus goldens
 pnpm typecheck   # tsc --noEmit (three segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
