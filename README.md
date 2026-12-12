@@ -112,6 +112,7 @@ The whole official A2UI fixture corpus (53 examples, v0.9.1 + v1.0) is embedded 
 The CLI audits a spec offline; the runtime gate does the same job inside a host that renders agent UI live:
 
 - **`@genui/session`** — a protocol-agnostic session layer: bounded frame queue with backpressure (overflow drops oldest + resync flag, oversized/invalid frames isolated at the door), a proposal state machine (`stage → confirm → revert`, single-writer, poisoned-snapshot detection), arbitration (user-lock outranks everything), path-keyed tree diff, and local metrics (interaction classes, rollback accounting, false-green risk) with zero network egress.
+- **`@genui/timetravel`** — the time-travel debugger core: a tamper-evident commit timeline over session snapshots (per-entry hash re-verification), arbitrary two-point tree diffs, and step-by-step forward/backward replay. Pure functions, JSON-serializable output — ready for MCP tools and devtools panels.
 - **`@genui/gate-react`** — pending-inert rendering: proposals render inside an `inert` boundary ("review before it goes live"), `GateSurface` composes applied / staged / denied states, confirmation happens outside the inert zone. Controller is React-free and testable headlessly.
 - **`@genui/demo-app`** — a closed-loop demo: propose → gate → inert preview → confirm → revert, with a local devtools panel (`pnpm demo` → http://localhost:4173). Zero telemetry, verified.
 
@@ -134,6 +135,7 @@ packages/
   gate/             limits → schema/whitelist → budget → policy → fix pipeline
   policy/           policy compilation + baseline a11y / security packs (shadow mode)
   session/          backpressure queue + proposal state machine + local metrics
+  timetravel/       time-travel debugger core (timeline, snapshot diffs, step replay)
   adapter-a2ui/     A2UI message streams -> IR (official corpus as goldens)
   gate-react/       pending-inert rendering layer (React)
   proposer-example/ example rule proposer + closed-loop measurement rig

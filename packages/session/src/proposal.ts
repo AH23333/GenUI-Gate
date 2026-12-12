@@ -272,6 +272,17 @@ export class ProposalSession {
     return this.currentApplied(this.zoneState(zone));
   }
 
+  /**
+   * 全量快照历史（时间旅行调试器消费面，commit 序最旧→最新）：
+   * - 含 cursor 之后的重做尾巴（revert 只移 cursor 不剪 ring）——完整时间线；
+   * - 返回数组副本（快照对象本身不可变），外部修改不影响 ring；
+   * - 无 commit 的 zone 返回空数组；applied 下标 = getRevertDepth()（cursor 即 applied 下标）。
+   */
+  getHistory(zone: string): readonly CommittedProposal[] {
+    assertZone(zone);
+    return [...this.zoneState(zone).ring];
+  }
+
   /** 可回滚深度（cursor）：再深即 no-snapshot */
   getRevertDepth(zone: string): number {
     assertZone(zone);

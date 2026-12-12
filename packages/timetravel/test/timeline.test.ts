@@ -1,0 +1,207 @@
+import type { GateResult, VerdictAction } from '@genui/gate';
+import { specHash } from '@genui/ir';
+import type { IRNode, JsonObject } from '@genui/ir';
+import { ProposalSession } from '@genui/session';
+import type { CommittedProposal } from '@genui/session';
+import { describe, expect, it } from 'vitest';
+import {
+  buildTimeline,
+  diffAt,
+  diffBetween,
+  stepDiffs,
+} from '../src/timeline';
+
+function node(
+  id: string,
+  type: string,
+  props: JsonObject = {},
+  slots: Record<string, IRNode[]> = {},
+): IRNode {
+  return { id, type, props, slots };
+}
+
+function mkGate(ir: IRNode, verdict: VerdictAction, trace: GateResult['trace'] = []): GateResult {
+  return { ir, verdict, trace };
+}
+
+const ZONE = 'surface-a';
+
+// 三棵递进树：T1 两节点 → T2 改一节点 → T3 换根组件 + footer 槽
+const T1 = node('t1', 'Column', { v: 1 }, { default: [node('t1a', 'Text', { c: 'x' })] });
+const T2 = node('t2', 'Column', { v: 1 }, { default: [node('t2a', 'Text', { c: 'y' })] });
+const T3 = node('t3', 'Stack', { v: 3 }, { footer: [node('t3a', 'Text')] });
+
+/** 提交 trees 序列，返回 history（真实 session 全链路，非手搓快照） */
+function commitAll(trees: readonly IRNode[]): readonly CommittedProposal[] {
+  const session = new ProposalSession();
+  for (const tree of trees) {
+    session.stage(ZONE, mkGate(tree, 'pass'));
+    const result = session.commit(ZONE, { confirmed: true, focusHint: `hint-${tree.id}` });
+    expect(result.status).toBe('committed');
+  }
+  return session.getHistory(ZONE);
+}
+
+describe('buildTimeline', () => {
+  it('空历史 → 空时间线，tampered false', () => {
+    expect(buildTimeline([])).toEqual({ entries: [], tampered: false });
+  });
+
+  it('三提交黄金：字段精确 + 首条整树 added', () => {
+    const history = commitAll([T1, T2, T3]);
+    const timeline = buildTimeline(history);
+    expect(timeline.tampered).toBe(false);
+    expect(timeline.entries.length).toBe(3);
+
+    const first = timeline.entries[0]!;
+    expect(first.index).toBe(0);
+    expect(first.proposalId).toBe('p1');
+    expect(first.zone).toBe(ZONE);
+    expect(first.seq).toBe(1);
+    // commit 也消费一个 seq（committedSeq），下一提案 seq=3——既有语义
+    expect(first.committedSeq).toBe(2);
+    expect(first.verdict).toBe('pass');
+    expect(first.irPrimeHash).toBe(specHash(T1));
+    expect(first.integrity).toBe('verified');
+    // T1 两节点 vs 空：全 added
+    expect(first.diffCounts).toEqual({ added: 2, removed: 0, changed: 0, unchanged: 0 });
+    expect(first.focusHint).toBe('hint-t1');
+
+    const second = timeline.entries[1]!;
+    expect(second.proposalId).toBe('p3');
+    expect(second.committedSeq).toBe(4);
+    expect(second.irPrimeHash).toBe(specHash(T2));
+    // T1→T2：根 unchanged，子节点同路径 changed
+    expect(second.diffCounts).toEqual({ added: 0, removed: 0, changed: 1, unchanged: 1 });
+
+    const third = timeline.entries[2]!;
+    expect(third.irPrimeHash).toBe(specHash(T3));
+    // T2→T3：根路径 changed（Column→Stack），旧 default 子 removed，新 footer 子 added
+    expect(third.diffCounts).toEqual({ added: 1, removed: 1, changed: 1, unchanged: 0 });
+  });
+
+  it('防投毒：irPrime 与 irPrimeHash 失配 → 该条 tampered，其余照常入线', () => {
+    const history = commitAll([T1, T2, T3]);
+    const badTree = node('evil', 'Column', { v: 999 }, { extra: [node('e1', 'Text')] });
+    const tamperedSnap: CommittedProposal = { ...history[1]!, irPrime: badTree };
+    const timeline = buildTimeline([history[0]!, tamperedSnap, history[2]!]);
+    expect(timeline.tampered).toBe(true);
+    expect(timeline.entries[0]!.integrity).toBe('verified');
+    expect(timeline.entries[1]!.integrity).toBe('tampered');
+    // tampered 条目的 diff 仍现算（调试器展示「被改成什么样」）
+    expect(timeline.entries[1]!.diffCounts.added).toBeGreaterThan(0);
+    expect(timeline.entries[2]!.integrity).toBe('verified');
+  });
+
+  it('flaggedTrace / shadowTrace 计数口径', () => {
+    const session = new ProposalSession();
+    const trace: GateResult['trace'] = [
+      { ruleId: 'r-hit', severity: 'error', action: 'block', nodePath: '<root>', message: 'hit' },
+      { ruleId: 'r-shadow', severity: 'warn', action: 'pass', nodePath: '<root>', message: 'shadow', shadowAction: 'block' },
+      { ruleId: 'arbitration.user', severity: 'info', action: 'pass', nodePath: '<root>', message: 'arb' },
+    ];
+    session.stage(ZONE, mkGate(T1, 'pass', trace));
+    session.commit(ZONE, { confirmed: true });
+    const timeline = buildTimeline(session.getHistory(ZONE));
+    expect(timeline.entries[0]!.flaggedTrace).toBe(1);
+    expect(timeline.entries[0]!.shadowTrace).toBe(1);
+  });
+
+  it('输出 JSON 可序列化（MCP 工具就绪）+ 确定性 ×100', () => {
+    const run = (): string => JSON.stringify(buildTimeline(commitAll([T1, T2, T3])));
+    const golden = run();
+    for (let i = 0; i < 100; i++) {
+      expect(run()).toBe(golden);
+    }
+    expect(JSON.parse(golden).entries.length).toBe(3);
+  });
+});
+
+describe('diffAt', () => {
+  it('首条 = 整树 vs 空（全 added 路径）', () => {
+    const history = commitAll([T1]);
+    const diff = diffAt(history, 0);
+    expect(diff.added).toEqual(['<root>', '<root>/slots.default[0]']);
+    expect(diff.unchangedCount).toBe(0);
+  });
+
+  it('中间条 fresh 重 diff（revert 后基线过期的宿主侧重算，KAN-025 ⑥）', () => {
+    const history = commitAll([T1, T2, T3]);
+    const diff = diffAt(history, 1);
+    expect(diff.changed).toEqual(['<root>/slots.default[0]']);
+    expect(diff.unchangedCount).toBe(1);
+  });
+
+  it('越界 / 非整数下标 → RangeError fail-loud', () => {
+    const history = commitAll([T1, T2]);
+    expect(() => diffAt(history, -1)).toThrow(RangeError);
+    expect(() => diffAt(history, 2)).toThrow(RangeError);
+    expect(() => diffAt(history, 0.5)).toThrow(RangeError);
+    expect(() => diffAt([], 0)).toThrow(RangeError);
+  });
+});
+
+describe('diffBetween', () => {
+  it('正向跨点：T1 → T3 与逐步 diff 的复合一致', () => {
+    const history = commitAll([T1, T2, T3]);
+    const direct = diffBetween(history, 0, 2);
+    // T1 根 Column → T3 根 Stack：根 changed，default 子 removed，footer 子 added
+    expect(direct.changed).toEqual(['<root>']);
+    expect(direct.removed).toEqual(['<root>/slots.default[0]']);
+    expect(direct.added).toEqual(['<root>/slots.footer[0]']);
+  });
+
+  it('方向性：反向 = 正向的 added/removed 对调', () => {
+    const history = commitAll([T1, T2, T3]);
+    const forward = diffBetween(history, 1, 2);
+    const backward = diffBetween(history, 2, 1);
+    expect(backward.added).toEqual(forward.removed);
+    expect(backward.removed).toEqual(forward.added);
+    expect(backward.changed).toEqual(forward.changed);
+  });
+
+  it('from === to → 全 unchanged', () => {
+    const history = commitAll([T1, T2]);
+    const diff = diffBetween(history, 1, 1);
+    expect(diff).toEqual({ added: [], removed: [], changed: [], unchangedCount: 2 });
+  });
+
+  it('越界 → RangeError', () => {
+    const history = commitAll([T1]);
+    expect(() => diffBetween(history, 0, 1)).toThrow(RangeError);
+    expect(() => diffBetween(history, 1, 0)).toThrow(RangeError);
+  });
+});
+
+describe('stepDiffs', () => {
+  it('正向逐步：N 步 = N 个 diff，相邻步与 diffAt 一致', () => {
+    const history = commitAll([T1, T2, T3]);
+    const steps = stepDiffs(history, 0, 2);
+    expect(steps.length).toBe(2);
+    expect(steps[0]).toEqual(diffAt(history, 1));
+    expect(steps[1]).toEqual(diffAt(history, 2));
+  });
+
+  it('反向逐步：撤销方向，steps[i] 指向被撤销前状态', () => {
+    const history = commitAll([T1, T2, T3]);
+    const steps = stepDiffs(history, 2, 0);
+    expect(steps.length).toBe(2);
+    // 撤销 T3：从 T3 回到 T2
+    expect(steps[0]).toEqual(diffBetween(history, 2, 1));
+    expect(steps[1]).toEqual(diffBetween(history, 1, 0));
+  });
+
+  it('from === to → 空数组；单步边界', () => {
+    const history = commitAll([T1, T2]);
+    expect(stepDiffs(history, 1, 1)).toEqual([]);
+    expect(stepDiffs(history, 0, 1).length).toBe(1);
+    expect(stepDiffs(history, 1, 0).length).toBe(1);
+  });
+
+  it('越界 → RangeError', () => {
+    const history = commitAll([T1]);
+    expect(() => stepDiffs(history, -1, 0)).toThrow(RangeError);
+    expect(() => stepDiffs(history, 0, -1)).toThrow(RangeError);
+    expect(() => stepDiffs([], 0, 0)).toThrow(RangeError);
+  });
+});

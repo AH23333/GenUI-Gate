@@ -189,6 +189,18 @@ importers:
         specifier: workspace:*
         version: link:../ir
 
+  packages/timetravel:
+    dependencies:
+      '@genui/gate':
+        specifier: workspace:*
+        version: link:../gate
+      '@genui/ir':
+        specifier: workspace:*
+        version: link:../ir
+      '@genui/session':
+        specifier: workspace:*
+        version: link:../session
+
 packages:
 
   '@ampproject/remapping@2.3.0':

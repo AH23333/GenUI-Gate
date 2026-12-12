@@ -1,0 +1,152 @@
+import type { VerdictAction } from '@genui/gate';
+import { specHash } from '@genui/ir';
+import { diffTrees } from '@genui/session';
+import type { CommittedProposal, ProposalDiff } from '@genui/session';
+
+/**
+ * 时间旅行调试器核心（拓宽方向第二批 ①，KAN-036）。
+ *
+ * 消费 `ProposalSession.getHistory()` 的环形快照（commit 边界，KAN-025），
+ * 提供三件事：
+ * 1. **防投毒时间线**——逐条重算 specHash(irPrime) 与快照自带 irPrimeHash
+ *    对账（调试时校验；revert 时校验在 session 层，KAN-025 ③——纵深双防线）；
+ * 2. **任意两点 diff**——fresh 重 diff（KAN-025 ⑥「diff 过期由宿主重 diff」
+ *    的宿主侧实现：revert 后 staged.diff 基线过期，本模块始终现算）；
+ * 3. **逐步回放**——from→to 的每一步 diff 序列（正向 = 应用方向，
+ *    反向 = 回滚将撤销的内容）。
+ *
+ * 全纯函数、确定性（无时钟无随机）、输出 JSON 可序列化（MCP 工具就绪）。
+ */
+
+export interface TimelineDiffCounts {
+  readonly added: number;
+  readonly removed: number;
+  readonly changed: number;
+  readonly unchanged: number;
+}
+
+export interface TimelineEntry {
+  /** 在传入 history 数组中的下标（0 起，最旧为 0） */
+  readonly index: number;
+  readonly proposalId: string;
+  readonly zone: string;
+  readonly seq: number;
+  readonly committedSeq: number;
+  readonly verdict: VerdictAction;
+  readonly irPrimeHash: string;
+  /** specHash(irPrime) 与快照 irPrimeHash 对账结果 */
+  readonly integrity: 'verified' | 'tampered';
+  /** 相对前一条快照的 diff 计数；首条 = 整树 vs 空（全部 added） */
+  readonly diffCounts: TimelineDiffCounts;
+  /** trace 中 action ≠ pass 的条目数（真正动了手的检查） */
+  readonly flaggedTrace: number;
+  /** trace 中携带 shadowAction 的条目数（v2 §7.3 影子命中） */
+  readonly shadowTrace: number;
+  readonly focusHint: string | null;
+}
+
+export interface Timeline {
+  readonly entries: readonly TimelineEntry[];
+  /** 任一条 tampered 即 true */
+  readonly tampered: boolean;
+}
+
+function counts(diff: ProposalDiff): TimelineDiffCounts {
+  return {
+    added: diff.added.length,
+    removed: diff.removed.length,
+    changed: diff.changed.length,
+    unchanged: diff.unchangedCount,
+  };
+}
+
+function assertIndex(history: readonly CommittedProposal[], index: number, name: string): void {
+  if (!Number.isInteger(index) || index < 0 || index >= history.length) {
+    throw new RangeError(`${name} ${index} out of range (history length ${history.length})`);
+  }
+}
+
+/**
+ * 防投毒时间线。history = `session.getHistory(zone)`（commit 序，最旧→最新）。
+ * 空历史 → 空时间线（tampered false）。
+ */
+export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
+  const entries: TimelineEntry[] = [];
+  let tampered = false;
+  for (let i = 0; i < history.length; i++) {
+    const snap = history[i]!;
+    const integrity = specHash(snap.irPrime) === snap.irPrimeHash ? 'verified' : 'tampered';
+    if (integrity === 'tampered') tampered = true;
+    const previous = i > 0 ? history[i - 1]!.irPrime : null;
+    // tampered 快照照常入线（调试器要展示「哪条被动手脚」，不是吞掉）
+    const diff = diffTrees(previous, snap.irPrime);
+    let flaggedTrace = 0;
+    let shadowTrace = 0;
+    for (const entry of snap.trace) {
+      if (entry.action !== 'pass') flaggedTrace += 1;
+      if (entry.shadowAction !== undefined) shadowTrace += 1;
+    }
+    entries.push({
+      index: i,
+      proposalId: snap.id,
+      zone: snap.zone,
+      seq: snap.seq,
+      committedSeq: snap.committedSeq,
+      verdict: snap.verdict,
+      irPrimeHash: snap.irPrimeHash,
+      integrity,
+      diffCounts: counts(diff),
+      flaggedTrace,
+      shadowTrace,
+      focusHint: snap.focusHint,
+    });
+  }
+  return { entries, tampered };
+}
+
+/** 第 index 条相对前一条的 fresh diff（首条 = 整树 vs 空） */
+export function diffAt(history: readonly CommittedProposal[], index: number): ProposalDiff {
+  assertIndex(history, index, 'index');
+  const previous = index > 0 ? history[index - 1]!.irPrime : null;
+  return diffTrees(previous, history[index]!.irPrime);
+}
+
+/**
+ * 任意两点 diff（方向性）：diffBetween(a, b) = 从 a 走到 b 会发生什么。
+ * from > to 合法 = 反向（回滚将撤销的内容）；from === to → 全 unchanged。
+ */
+export function diffBetween(
+  history: readonly CommittedProposal[],
+  fromIndex: number,
+  toIndex: number,
+): ProposalDiff {
+  assertIndex(history, fromIndex, 'fromIndex');
+  assertIndex(history, toIndex, 'toIndex');
+  return diffTrees(history[fromIndex]!.irPrime, history[toIndex]!.irPrime);
+}
+
+/**
+ * 逐步回放：从 fromIndex 走到 toIndex 的每步 diff。
+ * 正向（from < to）：steps[i] = 第 fromIndex+i → fromIndex+i+1 条的 diff；
+ * 反向（from > to）：steps[i] = 撤销第 fromIndex-i 条（diff 指向被撤销前的状态）；
+ * from === to → 空数组。
+ */
+export function stepDiffs(
+  history: readonly CommittedProposal[],
+  fromIndex: number,
+  toIndex: number,
+): readonly ProposalDiff[] {
+  assertIndex(history, fromIndex, 'fromIndex');
+  assertIndex(history, toIndex, 'toIndex');
+  const steps: ProposalDiff[] = [];
+  if (fromIndex <= toIndex) {
+    for (let i = fromIndex; i < toIndex; i++) {
+      steps.push(diffTrees(history[i]!.irPrime, history[i + 1]!.irPrime));
+    }
+  } else {
+    for (let i = fromIndex; i > toIndex; i--) {
+      steps.push(diffTrees(history[i]!.irPrime, history[i - 1]!.irPrime));
+    }
+  }
+  return steps;
+}
