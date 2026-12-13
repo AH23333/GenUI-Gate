@@ -1,7 +1,7 @@
 {
   "name": "@genui/tx",
   "version": "0.1.0",
-  "description": "Agent action transactions: hash-chained evidence ledger (stage/commit/rollback semantics to follow)",
+  "description": "Agent action transactions: hash-chained evidence ledger, TxSession state machine, batch all-or-nothing, restore-and-resume",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./src/index.ts",

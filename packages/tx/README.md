@@ -77,9 +77,27 @@ const result = await session.commit();
 // { status: 'apply-failed', compensated: 2, orphaned: 0, ... }
 ```
 
+## Slice 4: ledger persistence — restore and resume
+
+`TxLedger.fromEntries(entries)` adopts a previously persisted chain and continues appending from its tip:
+
+- **Shape check → chain check → adoption** — every entry must be a well-formed chain entry, and the full hash chain must verify *before* anything is adopted. Extending an untrusted chain would vouch for a forged history; a broken chain is refused with its `firstBrokenIndex` in the error.
+- **Shallow-copy adoption** — entries are adopted as plain snapshots (same semantics as `getEntries()`), so the restored ledger never aliases the caller's array.
+- **Forensic continuity, not state revival** — the chain keeps its evidence and seq/prevHash linkage across restarts, but a resumed `TxSession`'s transaction stack starts empty: compensating a pre-restart action requires its live implementation, which a new process does not have. tx ids restart at `t1` per session — the same id in two sessions is disambiguated by on-chain position.
+- **A new session on a restored ledger just works** — stage/commit/rollback continue the chain (`seq` picks up where the disk left off), and `rollback` only ever touches *this* session's transactions.
+
+```ts
+const disk = JSON.stringify(ledgerA.getEntries());          // persist
+const ledgerB = TxLedger.fromEntries(JSON.parse(disk));     // restart
+const sessionB = new TxSession({ ledger: ledgerB });        // resume
+
+sessionB.stage(moreWork);
+await sessionB.commit(); // seq continues from the tip; verifyChain() still ok
+```
+
 ## Roadmap
 
-- **Slice 4+** — async action cancellation (AbortToken), ledger persistence helpers (chain continuation via `tip()`), MCP exposure of chain forensics.
+- **Slice 5+** — async action cancellation (AbortToken), MCP exposure of chain forensics, full session-state rebuild from a chain (needs an action resolver).
 
 ## License
 
