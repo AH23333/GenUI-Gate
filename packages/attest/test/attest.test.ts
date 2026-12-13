@@ -1,0 +1,218 @@
+﻿import { generateKeyPairSync } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { canonicalHash, isJsonValue, type IRNode, type JsonValue } from '@genui/ir';
+import type { GateResult } from '@genui/gate';
+import { TxLedger, verifyChain } from '@genui/tx';
+import {
+  ATTESTATION_FORMAT_VERSION,
+  attestationSigningPayload,
+  generateAttestationKeyPair,
+  isAttestation,
+  signVerdict,
+  verifyAttestation,
+  type VerdictAttestation,
+} from '../src';
+
+const IR: IRNode = { id: 'n1', type: 'Text', props: { text: 'hello' }, slots: {} };
+const IR_ALT: IRNode = { id: 'n1', type: 'Text', props: { text: 'world' }, slots: {} };
+
+function gateResult(verdict: GateResult['verdict'] = 'pass', ir: IRNode = IR): GateResult {
+  return { ir, verdict, trace: [] };
+}
+
+const KEY = generateAttestationKeyPair();
+
+describe('attestation keys', () => {
+  it('generates ed25519 PEM key pairs', () => {
+    expect(KEY.publicKeyPem).toMatch(/^-----BEGIN PUBLIC KEY-----\n/);
+    expect(KEY.privateKeyPem).toMatch(/^-----BEGIN PRIVATE KEY-----\n/);
+  });
+
+  it('generates a fresh pair per call', () => {
+    const other = generateAttestationKeyPair();
+    expect(other.publicKeyPem).not.toBe(KEY.publicKeyPem);
+    expect(other.privateKeyPem).not.toBe(KEY.privateKeyPem);
+  });
+});
+
+describe('signVerdict', () => {
+  it('binds gate version, policy hash, IR hash, and verdict', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    expect(attestation.formatVersion).toBe(ATTESTATION_FORMAT_VERSION);
+    expect(attestation.gateVersion).toBe('1.2.3');
+    expect(attestation.irHash).toBe(canonicalHash(IR as unknown as JsonValue));
+    expect(attestation.verdict).toBe('pass');
+    expect(attestation.policyHash).toBeNull();
+    expect(attestation.signature.length).toBeGreaterThan(0);
+  });
+
+  it('embeds the policy hash when provided', () => {
+    const policyHash = 'a'.repeat(64);
+    const attestation = signVerdict(gateResult('requireApproval'), {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+      policyHash,
+    });
+    expect(attestation.policyHash).toBe(policyHash);
+    expect(attestation.verdict).toBe('requireApproval');
+  });
+
+  it('is deterministic: same key and inputs always produce the same signature', () => {
+    const first = signVerdict(gateResult('block'), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    for (let i = 0; i < 50; i += 1) {
+      const again = signVerdict(gateResult('block'), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+      expect(again).toEqual(first);
+    }
+  });
+
+  it('signs different IRs differently', () => {
+    const a = signVerdict(gateResult('pass', IR), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const b = signVerdict(gateResult('pass', IR_ALT), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    expect(a.irHash).not.toBe(b.irHash);
+    expect(a.signature).not.toBe(b.signature);
+  });
+
+  it('fails loud on an unparseable private key', () => {
+    expect(() =>
+      signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: 'not a pem' }),
+    ).toThrowError(/parseable signing key/);
+  });
+
+  it('fails loud on an empty gate version', () => {
+    expect(() => signVerdict(gateResult(), { gateVersion: '', privateKeyPem: KEY.privateKeyPem })).toThrowError(
+      /gateVersion/,
+    );
+  });
+});
+
+describe('attestationSigningPayload', () => {
+  it('serializes the signed fields in a fixed positional order', () => {
+    const attestation = signVerdict(gateResult('pass'), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    expect(attestationSigningPayload(attestation)).toBe(
+      `[${ATTESTATION_FORMAT_VERSION},"1.2.3","${canonicalHash(IR as unknown as JsonValue)}","pass",null]`,
+    );
+  });
+});
+
+describe('verifyAttestation', () => {
+  it('accepts a genuine attestation with the matching public key', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const check = verifyAttestation(attestation, KEY.publicKeyPem);
+    expect(check).toEqual({ ok: true, attestation });
+  });
+
+  it('survives a JSON round-trip (consumers receive attestations as JSON)', () => {
+    const attestation = signVerdict(gateResult('transform'), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const parsed = JSON.parse(JSON.stringify(attestation)) as VerdictAttestation;
+    expect(verifyAttestation(parsed, KEY.publicKeyPem).ok).toBe(true);
+  });
+
+  it('rejects a different key pair', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const stranger = generateAttestationKeyPair();
+    const check = verifyAttestation(attestation, stranger.publicKeyPem);
+    expect(check.ok).toBe(false);
+    if (!check.ok) expect(check.reason).toBe('bad-signature');
+  });
+
+  const SIGNED = signVerdict(gateResult('pass', IR), {
+    gateVersion: '1.2.3',
+    privateKeyPem: KEY.privateKeyPem,
+    policyHash: 'a'.repeat(64),
+  });
+
+  const TAMPER_CASES: ReadonlyArray<{ label: string; mutate: (a: VerdictAttestation) => VerdictAttestation }> = [
+    { label: 'verdict', mutate: (a) => ({ ...a, verdict: 'block' }) },
+    { label: 'irHash', mutate: (a) => ({ ...a, irHash: 'b'.repeat(64) }) },
+    { label: 'gateVersion', mutate: (a) => ({ ...a, gateVersion: '9.9.9' }) },
+    { label: 'policyHash', mutate: (a) => ({ ...a, policyHash: 'c'.repeat(64) }) },
+    { label: 'policyHash dropped', mutate: (a) => ({ ...a, policyHash: null }) },
+  ];
+
+  for (const { label, mutate } of TAMPER_CASES) {
+    it(`detects tampering with ${label}`, () => {
+      const check = verifyAttestation(mutate(SIGNED), KEY.publicKeyPem);
+      expect(check.ok).toBe(false);
+      if (!check.ok) expect(check.reason).toBe('bad-signature');
+    });
+  }
+
+  const FORMAT_CASES: ReadonlyArray<unknown> = [
+    null,
+    'a string',
+    42,
+    {},
+    { ...SIGNED, formatVersion: 2 },
+    { ...SIGNED, gateVersion: '' },
+    { ...SIGNED, verdict: 'explode' },
+    { ...SIGNED, policyHash: 7 },
+    { ...SIGNED, signature: '' },
+  ];
+
+  for (const [index, value] of FORMAT_CASES.entries()) {
+    it(`rejects malformed attestation #${index} without throwing`, () => {
+      const check = verifyAttestation(value, KEY.publicKeyPem);
+      expect(check.ok).toBe(false);
+      if (!check.ok) expect(check.reason).toBe('bad-format');
+    });
+  }
+
+  it('enforces the expected IR binding', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    expect(verifyAttestation(attestation, KEY.publicKeyPem, { irHash: canonicalHash(IR as unknown as JsonValue) }).ok).toBe(true);
+    const mismatch = verifyAttestation(attestation, KEY.publicKeyPem, { irHash: canonicalHash(IR_ALT as unknown as JsonValue) });
+    expect(mismatch.ok).toBe(false);
+    if (!mismatch.ok) {
+      expect(mismatch.reason).toBe('binding-mismatch');
+      expect(mismatch.message).toContain('bound to ir');
+    }
+  });
+
+  it('enforces the expected gate version binding', () => {
+    const mismatch = verifyAttestation(SIGNED, KEY.publicKeyPem, { gateVersion: '0.0.1' });
+    expect(mismatch.ok).toBe(false);
+    if (!mismatch.ok) expect(mismatch.reason).toBe('binding-mismatch');
+  });
+
+  it('enforces the expected policy hash binding', () => {
+    expect(verifyAttestation(SIGNED, KEY.publicKeyPem, { policyHash: 'a'.repeat(64) }).ok).toBe(true);
+    const wrong = verifyAttestation(SIGNED, KEY.publicKeyPem, { policyHash: 'd'.repeat(64) });
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) expect(wrong.reason).toBe('binding-mismatch');
+    const unsigned = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const expectedPolicy = verifyAttestation(unsigned, KEY.publicKeyPem, { policyHash: 'a'.repeat(64) });
+    expect(expectedPolicy.ok).toBe(false);
+    if (!expectedPolicy.ok) expect(expectedPolicy.message).toContain('without a policy');
+  });
+
+  it('fails loud on an unparseable public key', () => {
+    expect(() => verifyAttestation(SIGNED, 'not a pem')).toThrowError(/parseable verification key/);
+  });
+
+  it('comes back in-band when the verify primitive itself rejects the inputs', () => {
+    // An x25519 public key parses as a key but cannot verify signatures; the
+    // primitive throws and the checker degrades to bad-signature.
+    const { publicKey } = generateKeyPairSync('x25519');
+    const x25519Pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const check = verifyAttestation(SIGNED, x25519Pem);
+    expect(check.ok).toBe(false);
+    if (!check.ok) expect(check.reason).toBe('bad-signature');
+  });
+});
+
+describe('attestation portability', () => {
+  it('is a JSON value (ledger- and wire-compatible)', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    expect(isJsonValue(attestation)).toBe(true);
+  });
+
+  it('travels through a tx ledger entry and verifies on the far side', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const ledger = new TxLedger();
+    ledger.append('gate-attested', { attestation } as unknown as JsonValue);
+    expect(verifyChain(ledger.getEntries())).toEqual({ ok: true, firstBrokenIndex: null });
+    const entry = ledger.getEntries()[0]!;
+    const recovered = (entry.payload as unknown as { attestation: VerdictAttestation }).attestation;
+    expect(verifyAttestation(recovered, KEY.publicKeyPem)).toEqual({ ok: true, attestation });
+  });
+});

@@ -1,0 +1,14 @@
+{
+  "name": "@genui/attest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Signed verdict attestations ('Verified by GenUI-Gate'): ed25519 signatures binding gate version + policy hash + IR hash + verdict, verifiable by any consumer without trusting the producer",
+  "license": "Apache-2.0",
+  "type": "module",
+  "devDependencies": {
+    "@genui/gate": "workspace:*",
+    "@genui/ir": "workspace:*",
+    "@genui/tx": "workspace:*",
+    "tsx": "^4.19.0"
+  }
+}
