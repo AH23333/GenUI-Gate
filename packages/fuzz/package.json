@@ -1,0 +1,20 @@
+{
+  "name": "@genui/fuzz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Continuous fuzzing harness for the hostile input surfaces (ir/gate/adapter/audit/mcp/tx/session) - deterministic seeding, corpus mutation, findings as artifacts",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "fuzz": "tsx src/main.ts"
+  },
+  "devDependencies": {
+    "@genui/adapter-a2ui": "workspace:*",
+    "@genui/gate": "workspace:*",
+    "@genui/ir": "workspace:*",
+    "@genui/policy": "workspace:*",
+    "@genui/session": "workspace:*",
+    "@genui/tx": "workspace:*",
+    "tsx": "^4.19.0"
+  }
+}

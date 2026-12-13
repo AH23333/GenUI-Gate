@@ -33,5 +33,8 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Fuzz smoke
+        run: pnpm fuzz --iterations 1000 --seconds 60 --no-artifacts
+
       - name: Coverage
         run: pnpm coverage

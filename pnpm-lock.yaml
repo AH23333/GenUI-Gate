@@ -127,6 +127,30 @@ importers:
         specifier: ^4.19.0
         version: 4.23.15
 
+  packages/fuzz:
+    devDependencies:
+      '@genui/adapter-a2ui':
+        specifier: workspace:*
+        version: link:../adapter-a2ui
+      '@genui/gate':
+        specifier: workspace:*
+        version: link:../gate
+      '@genui/ir':
+        specifier: workspace:*
+        version: link:../ir
+      '@genui/policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@genui/session':
+        specifier: workspace:*
+        version: link:../session
+      '@genui/tx':
+        specifier: workspace:*
+        version: link:../tx
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+
   packages/gate:
     dependencies:
       '@genui/ir':

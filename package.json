@@ -16,6 +16,7 @@
     "e2e": "pnpm --filter @genui/e2e test",
     "demo": "pnpm --filter @genui/demo-app demo",
     "coverage": "vitest run --coverage",
+    "fuzz": "pnpm --filter @genui/fuzz fuzz",
     "bench": "tsx scripts/bench-gate.ts",
     "bench:session": "tsx scripts/bench-session.ts"
   },

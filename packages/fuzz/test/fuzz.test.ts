@@ -1,0 +1,252 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { isJsonValue } from '@genui/ir';
+import { loadCorpusTexts } from '../src/corpus';
+import { mutateText, randomJsonValue, randomText } from '../src/gen';
+import { seedRng } from '../src/rng';
+import {
+  InvariantViolation,
+  makeIterationInput,
+  runFuzzTarget,
+  type FuzzTarget,
+  type RunOptions,
+} from '../src/runner';
+import { FUZZ_TARGETS } from '../src/targets';
+
+const SMOKE_OPTIONS = (iterations: number): RunOptions => ({
+  seed: 'fuzz-smoke',
+  iterations,
+  timeBudgetMs: 10_000,
+  corpusTexts: loadCorpusTexts(),
+});
+
+describe('rng', () => {
+  it('same seed produces identical sequences; different seeds diverge', () => {
+    const a = seedRng('seed', 'a', '0');
+    const b = seedRng('seed', 'a', '0');
+    const c = seedRng('seed', 'a', '1');
+    for (let i = 0; i < 16; i++) {
+      expect(a.nextUint32()).toBe(b.nextUint32());
+    }
+    const first = a.nextUint32();
+    const other = c.nextUint32();
+    expect(first).not.toBe(other);
+  });
+
+  it('int/pick respect bounds and fail loud on misuse', () => {
+    const rng = seedRng('bounds');
+    expect(rng.int(1)).toBe(0);
+    for (let i = 0; i < 64; i++) {
+      const value = rng.int(100);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(100);
+    }
+    expect(() => rng.int(0)).toThrow(RangeError);
+    expect(() => rng.pick([])).toThrow(RangeError);
+    expect(rng.pick([7])).toBe(7);
+  });
+});
+
+describe('gen', () => {
+  it('randomJsonValue respects the depth bound and produces JSON-safe values', () => {
+    const measure = (value: unknown, depth: number): number => {
+      let max = depth;
+      if (Array.isArray(value)) {
+        for (const entry of value) {
+          const child = measure(entry, depth + 1);
+          if (child > max) max = child;
+        }
+        return max;
+      }
+      if (typeof value === 'object' && value !== null) {
+        const entries: unknown[] = Object.values(value as Record<string, unknown>);
+        for (const entry of entries) {
+          const child = measure(entry, depth + 1);
+          if (child > max) max = child;
+        }
+      }
+      return max;
+    };
+    for (let i = 0; i < 30; i++) {
+      const value = randomJsonValue(seedRng('depth-test', String(i)), 5);
+      // maxDepth bounds the recursive container nesting; the terminal "atom"
+      // may itself be a flat number array, hence the +1
+      expect(measure(value, 0)).toBeLessThanOrEqual(6);
+      // valid JSON by construction: stringify→parse→stringify is stable
+      // (identity modulo -0, whose sign JSON cannot carry by design)
+      const text = JSON.stringify(value);
+      expect(JSON.stringify(JSON.parse(text))).toBe(text);
+    }
+  });
+
+  it('mutateText is deterministic and stays in the string domain', () => {
+    const text = '{"a":[1,2,3],"b":"x"}';
+    const first = mutateText(seedRng('mut', '0'), text, 5);
+    const second = mutateText(seedRng('mut', '0'), text, 5);
+    expect(first).toBe(second);
+    expect(typeof first).toBe('string');
+    expect(mutateText(seedRng('mut', '1'), '', 8)).toBeTypeOf('string');
+  });
+
+  it('randomText produces the requested length', () => {
+    const text = randomText(seedRng('text'), 100);
+    expect(text).toHaveLength(100);
+  });
+});
+
+describe('harness mechanics', () => {
+  const tempDirs: string[] = [];
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const invariantCanary: FuzzTarget = {
+    name: 'canary-invariant',
+    description: 'throws InvariantViolation every iteration',
+    input: 'value',
+    allowedErrors: [],
+    run: () => {
+      throw new InvariantViolation('boom');
+    },
+  };
+
+  it('iteration input derivation is a pure function of seed/target/index', () => {
+    const options: RunOptions = { seed: 'pure', iterations: 4, timeBudgetMs: 60_000 };
+    for (const target of FUZZ_TARGETS) {
+      for (let index = 0; index < 4; index++) {
+        const first = makeIterationInput(target, options, index);
+        const second = makeIterationInput(target, options, index);
+        expect(second).toEqual(first);
+        if (target.input === 'text') {
+          expect(typeof first).toBe('string');
+        } else {
+          // structured JSON value: a bare string atom is legal here, a raw
+          // corpus mutation is not — both must still be JSON-safe
+          expect(isJsonValue(first)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('InvariantViolation is recorded as an invariant finding', () => {
+    const result = runFuzzTarget(invariantCanary, { seed: 's', iterations: 3, timeBudgetMs: 60_000 });
+    expect(result.iterations).toBe(3);
+    expect(result.findings).toHaveLength(3);
+    expect(result.findings[0]!.kind).toBe('invariant');
+    expect(result.findings[0]!.message).toBe('boom');
+  });
+
+  it('non-declared errors are unexpected-throw findings; string throws included', () => {
+    const typeErrorCanary: FuzzTarget = {
+      name: 'canary-type',
+      description: 'throws TypeError every iteration',
+      input: 'value',
+      allowedErrors: [],
+      run: () => {
+        throw new TypeError('nope');
+      },
+    };
+    const result = runFuzzTarget(typeErrorCanary, { seed: 's', iterations: 1, timeBudgetMs: 60_000 });
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]!.kind).toBe('unexpected-throw');
+    expect(result.findings[0]!.errorName).toBe('TypeError');
+
+    const stringCanary: FuzzTarget = {
+      name: 'canary-string',
+      description: 'throws a bare string every iteration',
+      input: 'value',
+      allowedErrors: [],
+      run: () => {
+        throw 'oops';
+      },
+    };
+    const stringResult = runFuzzTarget(stringCanary, { seed: 's', iterations: 1, timeBudgetMs: 60_000 });
+    expect(stringResult.findings).toHaveLength(1);
+    expect(stringResult.findings[0]!.kind).toBe('unexpected-throw');
+    expect(stringResult.findings[0]!.errorName).toBe('string');
+  });
+
+  it('declared allowed errors are not findings', () => {
+    const allowedCanary: FuzzTarget = {
+      name: 'canary-allowed',
+      description: 'throws a declared RangeError every iteration',
+      input: 'value',
+      allowedErrors: [RangeError],
+      run: () => {
+        throw new RangeError('declared fail-loud');
+      },
+    };
+    const result = runFuzzTarget(allowedCanary, { seed: 's', iterations: 5, timeBudgetMs: 60_000 });
+    expect(result.findings).toHaveLength(0);
+    expect(result.iterations).toBe(5);
+  });
+
+  it('findings are persisted as JSON artifacts with repro fields', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genui-fuzz-artifacts-'));
+    tempDirs.push(dir);
+    const result = runFuzzTarget(invariantCanary, {
+      seed: 'artifact-seed',
+      iterations: 1,
+      timeBudgetMs: 60_000,
+      artifactDir: dir,
+    });
+    expect(result.findings).toHaveLength(1);
+    const files = readdirSync(dir);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^canary-invariant-0-[0-9a-f]{12}\.json$/);
+    const artifact = JSON.parse(readFileSync(join(dir, files[0]!), 'utf8')) as Record<string, unknown>;
+    expect(artifact['target']).toBe('canary-invariant');
+    expect(artifact['index']).toBe(0);
+    expect(artifact['kind']).toBe('invariant');
+    expect(artifact['message']).toBe('boom');
+  });
+
+  it('zero iterations and the time budget both stop the loop', () => {
+    const zero = runFuzzTarget(invariantCanary, { seed: 's', iterations: 0, timeBudgetMs: 60_000 });
+    expect(zero.iterations).toBe(0);
+    expect(zero.findings).toHaveLength(0);
+
+    const passive: FuzzTarget = {
+      name: 'canary-passive',
+      description: 'accepts everything (busy loop fodder)',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const budgeted = runFuzzTarget(passive, { seed: 's', iterations: 1_000_000, timeBudgetMs: 5 });
+    expect(budgeted.iterations).toBeGreaterThan(0);
+    expect(budgeted.iterations).toBeLessThan(1_000_000);
+  });
+});
+
+describe('seed corpus', () => {
+  it('loads the 53 official fixtures as non-empty texts', () => {
+    const texts = loadCorpusTexts();
+    expect(texts.length).toBeGreaterThanOrEqual(50);
+    for (const text of texts) {
+      expect(typeof text).toBe('string');
+      expect(text.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('fuzz smoke: every target under a small deterministic budget', () => {
+  it('target registry is well-formed with unique names', () => {
+    const names = FUZZ_TARGETS.map((target) => target.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const target of FUZZ_TARGETS) {
+      expect(target.input === 'text' || target.input === 'value').toBe(true);
+      expect(target.description.length).toBeGreaterThan(0);
+    }
+  });
+
+  for (const target of FUZZ_TARGETS) {
+    it(`smoke: ${target.name} (40 iterations, seed fuzz-smoke)`, () => {
+      const result = runFuzzTarget(target, SMOKE_OPTIONS(40));
+      expect(result.iterations).toBe(40);
+      expect(result.findings).toEqual([]);
+    });
+  }
+});
