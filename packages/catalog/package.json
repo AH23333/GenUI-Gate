@@ -1,0 +1,16 @@
+{
+  "name": "@genui/catalog",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Catalog manifest generator: derives gate Catalog propsSchema subsets from host TypeScript Props types (ts-morph) - replaces the hand-written catalog onboarding step",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "catalog": "tsx src/main.ts"
+  },
+  "devDependencies": {
+    "@genui/gate": "workspace:*",
+    "ts-morph": "^28.0.0",
+    "tsx": "^4.19.0"
+  }
+}

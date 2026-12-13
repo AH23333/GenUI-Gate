@@ -10,6 +10,7 @@ build/
 # test / coverage
 coverage/
 .vitest/
+.vrp/
 *.lcov
 test-results/
 playwright-report/

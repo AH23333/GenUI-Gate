@@ -1,0 +1,88 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { validateCatalog, type Catalog } from '@genui/gate';
+import { runCatalogCli } from '../src';
+import { CORE, cleanupTempDirs, makeIo, makeTempDir } from './helpers';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+afterEach(cleanupTempDirs);
+
+describe('catalog CLI', () => {
+  it('writes a JSON manifest to --out', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const { io, captured } = makeIo();
+    const outPath = join(dir, 'catalog.json');
+    const code = runCatalogCli([join(dir, 'entry.ts'), '--json', '--out', outPath], io, '0.1.0');
+    expect(code).toBe(0);
+    const parsed = JSON.parse(captured.written.get(outPath)!) as Catalog;
+    expect(() => validateCatalog(parsed)).not.toThrow();
+    expect(parsed.Text).toBeDefined();
+    expect(captured.stderrText).toContain('generated 12 component catalog entries');
+  });
+
+  it('prints a TS module to stdout by default and echoes warnings to stderr', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const { io, captured } = makeIo();
+    const code = runCatalogCli([join(dir, 'entry.ts')], io, '0.1.0');
+    expect(code).toBe(0);
+    expect(captured.stdoutText).toContain('export const genuiCatalog: Catalog =');
+    expect(captured.stdoutText).toContain('"tone"');
+    expect(captured.stderrText).toContain('warning: ');
+    expect(captured.stderrText).toContain('generated 12 component catalog entries');
+  });
+
+  it('supports --map with a custom exported name', () => {
+    const dir = makeTempDir();
+    writeFileSync(
+      join(dir, 'entry.ts'),
+      "export type HostMap = { Text: { text: string } };\n",
+      'utf8',
+    );
+    const { io, captured } = makeIo();
+    const code = runCatalogCli([join(dir, 'entry.ts'), '--map', 'HostMap', '--json'], io, '0.1.0');
+    expect(code).toBe(0);
+    const parsed = JSON.parse(captured.stdoutText) as Catalog;
+    expect(Object.keys(parsed)).toEqual(['Text']);
+  });
+
+  it('omits additionalProperties with --no-strict', () => {
+    const dir = makeTempDir();
+    writeFileSync(
+      join(dir, 'entry.ts'),
+      "export type GenuiCatalogProps = { Text: { text: string } };\n",
+      'utf8',
+    );
+    const { io, captured } = makeIo();
+    const code = runCatalogCli([join(dir, 'entry.ts'), '--json', '--no-strict'], io, '0.1.0');
+    expect(code).toBe(0);
+    const parsed = JSON.parse(captured.stdoutText) as Catalog;
+    expect(parsed.Text!.propsSchema.additionalProperties).toBeUndefined();
+  });
+
+  it('reports usage errors', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const entry = join(dir, 'entry.ts');
+    expect(runCatalogCli([], makeIo().io, '0.1.0')).toBe(1);
+    expect(runCatalogCli([join(dir, 'missing.ts')], makeIo().io, '0.1.0')).toBe(1);
+    expect(runCatalogCli([entry, '--bogus'], makeIo().io, '0.1.0')).toBe(1);
+    expect(runCatalogCli([entry, 'extra-positional'], makeIo().io, '0.1.0')).toBe(1);
+    expect(runCatalogCli([entry, '--map'], makeIo().io, '0.1.0')).toBe(1);
+    const mapMissing = makeIo();
+    expect(runCatalogCli([entry, '--map'], mapMissing.io, '0.1.0')).toBe(1);
+    expect(mapMissing.captured.stderrText).toContain('--map requires a value');
+  });
+
+  it('prints help and version', () => {
+    const help = makeIo();
+    expect(runCatalogCli(['--help'], help.io, '0.1.0')).toBe(0);
+    expect(help.captured.stdoutText).toContain('Usage: genui-catalog');
+    const version = makeIo();
+    expect(runCatalogCli(['--version'], version.io, '0.1.0')).toBe(0);
+    expect(version.captured.stdoutText).toBe('0.1.0\n');
+  });
+});

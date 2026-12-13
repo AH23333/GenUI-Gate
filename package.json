@@ -17,6 +17,7 @@
     "demo": "pnpm --filter @genui/demo-app demo",
     "coverage": "vitest run --coverage",
     "fuzz": "pnpm --filter @genui/fuzz fuzz",
+    "catalog": "pnpm --filter @genui/catalog catalog",
     "bench": "tsx scripts/bench-gate.ts",
     "bench:session": "tsx scripts/bench-session.ts"
   },
