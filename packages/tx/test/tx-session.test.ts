@@ -1,6 +1,7 @@
 import type { JsonValue } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
 import { TxLedger, verifyChain } from '../src/ledger';
+import type { TxLedgerEntry } from '../src/ledger';
 import { TxSession } from '../src/tx-session';
 import type { TxAction } from '../src/types';
 
@@ -937,6 +938,63 @@ describe('TxSession 账本集成', () => {
       await session.commit();
       await session.rollback(1);
       return JSON.stringify(session.getLedger().getEntries());
+    };
+    const golden = await run();
+    for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);
+  });
+});
+
+describe('TxSession 跨重启（切片 4：账本续链，KAN-040）', () => {
+  it('重启模拟：session B 从 A 的落盘链续——取证连续 + kinds 序 + 事务状态不复活', async () => {
+    const ledgerA = new TxLedger();
+    const sessionA = new TxSession({ ledger: ledgerA });
+    sessionA.stage(makeAction({ kind: 'file-write', evidence: { prev: 'old' } }).action);
+    await sessionA.commit();
+    // 「落盘」：序列化 → 反序列化 → fromEntries 收养（进程重启模拟）
+    const disk = JSON.stringify(ledgerA.getEntries());
+    const restored = TxLedger.fromEntries(JSON.parse(disk) as TxLedgerEntry[]);
+    const sessionB = new TxSession({ ledger: restored });
+    const staged = sessionB.stage(makeAction({ kind: 'shell', evidence: { out: 'ok' } }).action);
+    expect(staged.status).toBe('staged');
+    // txId 会话内唯一——重启后重新起算（歧义由链上下文消解：位置即身份）
+    expect(staged.tx!.id).toBe('t1');
+    const result = await sessionB.commit();
+    expect(result.status).toBe('committed');
+    // 跨重启连续：4 条链 kinds 序拼接；seq/prevHash 接续；A 的证据照常在链
+    const entries = restored.getEntries();
+    expect(entries.map((entry) => entry.kind)).toEqual(['stage', 'commit', 'stage', 'commit']);
+    expect(entries[2]!.seq).toBe(3);
+    expect(entries[2]!.prevHash).toBe(entries[1]!.hash);
+    expect(entries[1]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'single',
+      actionKind: 'file-write',
+      evidence: { prev: 'old' },
+    });
+    expect(verifyChain(entries)).toEqual({ ok: true, firstBrokenIndex: null });
+    // 恢复语义 = 取证连续，不是状态复活：A 的已提交事务不在 B 的栈上
+    expect(sessionB.getCommitted().map((tx) => tx.id)).toEqual(['t1']);
+    const rollback = await sessionB.rollback(2);
+    expect(rollback.status).toBe('rolled-back');
+    // 只撤 B 自己的 t1（钳制）；A 的 t1 补偿需活着的动作实现——不在 B 栈上
+    expect(rollback.undone.length).toBe(1);
+    expect(rollback.undone[0]!.unit).toBe('single');
+    expect(rollback.undone[0]!.unit === 'single' ? rollback.undone[0]!.kind : '').toBe('shell');
+  });
+
+  it('重启确定性 ×50：同脚本两阶段重启续链字节一致（B 含批路径）', async () => {
+    const run = async (): Promise<string> => {
+      const ledgerA = new TxLedger();
+      const sessionA = new TxSession({ ledger: ledgerA });
+      sessionA.stage(makeAction({ kind: 'file-write', evidence: { prev: 'x' } }).action);
+      await sessionA.commit();
+      const disk = JSON.stringify(ledgerA.getEntries());
+      const restored = TxLedger.fromEntries(JSON.parse(disk) as TxLedgerEntry[]);
+      const sessionB = new TxSession({ ledger: restored });
+      sessionB.stageBatch([makeAction({ kind: 'shell', evidence: { out: 1 } }).action]);
+      await sessionB.commit();
+      await sessionB.rollback(1);
+      return JSON.stringify(restored.getEntries());
     };
     const golden = await run();
     for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);

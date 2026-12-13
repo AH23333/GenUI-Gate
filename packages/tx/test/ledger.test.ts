@@ -105,3 +105,120 @@ describe('TxLedger 副本语义', () => {
     expect(ledger.verify().ok).toBe(true);
   });
 });
+
+describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () => {
+  it('黄金：恢复 + 续链——seq/prevHash 从收养链接续，tip 等于源，全链 verify ok', () => {
+    const source = new TxLedger();
+    source.append('stage', { txId: 't1' });
+    source.append('commit', { txId: 't1', evidence: { ok: true } });
+    const restored = TxLedger.fromEntries(source.getEntries());
+    expect(restored.length).toBe(2);
+    expect(restored.tip()).toBe(source.tip());
+    expect(restored.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+    const next = restored.append('revert', { txId: 't1', step: 1 });
+    expect(next.seq).toBe(3);
+    expect(next.prevHash).toBe(source.tip());
+    expect(verifyChain(restored.getEntries())).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+
+  it('磁盘模拟：JSON 落盘 → parse → restore → 续链 → 全链 ok', () => {
+    const source = new TxLedger();
+    source.append('stage', { txId: 't1' });
+    source.append('commit', { txId: 't1' });
+    const disk = JSON.stringify(source.getEntries());
+    const restored = TxLedger.fromEntries(JSON.parse(disk) as TxLedgerEntry[]);
+    restored.append('revert', { txId: 't1' });
+    expect(restored.length).toBe(3);
+    expect(restored.getEntries()[2]!.seq).toBe(3);
+    expect(verifyChain(restored.getEntries()).ok).toBe(true);
+  });
+
+  it('破损链拒绝收养：篡改/截断 → RangeError 且含 firstBrokenIndex', () => {
+    const source = new TxLedger();
+    for (let i = 0; i < 4; i++) source.append('op', { i });
+    const entries = source.getEntries();
+    const tamperedPayload = entries.map((e, i) => (i === 1 ? { ...e, payload: { i: 999 } } : e));
+    expect(() => TxLedger.fromEntries(tamperedPayload)).toThrow(RangeError);
+    expect(() => TxLedger.fromEntries(tamperedPayload)).toThrow(/index 1/);
+    const tamperedHash = entries.map((e, i) => (i === 2 ? { ...e, hash: 'deadbeef' } : e));
+    expect(() => TxLedger.fromEntries(tamperedHash)).toThrow(/index 2/);
+    // 截断后缀：无头链不可信（index 0）
+    expect(() => TxLedger.fromEntries(entries.slice(2))).toThrow(/index 0/);
+  });
+
+  it('形状校验拒绝：非数组 / null 元素 / 空 kind / 非整数 seq / 非 JSON payload', () => {
+    const source = new TxLedger();
+    source.append('stage', { txId: 't1' });
+    const entries = source.getEntries();
+    expect(() => TxLedger.fromEntries(null as unknown as readonly TxLedgerEntry[])).toThrow(
+      RangeError,
+    );
+    expect(() => TxLedger.fromEntries([null as unknown as TxLedgerEntry])).toThrow(
+      /entry 0/,
+    );
+    expect(() =>
+      TxLedger.fromEntries([{ ...entries[0]!, kind: '' }]),
+    ).toThrow(/entry 0/);
+    expect(() =>
+      TxLedger.fromEntries([{ ...entries[0]!, seq: 1.5 }]),
+    ).toThrow(/entry 0/);
+    expect(() =>
+      TxLedger.fromEntries([
+        { ...entries[0]!, payload: undefined as unknown as JsonObject },
+      ]),
+    ).toThrow(/entry 0/);
+    // 拒收不落账：失败时零收养（构造一个 2 条输入，第 2 条坏 → 整体拒）
+    expect(() =>
+      TxLedger.fromEntries([
+        entries[0]!,
+        { ...entries[0]!, seq: 2, prevHash: entries[0]!.hash, kind: '' },
+      ]),
+    ).toThrow(/entry 1/);
+  });
+
+  it('空数组 → 空账本，append 从创世开始（seq 1 / prevHash \'\'）', () => {
+    const restored = TxLedger.fromEntries([]);
+    expect(restored.length).toBe(0);
+    expect(restored.tip()).toBe('');
+    const genesis = restored.append('stage', { txId: 't1' });
+    expect(genesis.seq).toBe(1);
+    expect(genesis.prevHash).toBe('');
+    expect(verifyChain(restored.getEntries()).ok).toBe(true);
+  });
+
+  it('收养不别名输入：restore 后变异输入数组/条目不影响账本', () => {
+    const source = new TxLedger();
+    source.append('stage', { txId: 't1' });
+    const input = source.getEntries();
+    const restored = TxLedger.fromEntries(input);
+    (input as TxLedgerEntry[]).push({ ...input[0]!, seq: 2 });
+    (input as TxLedgerEntry[])[0] = { ...input[0]!, kind: 'hacked' };
+    expect(restored.length).toBe(1);
+    expect(restored.getEntries()[0]!.kind).toBe('stage');
+    expect(restored.verify().ok).toBe(true);
+  });
+
+  it('跨重启篡改照常检出：续链后篡改重启前历史 → 原下标 broken', () => {
+    const source = new TxLedger();
+    for (let i = 0; i < 3; i++) source.append('op', { i });
+    const restored = TxLedger.fromEntries(source.getEntries());
+    restored.append('post-restart', { v: true });
+    const view = restored.getEntries();
+    const tampered = view.map((e, i) => (i === 1 ? { ...e, payload: { i: 'forged' } } : e));
+    expect(verifyChain(tampered)).toEqual({ ok: false, firstBrokenIndex: 1 });
+  });
+
+  it('确定性 ×50：同链 restore → 同脚本续链 → 字节一致', () => {
+    const source = new TxLedger();
+    source.append('stage', { txId: 't1' });
+    source.append('commit', { txId: 't1', evidence: { prev: 'x' } });
+    const run = (): string => {
+      const restored = TxLedger.fromEntries(source.getEntries());
+      restored.append('revert', { txId: 't1', step: 1 });
+      restored.append('lock', {});
+      return JSON.stringify(restored.getEntries());
+    };
+    const golden = run();
+    for (let i = 0; i < 50; i++) expect(run()).toBe(golden);
+  });
+});

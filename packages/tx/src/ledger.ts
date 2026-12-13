@@ -41,6 +41,22 @@ function assertKind(kind: string): void {
   }
 }
 
+/** 恢复源条目形状校验（恢复路径输入不可信——垃圾 JSON fail-loud 拒收） */
+function assertRestorableEntry(entry: TxLedgerEntry, index: number): void {
+  if (
+    !entry ||
+    typeof entry.seq !== 'number' ||
+    !Number.isInteger(entry.seq) ||
+    typeof entry.kind !== 'string' ||
+    entry.kind === '' ||
+    typeof entry.prevHash !== 'string' ||
+    typeof entry.hash !== 'string' ||
+    !isJsonValue(entry.payload)
+  ) {
+    throw new RangeError(`entry ${index} is not a well-formed chain entry`);
+  }
+}
+
 function entryHash(entry: Omit<TxLedgerEntry, 'hash'>): string {
   return canonicalHash({
     seq: entry.seq,
@@ -102,5 +118,42 @@ export class TxLedger {
 
   verify(): ChainVerification {
     return verifyChain(this.entries);
+  }
+
+  /**
+   * 从既有链恢复账本并续链（切片 4：持久化与续链，KAN-040）——形状
+   * 校验 + verifyChain 全链校验通过后收养既有条目（浅拷贝，payload 共
+   * 享引用——与 getEntries 快照语义一致，收养后调用方不得再变异输入）；
+   * 此后 append 从 tip 续链（seq 接续、prevHash = 收养链末条 hash）。
+   *
+   * 进程重启/跨会话的**取证连续性**：新账本与旧链密码学连续，事故复
+   * 盘跨重启可信——重启前的历史篡改照常在原下标检出。注意恢复语义是
+   * 账本连续，**不是事务状态复活**（补偿需要活的动作实现，宿主重启
+   * 后须自行处理重启前的已提交动作）。
+   *
+   * 破损链拒绝收养（fail-loud）：扩展一条不可信的链 = 为伪造历史背
+   * 书——firstBrokenIndex 进错误消息。
+   */
+  static fromEntries(entries: readonly TxLedgerEntry[]): TxLedger {
+    if (!Array.isArray(entries)) {
+      throw new RangeError('entries must be an array of chain entries');
+    }
+    const adopted: TxLedgerEntry[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!;
+      assertRestorableEntry(entry, i);
+      adopted.push({ ...entry });
+    }
+    const verification = verifyChain(adopted);
+    if (!verification.ok) {
+      throw new RangeError(
+        `cannot restore ledger: chain broken at index ${verification.firstBrokenIndex}`,
+      );
+    }
+    const ledger = new TxLedger();
+    for (const entry of adopted) {
+      ledger.entries.push(entry);
+    }
+    return ledger;
   }
 }
