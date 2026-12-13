@@ -363,6 +363,18 @@ describe('handleMcpLine: tools/call policy argument', () => {
       ),
     );
     expect(calls[1]).toEqual(['y', undefined]);
+    callResult(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: 'z', policy: 'dark-pattern' } },
+        },
+        recordingDeps,
+      ),
+    );
+    expect(calls[2]).toEqual(['z', 'dark-pattern']);
   });
 
   it('rejects an unknown policy pack with -32602', () => {

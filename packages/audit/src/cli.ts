@@ -1,6 +1,7 @@
 import type { PolicyEvaluator } from '@genui/gate';
 import {
   BASELINE_A11Y,
+  BASELINE_DARKPATTERN,
   BASELINE_SECURITY,
   compilePolicy,
   evaluatePolicy,
@@ -17,6 +18,7 @@ export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 const BUILTIN_POLICIES: Record<string, PolicyDocument> = {
   a11y: BASELINE_A11Y,
   security: BASELINE_SECURITY,
+  'dark-pattern': BASELINE_DARKPATTERN,
 };
 
 export const USAGE = `Usage: genui-audit [options] <spec-file>
@@ -28,9 +30,11 @@ Options:
   --json     Print the report as JSON instead of text
   --policy <name|file>
              Evaluate a policy pack against every surface. Builtin packs:
-               a11y      baseline accessibility (heading order, landmarks, focus)
-               security  prompt injection (text/action payloads) + cloaked text
-             Both run in shadow mode: hits are recorded, never block.
+               a11y          baseline accessibility (heading order, landmarks, focus,
+                             image-alt, interactive-name, field-label)
+               security      prompt injection (text/action payloads) + cloaked text
+               dark-pattern  fake urgency / fake scarcity / confirmshaming (DSA/FTC)
+             All run in shadow mode: hits are recorded, never block.
              Alternatively pass a path to a custom policy document (JSON).
   --help     Show this help and exit
   --version  Print the CLI version and exit

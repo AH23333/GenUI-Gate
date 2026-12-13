@@ -32,11 +32,12 @@ export const TOOL_DESCRIPTION =
   'accessibility coverage. Returns a JSON report with per-surface verdicts (pass/warn/block), rule ' +
   'violations with node paths, adapter issues, and a11y stats. A blocked verdict is not a tool ' +
   'error: read the ruleHits, fix the spec, and call again. Optional policy: "a11y" (baseline ' +
-  'accessibility) or "security" (prompt injection + cloaked text) — both record shadow hits ' +
+  'accessibility), "security" (prompt injection + cloaked text), or "dark-pattern" (fake urgency / ' +
+  'fake scarcity / confirmshaming, DSA/FTC) — all record shadow hits ' +
   '(ruleHits with shadow/shadowAction) without blocking.';
 
 /** Builtin policy pack names accepted by the tool's optional `policy` argument. */
-export type PolicyPackName = 'a11y' | 'security';
+export type PolicyPackName = 'a11y' | 'security' | 'dark-pattern';
 
 type JsonObject = Record<string, unknown>;
 
@@ -185,10 +186,10 @@ function handleToolsCall(
   let policy: PolicyPackName | undefined;
   if (rawPolicy === undefined) {
     policy = undefined;
-  } else if (rawPolicy === 'a11y' || rawPolicy === 'security') {
+  } else if (rawPolicy === 'a11y' || rawPolicy === 'security' || rawPolicy === 'dark-pattern') {
     policy = rawPolicy;
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y" or "security"');
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"');
   }
   const report = deps.auditSpec(spec, policy);
   const result: McpToolsCallResult = {
@@ -212,7 +213,7 @@ function toolDescriptor(): McpToolDescriptor {
         policy: {
           type: 'string',
           description:
-            'Optional policy pack evaluated against every surface: "a11y" (baseline accessibility) or "security" (prompt injection + cloaked text). Shadow hits are recorded into ruleHits without blocking.',
+            'Optional policy pack evaluated against every surface: "a11y" (baseline accessibility), "security" (prompt injection + cloaked text), or "dark-pattern" (fake urgency / fake scarcity / confirmshaming, DSA/FTC). Shadow hits are recorded into ruleHits without blocking.',
         },
       },
       required: ['spec'],

@@ -152,6 +152,14 @@ describe('runCli --policy', () => {
     expect(io.out[0]).toContain('[shadow -> requireApproval]');
   });
 
+  it('evaluates the builtin dark-pattern pack (shadow never blocks)', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => readFileSync(path, 'utf8');
+    expect(runCli(['--policy', 'dark-pattern', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain('Policy: 3 rules');
+    expect(io.out[0]).toContain('Overall: PASS');
+  });
+
   it('emits policy data in --json mode', () => {
     const io = new RecordingIo();
     io.readImpl = (path) => readFileSync(path, 'utf8');
