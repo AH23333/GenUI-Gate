@@ -1,4 +1,5 @@
 import type { AuditReport } from '../../audit/src/types';
+import type { LedgerInspection } from '../../tx/src/ledger';
 import type {
   JsonRpcErrorResponse,
   JsonRpcId,
@@ -39,6 +40,16 @@ export const TOOL_DESCRIPTION =
 /** Builtin policy pack names accepted by the tool's optional `policy` argument. */
 export type PolicyPackName = 'a11y' | 'security' | 'dark-pattern';
 
+export const LEDGER_TOOL_NAME = 'tx_ledger_inspect';
+
+export const LEDGER_TOOL_DESCRIPTION =
+  'Forensically inspect a @genui/tx action ledger (hash-chained agent action journal): verify the chain, ' +
+  'count entries per kind, and report the tip hash. Pass the ledger entries as JSON text (the array produced ' +
+  'by TxLedger.getEntries / fromEntries round-trip). Shape problems and a broken chain are RESULTS, not tool ' +
+  'errors: status is "ok" (entryCount / tipHash / kindCounts), "shape-error" (entryIndex), or "chain-broken" ' +
+  '(firstBrokenIndex). Optional expectedTipHash: compare against an externally witnessed tip to detect ' +
+  'rewrites after the fact (tipMatches).';
+
 type JsonObject = Record<string, unknown>;
 
 /** Injected dependencies for the MCP server core (pure, no I/O). */
@@ -47,6 +58,8 @@ export interface McpServerDeps {
   serverVersion: string;
   maxSpecBytes: number;
   auditSpec: (raw: string, policy: PolicyPackName | undefined) => AuditReport;
+  /** tx 取证检查（切片 6）：不可信输入 → 判别联合结果（永不抛——tx inspectLedger 契约） */
+  inspectLedger: (input: unknown) => LedgerInspection;
 }
 
 const PARSE_ERROR = -32700;
@@ -127,7 +140,7 @@ function dispatchRequest(
       return okResponse(id, result);
     }
     case 'tools/list': {
-      const result: McpToolsListResult = { tools: [toolDescriptor()] };
+      const result: McpToolsListResult = { tools: [auditToolDescriptor(), ledgerToolDescriptor()] };
       return okResponse(id, result);
     }
     case 'tools/call':
@@ -163,9 +176,17 @@ function handleToolsCall(
   if (params === undefined) {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: expected { name, arguments }');
   }
-  if (params['name'] !== TOOL_NAME) {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: unknown tool');
-  }
+  const name: unknown = params['name'];
+  if (name === TOOL_NAME) return handleAuditCall(params, id, deps);
+  if (name === LEDGER_TOOL_NAME) return handleLedgerCall(params, id, deps);
+  return errorResponse(id, INVALID_PARAMS, 'Invalid params: unknown tool');
+}
+
+function handleAuditCall(
+  params: JsonObject,
+  id: JsonRpcId,
+  deps: McpServerDeps,
+): JsonRpcResponse {
   const args: unknown = params['arguments'];
   let argsObj: JsonObject | undefined;
   if (args === undefined || args === null) {
@@ -198,7 +219,65 @@ function handleToolsCall(
   return okResponse(id, result);
 }
 
-function toolDescriptor(): McpToolDescriptor {
+/**
+ * tx_ledger_inspect（切片 6a：MCP 链取证）。与 audit 工具同哲学：
+ * 垃圾输入是带内结果（parse-error / shape-error / chain-broken），
+ * JSON-RPC 错误只留给协议级违规（参数类型错 / 超限 / 未知工具）。
+ * expectedTipHash 见证比对在 MCP 层做：ok 链时结果附 tipMatches。
+ */
+function handleLedgerCall(
+  params: JsonObject,
+  id: JsonRpcId,
+  deps: McpServerDeps,
+): JsonRpcResponse {
+  const args: unknown = params['arguments'];
+  let argsObj: JsonObject | undefined;
+  if (args === undefined || args === null) {
+    argsObj = undefined;
+  } else if (isJsonObject(args)) {
+    argsObj = args;
+  } else {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+  }
+  const entries: unknown = argsObj?.['entries'];
+  if (typeof entries !== 'string') {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.entries must be a string containing the ledger entries JSON');
+  }
+  if (entries.length > deps.maxSpecBytes) {
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: entries is ${entries.length} bytes, over the ${deps.maxSpecBytes} byte limit`);
+  }
+  const rawExpectedTip: unknown = argsObj?.['expectedTipHash'];
+  let expectedTipHash: string | undefined;
+  if (rawExpectedTip === undefined) {
+    expectedTipHash = undefined;
+  } else if (typeof rawExpectedTip === 'string') {
+    expectedTipHash = rawExpectedTip;
+  } else {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.expectedTipHash must be a string');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(entries);
+  } catch {
+    const result: McpToolsCallResult = {
+      content: [{ type: 'text', text: JSON.stringify({ status: 'parse-error', message: 'entries is not valid JSON' }) }],
+    };
+    return okResponse(id, result);
+  }
+  const inspection = deps.inspectLedger(parsed);
+  let text: string;
+  if (inspection.status === 'ok' && expectedTipHash !== undefined) {
+    text = JSON.stringify({ ...inspection, tipMatches: inspection.tipHash === expectedTipHash });
+  } else {
+    text = JSON.stringify(inspection);
+  }
+  const result: McpToolsCallResult = {
+    content: [{ type: 'text', text }],
+  };
+  return okResponse(id, result);
+}
+
+function auditToolDescriptor(): McpToolDescriptor {
   return {
     name: TOOL_NAME,
     description: TOOL_DESCRIPTION,
@@ -217,6 +296,29 @@ function toolDescriptor(): McpToolDescriptor {
         },
       },
       required: ['spec'],
+    },
+  };
+}
+
+function ledgerToolDescriptor(): McpToolDescriptor {
+  return {
+    name: LEDGER_TOOL_NAME,
+    description: LEDGER_TOOL_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entries: {
+          type: 'string',
+          description:
+            'Ledger entries as JSON text: the array produced by TxLedger.getEntries() (one {seq, kind, payload, prevHash, hash} object per entry), read from wherever the host persisted it.',
+        },
+        expectedTipHash: {
+          type: 'string',
+          description:
+            'Optional tip hash witnessed earlier (e.g. recorded at session end or published). With an ok chain the result carries tipMatches: whether the inspected tip still equals it — false means the ledger was rewritten, truncated, or extended after the witness.',
+        },
+      },
+      required: ['entries'],
     },
   };
 }

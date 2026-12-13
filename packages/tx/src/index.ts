@@ -1,7 +1,12 @@
 export {
   TxLedger,
   verifyChain,
+  inspectLedger,
   type ChainVerification,
+  type LedgerInspection,
+  type LedgerInspectionChainBroken,
+  type LedgerInspectionOk,
+  type LedgerInspectionShapeError,
   type TxLedgerEntry,
 } from './ledger';
 export type {

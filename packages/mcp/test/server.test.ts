@@ -1,11 +1,14 @@
-import { readFileSync } from 'node:fs';
+﻿import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { audit } from '../../audit/src/analyze';
 import type { AuditReport } from '../../audit/src/types';
+import { TxLedger, inspectLedger } from '../../tx/src/index';
+import type { LedgerInspection, TxLedgerEntry } from '../../tx/src/index';
 import {
   DEFAULT_PROTOCOL_VERSION,
+  LEDGER_TOOL_NAME,
   MAX_SPEC_BYTES,
   SUPPORTED_PROTOCOL_VERSIONS,
   TOOL_NAME,
@@ -72,6 +75,7 @@ const stubDeps: McpServerDeps = {
   serverVersion: '0.0.0-test',
   maxSpecBytes: MAX_SPEC_BYTES,
   auditSpec: () => STUB_REPORT,
+  inspectLedger: (input: unknown) => inspectLedger(input),
 };
 
 const realDeps: McpServerDeps = {
@@ -79,6 +83,7 @@ const realDeps: McpServerDeps = {
   serverVersion: '0.0.0-test',
   maxSpecBytes: MAX_SPEC_BYTES,
   auditSpec: (raw) => audit(raw),
+  inspectLedger: (input: unknown) => inspectLedger(input),
 };
 
 function send(payload: unknown, deps: McpServerDeps = stubDeps): JsonRpcResponse | undefined {
@@ -177,9 +182,9 @@ describe('handleMcpLine: other methods', () => {
 });
 
 describe('handleMcpLine: tools/list', () => {
-  it('exposes exactly one tool with a JSON Schema for spec text', () => {
+  it('exposes both tools with JSON Schemas (audit + tx ledger inspect)', () => {
     const res = listResult(send({ jsonrpc: '2.0', id: 'l', method: 'tools/list' }));
-    expect(res.tools).toHaveLength(1);
+    expect(res.tools).toHaveLength(2);
     const tool = res.tools[0]!;
     expect(tool.name).toBe(TOOL_NAME);
     expect(tool.description.length).toBeGreaterThan(20);
@@ -196,6 +201,23 @@ describe('handleMcpLine: tools/list', () => {
         },
       },
       required: ['spec'],
+    });
+    const ledgerTool = res.tools[1]!;
+    expect(ledgerTool.name).toBe(LEDGER_TOOL_NAME);
+    expect(ledgerTool.description.length).toBeGreaterThan(20);
+    expect(ledgerTool.inputSchema).toEqual({
+      type: 'object',
+      properties: {
+        entries: {
+          type: 'string',
+          description: expect.any(String),
+        },
+        expectedTipHash: {
+          type: 'string',
+          description: expect.any(String),
+        },
+      },
+      required: ['entries'],
     });
   });
 });
@@ -395,6 +417,219 @@ describe('handleMcpLine: tools/call policy argument', () => {
     const tool = res.tools[0]!;
     expect(tool.inputSchema.properties['policy']).toBeDefined();
     expect(tool.inputSchema.required).toEqual(['spec']);
+  });
+});
+
+describe('handleMcpLine: tools/call tx_ledger_inspect (KAN-045)', () => {
+  function buildLedger(): TxLedger {
+    const ledger = new TxLedger();
+    ledger.append('stage', { txId: 't1', kind: 'file-write' });
+    ledger.append('commit', { txId: 't1', evidence: { path: '/tmp/x', bytes: 3 } });
+    ledger.append('revert', { txId: 't1', evidence: { path: '/tmp/x', bytes: 3 } });
+    return ledger;
+  }
+
+  function callLedger(
+    args: Record<string, unknown>,
+    deps: McpServerDeps = realDeps,
+  ): Record<string, unknown> {
+    const result = callResult(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: LEDGER_TOOL_NAME, arguments: args },
+        },
+        deps,
+      ),
+    );
+    expect(result.content).toHaveLength(1);
+    expect(result.content[0]!.type).toBe('text');
+    return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+  }
+
+  it('inspects a real TxLedger end-to-end: ok + counts + tip', () => {
+    const ledger = buildLedger();
+    const report = callLedger({ entries: JSON.stringify(ledger.getEntries()) });
+    expect(report).toEqual({
+      status: 'ok',
+      entryCount: 3,
+      tipHash: ledger.tip(),
+      kindCounts: { stage: 1, commit: 1, revert: 1 },
+    });
+  });
+
+  it('inspects an empty ledger: ok with entryCount 0 and empty tip', () => {
+    const report = callLedger({ entries: '[]' });
+    expect(report).toEqual({ status: 'ok', entryCount: 0, tipHash: '', kindCounts: {} });
+  });
+
+  it('adds tipMatches true when expectedTipHash equals the witnessed tip', () => {
+    const ledger = buildLedger();
+    const report = callLedger({
+      entries: JSON.stringify(ledger.getEntries()),
+      expectedTipHash: ledger.tip(),
+    });
+    expect(report).toEqual({
+      status: 'ok',
+      entryCount: 3,
+      tipHash: ledger.tip(),
+      kindCounts: { stage: 1, commit: 1, revert: 1 },
+      tipMatches: true,
+    });
+  });
+
+  it('adds tipMatches false when the tip diverges from the witness (rewrite/truncate/extend)', () => {
+    const ledger = buildLedger();
+    const report = callLedger({
+      entries: JSON.stringify(ledger.getEntries()),
+      expectedTipHash: '0'.repeat(64),
+    });
+    expect(report['status']).toBe('ok');
+    expect(report['tipMatches']).toBe(false);
+  });
+
+  it('omits tipMatches entirely when no expectedTipHash is given (even on an empty tip)', () => {
+    const report = callLedger({ entries: '[]' });
+    expect('tipMatches' in report).toBe(false);
+  });
+
+  it('reports garbage JSON in-band as parse-error, not a JSON-RPC error', () => {
+    const report = callLedger({ entries: '{not json' });
+    expect(report['status']).toBe('parse-error');
+    expect(typeof report['message']).toBe('string');
+  });
+
+  it('reports a non-array entries value in-band as shape-error with a null entryIndex', () => {
+    const report = callLedger({ entries: '{"seq": 1}' });
+    expect(report).toEqual({
+      status: 'shape-error',
+      message: expect.stringContaining('array'),
+      entryIndex: null,
+    });
+  });
+
+  it('locates a malformed entry in-band with its precise entryIndex', () => {
+    const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
+    entries[1]!.payload = undefined;
+    const report = callLedger({ entries: JSON.stringify(entries) });
+    expect(report).toEqual({
+      status: 'shape-error',
+      message: expect.stringContaining('entry 1'),
+      entryIndex: 1,
+    });
+  });
+
+  it('reports a tampered chain in-band as chain-broken with the first broken index', () => {
+    const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
+    entries[0]!.payload = { tampered: true };
+    const report = callLedger({ entries: JSON.stringify(entries) });
+    expect(report).toEqual({
+      status: 'chain-broken',
+      firstBrokenIndex: 0,
+      entryCount: 3,
+    });
+  });
+
+  it('passes the parsed entries through to the injected inspectLedger dependency', () => {
+    const calls: unknown[] = [];
+    const recordingDeps: McpServerDeps = {
+      ...stubDeps,
+      inspectLedger: (input: unknown) => {
+        calls.push(input);
+        return { status: 'ok', entryCount: 0, tipHash: '', kindCounts: {} };
+      },
+    };
+    callLedger({ entries: '[{"seq":1}]' }, recordingDeps);
+    expect(calls).toEqual([[{ seq: 1 }]]);
+  });
+
+  it('rejects a missing or non-string entries argument with -32602', () => {
+    const missing = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: LEDGER_TOOL_NAME, arguments: {} },
+      }),
+    );
+    expect(missing.error.code).toBe(-32602);
+    expect(missing.error.message).toContain('entries');
+
+    const nonString = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: LEDGER_TOOL_NAME, arguments: { entries: 42 } },
+      }),
+    );
+    expect(nonString.error.code).toBe(-32602);
+
+    const noArgs = expectError(
+      send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: LEDGER_TOOL_NAME } }),
+    );
+    expect(noArgs.error.code).toBe(-32602);
+
+    const nonObjectArgs = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: LEDGER_TOOL_NAME, arguments: 'nope' },
+      }),
+    );
+    expect(nonObjectArgs.error.code).toBe(-32602);
+  });
+
+  it('rejects a non-string expectedTipHash with -32602', () => {
+    const res = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: LEDGER_TOOL_NAME, arguments: { entries: '[]', expectedTipHash: 7 } },
+      }),
+    );
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('expectedTipHash');
+  });
+
+  it('enforces the injected byte limit on the entries text', () => {
+    const tightDeps: McpServerDeps = { ...realDeps, maxSpecBytes: 8 };
+    const over = expectError(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: LEDGER_TOOL_NAME, arguments: { entries: 'x'.repeat(9) } },
+        },
+        tightDeps,
+      ),
+    );
+    expect(over.error.code).toBe(-32602);
+    expect(over.error.message).toContain('byte limit');
+
+    const exactly = callLedger({ entries: '[1,2,3]' }, tightDeps);
+    expect(exactly['status']).toBe('shape-error');
+  });
+
+  it('is deterministic: identical requests return identical content', () => {
+    const payload = {
+      jsonrpc: '2.0' as const,
+      id: 9,
+      method: 'tools/call',
+      params: {
+        name: LEDGER_TOOL_NAME,
+        arguments: { entries: JSON.stringify(buildLedger().getEntries()) },
+      },
+    };
+    const first = JSON.stringify(send(payload, realDeps));
+    for (let i = 0; i < 3; i += 1) {
+      expect(JSON.stringify(send(payload, realDeps))).toBe(first);
+    }
   });
 });
 

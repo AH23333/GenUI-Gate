@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { audit } from '../../audit/src/analyze';
 import { BASELINE_A11Y, BASELINE_DARKPATTERN, BASELINE_SECURITY, compilePolicy, evaluatePolicy } from '../../policy/src/index';
 import type { CompiledPolicy } from '../../policy/src/index';
+import { inspectLedger } from '../../tx/src/index';
 import { MAX_SPEC_BYTES, type McpServerDeps, type PolicyPackName } from './server';
 import { serveStdio } from './stdio';
 
@@ -40,6 +41,7 @@ const deps: McpServerDeps = {
   serverVersion: readVersion(),
   maxSpecBytes: MAX_SPEC_BYTES,
   auditSpec: auditWithPolicy,
+  inspectLedger,
 };
 
 serveStdio(deps, process.stdin, process.stdout);

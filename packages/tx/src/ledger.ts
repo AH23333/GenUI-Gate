@@ -35,24 +35,57 @@ export interface ChainVerification {
   readonly firstBrokenIndex: number | null;
 }
 
+/** 取证报告（切片 6）：链完整——计数 + tip（跨会话见证锚点） */
+export interface LedgerInspectionOk {
+  readonly status: 'ok';
+  readonly entryCount: number;
+  /** 末条 hash（空链 ''）——发布/存证后可作 expectedTipHash 比对锚点 */
+  readonly tipHash: string;
+  /** kind → 计数（宿主动作词汇表分布） */
+  readonly kindCounts: Record<string, number>;
+}
+
+/** 取证报告（切片 6）：输入不是良构条目数组（entryIndex = 坏条目下标；非数组输入 null） */
+export interface LedgerInspectionShapeError {
+  readonly status: 'shape-error';
+  readonly message: string;
+  readonly entryIndex: number | null;
+}
+
+/** 取证报告（切片 6）：形状通过但哈希链失配——首个失配下标（语义同 verifyChain） */
+export interface LedgerInspectionChainBroken {
+  readonly status: 'chain-broken';
+  readonly firstBrokenIndex: number;
+  readonly entryCount: number;
+}
+
+/** 取证结果判别联合：永不抛——输入不可信时形状/链问题即结果（fail-closed 不 fail-dead） */
+export type LedgerInspection = LedgerInspectionOk | LedgerInspectionShapeError | LedgerInspectionChainBroken;
+
 function assertKind(kind: string): void {
   if (typeof kind !== 'string' || kind === '') {
     throw new RangeError('kind must be a non-empty string');
   }
 }
 
+/** 条目形状谓词（非抛式——恢复路径 fail-loud 抛 RangeError，取证路径把形状问题当结果返回） */
+function isWellFormedEntry(entry: unknown): boolean {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
+  const candidate = entry as { seq?: unknown; kind?: unknown; prevHash?: unknown; hash?: unknown; payload?: unknown };
+  return (
+    typeof candidate.seq === 'number' &&
+    Number.isInteger(candidate.seq) &&
+    typeof candidate.kind === 'string' &&
+    candidate.kind !== '' &&
+    typeof candidate.prevHash === 'string' &&
+    typeof candidate.hash === 'string' &&
+    isJsonValue(candidate.payload)
+  );
+}
+
 /** 恢复源条目形状校验（恢复路径输入不可信——垃圾 JSON fail-loud 拒收） */
 function assertRestorableEntry(entry: TxLedgerEntry, index: number): void {
-  if (
-    !entry ||
-    typeof entry.seq !== 'number' ||
-    !Number.isInteger(entry.seq) ||
-    typeof entry.kind !== 'string' ||
-    entry.kind === '' ||
-    typeof entry.prevHash !== 'string' ||
-    typeof entry.hash !== 'string' ||
-    !isJsonValue(entry.payload)
-  ) {
+  if (!isWellFormedEntry(entry)) {
     throw new RangeError(`entry ${index} is not a well-formed chain entry`);
   }
 }
@@ -86,6 +119,44 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
     prevHash = entry.hash;
   }
   return { ok: true, firstBrokenIndex: null };
+}
+
+/**
+ * 取证检查（切片 6：MCP 链取证的地基，宿主也可直接用）：对不可信输入做
+ * 形状校验 + 全链验证 + 计数摘要，**永不抛**——判别联合结果：
+ * - 'ok'：链完整（entryCount / tipHash / kindCounts）；
+ * - 'shape-error'：不是良构条目数组（entryIndex 定位，非数组输入 null）；
+ * - 'chain-broken'：形状通过但哈希链失配（firstBrokenIndex 同 verifyChain 语义）。
+ *
+ * 与 fromEntries 的分工：fromEntries 是**恢复路径**（fail-loud，破损即抛，
+ * 只收养可信链）；inspectLedger 是**取证路径**（fail-closed 不 fail-dead，
+ * 把问题当结果报告——事故现场可能正是破损链，取证工具不能拒绝对话）。
+ */
+export function inspectLedger(input: unknown): LedgerInspection {
+  if (!Array.isArray(input)) {
+    return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
+  }
+  for (let i = 0; i < input.length; i++) {
+    if (!isWellFormedEntry(input[i])) {
+      return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
+    }
+  }
+  const entries = input as readonly TxLedgerEntry[];
+  const verification = verifyChain(entries);
+  if (!verification.ok) {
+    return {
+      status: 'chain-broken',
+      firstBrokenIndex: verification.firstBrokenIndex ?? entries.length,
+      entryCount: entries.length,
+    };
+  }
+  const kindCounts: Record<string, number> = {};
+  for (const entry of entries) {
+    const kind = entry.kind;
+    kindCounts[kind] = (kindCounts[kind] ?? 0) + 1;
+  }
+  const tipHash = entries.length === 0 ? '' : entries[entries.length - 1]!.hash;
+  return { status: 'ok', entryCount: entries.length, tipHash, kindCounts };
 }
 
 /** 追加式哈希链账本（单写者；entries 不可变，getEntries 返回副本） */

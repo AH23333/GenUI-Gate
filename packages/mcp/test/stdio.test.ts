@@ -4,7 +4,9 @@ import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { TOOL_NAME, type McpServerDeps } from '../src/server';
+import { inspectLedger } from '../../tx/src/index';
+import { TxLedger } from '../../tx/src/index';
+import { LEDGER_TOOL_NAME, TOOL_NAME, type McpServerDeps } from '../src/server';
 import { serveStdio } from '../src/stdio';
 import type { AuditReport } from '../../audit/src/types';
 import type { JsonRpcSuccessResponse } from '../src/types';
@@ -59,6 +61,7 @@ const stubDeps: McpServerDeps = {
   serverVersion: '0.0.0-test',
   maxSpecBytes: 16 * 1024 * 1024,
   auditSpec: () => STUB_REPORT,
+  inspectLedger: (input: unknown) => inspectLedger(input),
 };
 
 /** Runs serveStdio over PassThrough streams and returns the raw output text. */
@@ -119,7 +122,10 @@ describe('serveStdio (in-process streams)', () => {
 });
 
 describe('genui-audit-mcp (end-to-end via bin launcher)', () => {
-  it('speaks the full handshake, lists tools, and audits a fixture', () => {
+  it('speaks the full handshake, lists both tools, audits a fixture, and inspects a ledger', () => {
+    const ledger = new TxLedger();
+    ledger.append('stage', { txId: 'e2e', kind: 'probe' });
+    ledger.append('commit', { txId: 'e2e', evidence: { ok: true } });
     const lines = [
       JSON.stringify({
         jsonrpc: '2.0',
@@ -135,7 +141,19 @@ describe('genui-audit-mcp (end-to-end via bin launcher)', () => {
         method: 'tools/call',
         params: { name: TOOL_NAME, arguments: { spec: PASSING_SPEC } },
       }),
-      JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'ping' }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: LEDGER_TOOL_NAME,
+          arguments: {
+            entries: JSON.stringify(ledger.getEntries()),
+            expectedTipHash: ledger.tip(),
+          },
+        },
+      }),
+      JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'ping' }),
     ].join('\n');
 
     const child = spawnSync(
@@ -147,8 +165,8 @@ describe('genui-audit-mcp (end-to-end via bin launcher)', () => {
     expect(child.status).toBe(0);
 
     const responses = parseLines(child.stdout);
-    expect(responses).toHaveLength(4);
-    expect(responses.map((r) => r.id)).toEqual([1, 2, 3, 4]);
+    expect(responses).toHaveLength(5);
+    expect(responses.map((r) => r.id)).toEqual([1, 2, 3, 4, 5]);
 
     expect(responses[0]!.result).toMatchObject({
       protocolVersion: '2024-11-05',
@@ -158,6 +176,7 @@ describe('genui-audit-mcp (end-to-end via bin launcher)', () => {
 
     const listed = JSON.stringify(responses[1]!.result);
     expect(listed).toContain(TOOL_NAME);
+    expect(listed).toContain(LEDGER_TOOL_NAME);
 
     const call = responses[2]!.result;
     expect(call).toHaveProperty('content');
@@ -169,6 +188,16 @@ describe('genui-audit-mcp (end-to-end via bin launcher)', () => {
     expect(report.blockedSurfaceCount).toBe(0);
     expect(report.surfaceCount).toBeGreaterThan(0);
 
-    expect(responses[3]!.result).toEqual({});
+    const ledgerCall = responses[3]!.result;
+    expect(ledgerCall).toHaveProperty('content');
+    if (!('content' in ledgerCall)) throw new Error('expected tools/call content');
+    expect(ledgerCall.content).toHaveLength(1);
+    const inspection = JSON.parse(ledgerCall.content[0]!.text) as Record<string, unknown>;
+    expect(inspection['status']).toBe('ok');
+    expect(inspection['entryCount']).toBe(2);
+    expect(inspection['tipHash']).toBe(ledger.tip());
+    expect(inspection['tipMatches']).toBe(true);
+
+    expect(responses[4]!.result).toEqual({});
   });
 });

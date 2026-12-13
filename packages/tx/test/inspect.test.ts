@@ -1,0 +1,132 @@
+﻿import { describe, expect, it } from 'vitest';
+import { TxLedger, inspectLedger } from '../src/ledger';
+import type { LedgerInspection, TxLedgerEntry } from '../src/ledger';
+
+/** 切片 6：取证检查（KAN-045）——不可信输入永不抛，判别联合结果 */
+
+function buildLedger(): TxLedger {
+  const ledger = new TxLedger();
+  ledger.append('stage', { txId: 't1', kind: 'file-write' });
+  ledger.append('commit', { txId: 't1', evidence: { path: '/tmp/x', bytes: 3 } });
+  ledger.append('revert', { txId: 't1', evidence: { path: '/tmp/x', bytes: 3 } });
+  return ledger;
+}
+
+describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
+  it('ok 黄金：计数 + tipHash + kindCounts 精确', () => {
+    const ledger = buildLedger();
+    const inspection = inspectLedger(ledger.getEntries());
+    expect(inspection).toEqual({
+      status: 'ok',
+      entryCount: 3,
+      tipHash: ledger.tip(),
+      kindCounts: { stage: 1, commit: 1, revert: 1 },
+    });
+  });
+
+  it('空链 ok：entryCount 0 / tipHash "" / kindCounts {}', () => {
+    expect(inspectLedger([])).toEqual({ status: 'ok', entryCount: 0, tipHash: '', kindCounts: {} });
+  });
+
+  it('非数组输入：shape-error，entryIndex null', () => {
+    for (const hostile of [undefined, null, 42, 'entries', {}, { seq: 1 }]) {
+      expect(inspectLedger(hostile)).toEqual({
+        status: 'shape-error',
+        message: expect.stringContaining('array'),
+        entryIndex: null,
+      });
+    }
+  });
+
+  it('坏条目：entryIndex 精确（第 3 条 payload 越界）', () => {
+    const entries = buildLedger().getEntries() as unknown[];
+    entries[2] = { ...(entries[2] as TxLedgerEntry), payload: undefined };
+    expect(inspectLedger(entries)).toEqual({
+      status: 'shape-error',
+      message: expect.stringContaining('entry 2'),
+      entryIndex: 2,
+    });
+  });
+
+  it('坏条目形状变体：seq 非整数 / kind 非字符串 / hash 缺席 / 条目非对象——全部 shape-error 不抛', () => {
+    const base = buildLedger().getEntries();
+    const variants: unknown[][] = [
+      [{ ...base[0]!, seq: 1.5 }],
+      [{ ...base[0]!, seq: '1' }],
+      [{ ...base[0]!, kind: '' }],
+      [{ ...base[0]!, kind: 7 }],
+      [{ ...base[0]!, hash: undefined }],
+      [{ ...base[0]!, prevHash: 0 }],
+      [42],
+      [null],
+      [['not', 'an', 'entry']],
+      [{ ...base[0]!, payload: { fn: () => 1 } }],
+    ];
+    for (const variant of variants) {
+      const inspection = inspectLedger(variant);
+      expect(inspection.status).toBe('shape-error');
+      if (inspection.status !== 'shape-error') throw new Error('unreachable');
+      expect(inspection.entryIndex).toBe(0);
+    }
+  });
+
+  it('chain-broken：篡改 payload 首失配下标 1', () => {
+    const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
+    entries[1]!.payload = { tampered: true };
+    expect(inspectLedger(entries)).toEqual({
+      status: 'chain-broken',
+      firstBrokenIndex: 1,
+      entryCount: 3,
+    });
+  });
+
+  it('chain-broken 变体：hash 篡改 / prevHash 断链 / seq 改动 / 截断后缀——下标定位各路', () => {
+    const base = buildLedger().getEntries();
+    const tamperHash = base.map((e, i) => (i === 0 ? { ...e, hash: 'f'.repeat(64) } : e));
+    expect(inspectLedger(tamperHash)).toMatchObject({ status: 'chain-broken', firstBrokenIndex: 0 });
+    const breakLink = base.map((e, i) => (i === 2 ? { ...e, prevHash: '0'.repeat(64) } : e));
+    expect(inspectLedger(breakLink)).toMatchObject({ status: 'chain-broken', firstBrokenIndex: 2 });
+    const renumber = base.map((e, i) => (i === 1 ? { ...e, seq: 9 } : e));
+    expect(inspectLedger(renumber)).toMatchObject({ status: 'chain-broken', firstBrokenIndex: 1 });
+    const truncated = [base[0]!, base[2]!];
+    expect(inspectLedger(truncated)).toMatchObject({ status: 'chain-broken', firstBrokenIndex: 1 });
+  });
+
+  it('JSON round-trip 后照常 ok（持久化取证路径）', () => {
+    const entries = JSON.parse(JSON.stringify(buildLedger().getEntries())) as unknown;
+    const inspection = inspectLedger(entries);
+    expect(inspection).toEqual({
+      status: 'ok',
+      entryCount: 3,
+      tipHash: buildLedger().tip(),
+      kindCounts: { stage: 1, commit: 1, revert: 1 },
+    });
+  });
+
+  it('与 fromEntries 分工：破损链 fromEntries 抛（恢复 fail-loud）、inspect 报告（取证 fail-closed）', () => {
+    const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
+    entries[0]!.payload = { tampered: true };
+    expect(() => TxLedger.fromEntries(entries as TxLedgerEntry[])).toThrow(RangeError);
+    expect(inspectLedger(entries)).toMatchObject({ status: 'chain-broken', firstBrokenIndex: 0 });
+  });
+
+  it('kindCounts 聚合：同 kind 多条累计', () => {
+    const ledger = new TxLedger();
+    ledger.append('note', { a: 1 });
+    ledger.append('note', { b: 2 });
+    ledger.append('commit', { c: 3 });
+    expect(inspectLedger(ledger.getEntries())).toMatchObject({
+      status: 'ok',
+      entryCount: 3,
+      kindCounts: { note: 2, commit: 1 },
+    });
+  });
+
+  it('确定性 ×50：同一输入恒得同一报告', () => {
+    const input: unknown = JSON.parse(JSON.stringify(buildLedger().getEntries()));
+    const first = inspectLedger(input);
+    for (let i = 0; i < 50; i++) {
+      expect(inspectLedger(input)).toEqual(first);
+    }
+  });
+});
