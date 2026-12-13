@@ -5,6 +5,7 @@ export {
   type TxLedgerEntry,
 } from './ledger';
 export type {
+  AbortToken,
   AbortTxResult,
   AbortTxStatus,
   CommittedBatch,

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TxLedger, verifyChain } from '../src/ledger';
 import type { TxLedgerEntry } from '../src/ledger';
 import { TxSession } from '../src/tx-session';
-import type { TxAction } from '../src/types';
+import type { AbortToken, TxAction } from '../src/types';
 
 interface ActionSpies {
   validateCalls: number;
@@ -995,6 +995,243 @@ describe('TxSession 跨重启（切片 4：账本续链，KAN-040）', () => {
       await sessionB.commit();
       await sessionB.rollback(1);
       return JSON.stringify(restored.getEntries());
+    };
+    const golden = await run();
+    for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);
+  });
+});
+
+describe('TxSession.registerInflight（切片 5：in-flight 取消，KAN-041）', () => {
+  function makeAbortToken(callLog: string[], label: string): AbortToken {
+    return {
+      abort: () => {
+        callLog.push(`abort:${label}`);
+      },
+    };
+  }
+
+  it('黄金：注册 → 回滚先取消 token 再补偿；计数入结果与 revert 条目', async () => {
+    const callLog: string[] = [];
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'a', evidence: { ev: 'A' }, callLog, label: 'a' }).action);
+    const committed = await session.commit();
+    expect(committed.status).toBe('committed');
+    const token = makeAbortToken(callLog, 'poll');
+    session.registerInflight('t1', token);
+
+    const result = await session.rollback();
+    expect(result.status).toBe('rolled-back');
+    expect(result.cancelledInflight).toBe(1);
+    // 回滚执行序（session §10 对齐）：取消 inflight 在补偿之前
+    expect(callLog).toEqual(['apply:a', 'abort:poll', 'rollback:a']);
+    // revert 条目携带取消计数（>0 才携带——0 时字段缺席，既有黄金零漂移）
+    expect(lastEntry(session)).toEqual({
+      kind: 'revert',
+      payload: {
+        txId: 't1',
+        unitType: 'single',
+        actionKind: 'a',
+        actionIndex: 0,
+        step: 1,
+        cancelledInflight: 1,
+      },
+    });
+  });
+
+  it('多 token 全取消，计数 = token 数', async () => {
+    const callLog: string[] = [];
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'a', callLog }).action);
+    await session.commit();
+    session.registerInflight('t1', makeAbortToken(callLog, 'one'));
+    session.registerInflight('t1', makeAbortToken(callLog, 'two'));
+    const result = await session.rollback();
+    expect(result.cancelledInflight).toBe(2);
+    expect(callLog).toEqual(['apply:a', 'abort:one', 'abort:two', 'rollback:a']);
+  });
+
+  it('未注册 token 的回滚：cancelledInflight = 0，revert 条目不携带该字段', async () => {
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'a' }).action);
+    await session.commit();
+    const result = await session.rollback();
+    expect(result.cancelledInflight).toBe(0);
+    expect(lastEntry(session)).toEqual({
+      kind: 'revert',
+      payload: { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, step: 1 },
+    });
+  });
+
+  it('邻近单元隔离：撤 t2 不动 t1 的 token；撤 t1 才取消', async () => {
+    const callLog: string[] = [];
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'a', callLog, label: 'a' }).action);
+    await session.commit();
+    session.stage(makeAction({ kind: 'b', callLog, label: 'b' }).action);
+    await session.commit();
+    session.registerInflight('t1', makeAbortToken(callLog, 't1-poll'));
+
+    const first = await session.rollback(1); // 只撤 t2
+    expect(first.status).toBe('rolled-back');
+    expect(first.cancelledInflight).toBe(0);
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:b']); // t1 的 token 未动
+
+    const second = await session.rollback(1); // 撤 t1
+    expect(second.cancelledInflight).toBe(1);
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:b', 'abort:t1-poll', 'rollback:a']);
+  });
+
+  it('批单元：token 在全部逐动作补偿之前取消；每条 revert 条目携带计数', async () => {
+    const callLog: string[] = [];
+    const session = new TxSession();
+    session.stageBatch([
+      makeAction({ kind: 'a', callLog, label: 'a' }).action,
+      makeAction({ kind: 'b', callLog, label: 'b' }).action,
+    ]);
+    await session.commit();
+    session.registerInflight('t1', makeAbortToken(callLog, 'batch-poll'));
+
+    const result = await session.rollback();
+    expect(result.cancelledInflight).toBe(1);
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'abort:batch-poll', 'rollback:b', 'rollback:a']);
+    const entries = session.getLedger().getEntries();
+    const reverts = entries.filter((entry) => entry.kind === 'revert');
+    expect(reverts.length).toBe(2);
+    expect(reverts[0]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'b',
+      actionIndex: 1,
+      step: 1,
+      cancelledInflight: 1,
+    });
+    expect(reverts[1]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'a',
+      actionIndex: 0,
+      step: 2,
+      cancelledInflight: 1,
+    });
+  });
+
+  it('撤销失败停链：token 已取消（计数入结果与 revert-failed 条目）；重试不重复取消', async () => {
+    const callLog: string[] = [];
+    let broken = true;
+    const flaky: TxAction = {
+      kind: 'b',
+      describe: { op: 'b' },
+      apply: async () => {
+        callLog.push('apply:b');
+        return { ok: true };
+      },
+      rollback: async () => {
+        callLog.push('rollback:b');
+        if (broken) {
+          broken = false;
+          throw new Error('undo stuck');
+        }
+      },
+    };
+    const session = new TxSession();
+    session.stageBatch([makeAction({ kind: 'a', callLog, label: 'a' }).action, flaky]);
+    await session.commit();
+    session.registerInflight('t1', makeAbortToken(callLog, 'poll'));
+
+    const failed = await session.rollback();
+    expect(failed.status).toBe('rollback-failed');
+    expect(failed.cancelledInflight).toBe(1);
+    expect(lastEntry(session)).toEqual({
+      kind: 'revert-failed',
+      payload: {
+        txId: 't1',
+        unitType: 'batch',
+        actionKind: 'b',
+        actionIndex: 1,
+        error: 'undo stuck',
+        remainingActions: 2,
+        remainingSteps: 1,
+        cancelledInflight: 1,
+      },
+    });
+
+    const retried = await session.rollback(); // 重试：b 恢复，只补未补偿
+    expect(retried.status).toBe('rolled-back');
+    expect(retried.cancelledInflight).toBe(0); // token 已在首次尝试取消，不重复
+    expect(callLog).toEqual([
+      'apply:a',
+      'apply:b',
+      'abort:poll',
+      'rollback:b',
+      'rollback:b',
+      'rollback:a',
+    ]);
+  });
+
+  it('未知 / staged / 已回滚的 txId 一律 RangeError fail-loud', async () => {
+    const session = new TxSession();
+    const token = makeAbortToken([], 'x');
+    expect(() => session.registerInflight('t9', token)).toThrow(RangeError);
+    expect(() => session.registerInflight('t9', token)).toThrow(/no committed transaction with id t9/);
+    // 非法 txId 形状（typed 调用方打不进，防御面钉死）
+    expect(() => session.registerInflight(undefined as unknown as string, token)).toThrow(RangeError);
+    expect(() => session.registerInflight('', token)).toThrow(RangeError);
+
+    session.stage(makeAction({ kind: 'a' }).action);
+    // staged 尚未上已提交栈：只有活着的已提交单元才能注册（其副作用才可追溯）
+    expect(() => session.registerInflight('t1', token)).toThrow(RangeError);
+    await session.commit();
+    session.registerInflight('t1', token); // committed：注册合法
+    await session.rollback();
+    expect(() => session.registerInflight('t1', token)).toThrow(RangeError); // 已回滚出栈
+  });
+
+  it('token 缺 abort() → RangeError（session 同款把门）', async () => {
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'a' }).action);
+    await session.commit();
+    expect(() => session.registerInflight('t1', {} as AbortToken)).toThrow(RangeError);
+    expect(() => session.registerInflight('t1', {} as AbortToken)).toThrow(
+      /inflight token must expose an abort\(\) function/,
+    );
+  });
+
+  it('commit 进行中注册 → RangeError（单写者把门延伸到注册面）', async () => {
+    let release!: (value: void) => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'slow', slowApply: gate }).action);
+    const committing = session.commit(); // mutating = true，apply 挂起
+    const token = makeAbortToken([], 'x');
+    expect(() => session.registerInflight('t1', token)).toThrow(RangeError);
+    expect(() => session.registerInflight('t1', token)).toThrow(/single-writer/);
+    release();
+    const result = await committing;
+    expect(result.status).toBe('committed');
+    // commit 完成后注册合法（单元已上已提交栈）
+    session.registerInflight('t1', token);
+  });
+
+  it('nothing-to-rollback 携 cancelledInflight: 0', async () => {
+    const session = new TxSession();
+    const result = await session.rollback();
+    expect(result.status).toBe('nothing-to-rollback');
+    expect(result.cancelledInflight).toBe(0);
+  });
+
+  it('确定性 ×50：含 inflight 注册与取消的账本逐字节一致', async () => {
+    const run = async (): Promise<string> => {
+      const session = new TxSession();
+      session.stage(makeAction({ kind: 'a', evidence: { ev: 'A' } }).action);
+      await session.commit();
+      session.registerInflight('t1', makeAbortToken([], 'one'));
+      session.registerInflight('t1', makeAbortToken([], 'two'));
+      session.stageBatch([makeAction({ kind: 'b', evidence: { ev: 'B' } }).action]);
+      await session.commit();
+      await session.rollback(2);
+      return JSON.stringify(session.getLedger().getEntries());
     };
     const golden = await run();
     for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);

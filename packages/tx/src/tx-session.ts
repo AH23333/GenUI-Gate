@@ -1,6 +1,7 @@
 import { isJsonValue } from '@genui/ir';
 import type { JsonValue } from '@genui/ir';
 import type {
+  AbortToken,
   AbortTxResult,
   CommittedBatch,
   CommittedTx,
@@ -16,7 +17,7 @@ import type {
 import { TxLedger } from './ledger';
 
 /**
- * @genui/tx 切片 2/3：TxSession 事务状态机（KAN-038/039）。
+ * @genui/tx 切片 2/3/5：TxSession 事务状态机（KAN-038/039/041）。
  *
  * 语义（session 提案状态机的动作泛化，KAN-025 同源纪律）：
  * - **状态决策同步、动作执行异步**——stage/stageBatch/abort/lock 同步纯决
@@ -31,6 +32,10 @@ import { TxLedger } from './ledger';
  *   账本取证，不静默）；
  * - **撤销失败停链 + 重试跳过已补偿**：批撤销按动作逆序，失败留栈可重
  *   试；重试只补未补偿动作（**不要求宿主补偿幂等**）；单元全补偿才出栈；
+ * - **inflight 取消（切片 5，session §10 对齐）**：宿主为已提交单元注册
+ *   AbortToken；该单元回滚时**先取消全部 token 再执行补偿**（回滚执行
+ *   序对齐 session §10：取消 inflight → 恢复）；未注册的存量操作不承诺
+ *   取消；commit/rollback 进行中注册 → RangeError（单写者把门延伸）；
  * - **确认把门 fail-closed**：requiresConfirmation 时 commit 必须显式
  *   `confirmed: true`（§9.2 保守默认优先）；
  * - **证据契约 fail-loud**：apply 返回非 JSON 证据 = commit-failed（取证
@@ -54,6 +59,8 @@ interface CommitSlotAction {
 interface CommittedSlot {
   readonly unit: CommittedUnit;
   readonly actions: readonly CommitSlotAction[];
+  /** 该单元已注册的进行中操作令牌（切片 5）：单元回滚即取消 */
+  readonly inflight: AbortToken[];
 }
 
 export interface TxSessionOptions {
@@ -99,6 +106,30 @@ export class TxSession {
 
   getStaged(): StagedUnit | null {
     return this.staged?.unit ?? null;
+  }
+
+  /**
+   * 注册进行中宿主操作（切片 5，session §10 对齐）：该单元回滚即取消。
+   * - 只接受已提交单元的 id（staged/未知/已回滚 → RangeError fail-loud）；
+   * - token 必须暴露 abort()（宿主可用 AbortController 适配）；
+   * - commit/rollback 进行中注册 → RangeError（单写者把门延伸）；
+   * - 未注册的存量操作不承诺取消。
+   */
+  registerInflight(txId: string, token: AbortToken): void {
+    if (typeof txId !== 'string' || txId === '') {
+      throw new RangeError('txId must be a non-empty string');
+    }
+    if (typeof token.abort !== 'function') {
+      throw new RangeError('inflight token must expose an abort() function');
+    }
+    if (this.mutating) {
+      throw new RangeError('cannot register inflight while a commit/rollback is in flight (single-writer contract)');
+    }
+    const slot = this.committed.find((entry) => entry.unit.id === txId);
+    if (slot === undefined) {
+      throw new RangeError(`no committed transaction with id ${txId}`);
+    }
+    slot.inflight.push(token);
   }
 
   isLocked(): boolean {
@@ -338,7 +369,7 @@ export class TxSession {
 
     const unit = this.buildCommittedUnit(slot, applied);
     this.staged = null;
-    this.committed.push({ unit, actions: applied });
+    this.committed.push({ unit, actions: applied, inflight: [] });
     if (unit.unit === 'batch') {
       this.ledger.append('commit', {
         txId: unit.id,
@@ -452,13 +483,19 @@ export class TxSession {
         failed: null,
         failedActionIndex: null,
         error: null,
+        cancelledInflight: 0,
       };
     }
     const target = Math.min(steps, this.committed.length);
     const undone: CommittedUnit[] = [];
+    let cancelledInflight = 0;
     for (let unitStep = 0; unitStep < target; unitStep++) {
       const slot = this.committed[this.committed.length - 1]!;
       const unitType = slot.unit.unit === 'batch' ? 'batch' : 'single';
+      // 回滚执行序（session §10 对齐）：取消该单元 inflight → 执行补偿。
+      // 先取消后补偿：token 只 abort 一次（列表即清），撤销失败重试不重复取消。
+      const unitCancelled = this.cancelInflight(slot);
+      cancelledInflight += unitCancelled;
       let stepInUnit = 0;
       for (let j = slot.actions.length - 1; j >= 0; j--) {
         const entry = slot.actions[j]!;
@@ -473,6 +510,7 @@ export class TxSession {
             actionKind: entry.action.kind,
             actionIndex: j,
             step: stepInUnit,
+            ...(unitCancelled > 0 ? { cancelledInflight: unitCancelled } : {}),
           });
         } catch (error) {
           const remainingActions = slot.actions.filter((e) => !e.compensated).length;
@@ -484,6 +522,7 @@ export class TxSession {
             error: errorMessage(error),
             remainingActions,
             remainingSteps: target - undone.length,
+            ...(unitCancelled > 0 ? { cancelledInflight: unitCancelled } : {}),
           });
           return {
             status: 'rollback-failed',
@@ -491,13 +530,29 @@ export class TxSession {
             failed: slot.unit,
             failedActionIndex: j,
             error: errorMessage(error),
+            cancelledInflight,
           };
         }
       }
       this.committed.pop();
       undone.push(slot.unit);
     }
-    return { status: 'rolled-back', undone, failed: null, failedActionIndex: null, error: null };
+    return {
+      status: 'rolled-back',
+      undone,
+      failed: null,
+      failedActionIndex: null,
+      error: null,
+      cancelledInflight,
+    };
+  }
+
+  /** 取消一个已提交单元的全部 inflight 令牌（abort 全部 + 清空 + 返回计数） */
+  private cancelInflight(slot: CommittedSlot): number {
+    const count = slot.inflight.length;
+    for (const token of slot.inflight) token.abort();
+    slot.inflight.length = 0;
+    return count;
   }
 
   /** commit/rollback 互斥把门（单写者；进行中再入 = 宿主 bug，fail-loud） */

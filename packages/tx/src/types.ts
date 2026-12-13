@@ -1,7 +1,7 @@
 import type { JsonValue } from '@genui/ir';
 
 /**
- * @genui/tx 切片 2/3：通用 agent 动作事务类型（KAN-038/039）。
+ * @genui/tx 切片 2/3/5：通用 agent 动作事务类型（KAN-038/039/041）。
  *
  * 动作 = 宿主提供的四件套：描述（落账）、可选同步校验（stage 前把门）、
  * 执行（返回回滚证据）、补偿（凭证据撤销）。文件写/shell/API/UI 皆可——
@@ -10,6 +10,10 @@ import type { JsonValue } from '@genui/ir';
  * 切片 3：事务单元（unit）分单笔与批——批是 all-or-nothing 原子单元：
  * commit 时任一动作失败 → 已应用前缀逆序自动补偿；批撤销按动作逆序，
  * 失败留栈可重试且跳过已补偿动作（不要求宿主补偿幂等）。
+ *
+ * 切片 5：进行中宿主操作取消（session §10 对齐）——宿主可为已提交单元
+ * 注册 AbortToken；该单元回滚时先取消全部已注册 token 再执行补偿
+ * （回滚执行序对齐 session §10：取消 inflight → 恢复）。
  */
 
 /** 一笔可事务化的 agent 动作（宿主实现） */
@@ -110,6 +114,17 @@ export interface RollbackTxResult {
   /** 批撤销失败的动作下标（单笔为 0；未失败为 null） */
   readonly failedActionIndex: number | null;
   readonly error: string | null;
+  /** 本次回滚取消的 inflight 令牌数（session §10 对齐：回滚执行序第 1 步） */
+  readonly cancelledInflight: number;
+}
+
+/**
+ * 进行中宿主操作的取消令牌（session §10 对齐）：注册到已提交事务单元，
+ * 该单元回滚时被 abort。宿主可用 AbortController 结构适配。
+ * 未注册的存量操作不承诺取消。
+ */
+export interface AbortToken {
+  abort(): void;
 }
 
 export type AbortTxStatus = 'aborted' | 'no-staged';
