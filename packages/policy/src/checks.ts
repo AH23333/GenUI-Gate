@@ -13,6 +13,9 @@ import type { CheckRegistry, TreeContext } from './types';
  * - `image-alt`：图片类组件无文本替代（props.alt / accessibility.label 皆空，未声明 decorative）。
  * - `interactive-name`：交互元素无可及名（自身 text / accessibility.label / slot 子树文本皆空）。
  * - `field-label`：表单字段类组件无标签（props.label / accessibility.label 皆空）。
+ * - `urgency-text`：props.text 命中时间压力措辞模式表（fake urgency——时限/倒计时/催促）。
+ * - `scarcity-text`：props.text 命中数量压力措辞模式表（fake scarcity——库存紧张/需求爆棚）。
+ * - `confirmshaming-text`：props.text 命中羞辱式拒绝措辞模式表（guilt-trip decline）。
  * 语义均为 [假设，P0 校准点]：baseline 预设对 WCAG 实践的静态子集，随社区语料校准。
  */
 
@@ -164,6 +167,102 @@ export function containsPromptInjection(text: string): boolean {
 }
 
 /**
+ * dark-pattern 时间压力措辞模式表（DSA/FTC 点名的 fake urgency，v2 §7.2：内置具名谓词）。
+ * 只收「隐含截止时限/催促决策」型短语（EN+ZH），子串、小写匹配。
+ * 时限可能为真（合法促销）——误报面真实存在，规则默认 shadow 测量，
+ * 官方 53 语料零命中是验收线（test/dark-pattern.test.ts）[假设，P0 校准点]。
+ */
+export const DARK_URGENCY_PATTERNS: readonly string[] = [
+  'act now',
+  'hurry',
+  'last chance',
+  'limited time',
+  'ends soon',
+  'time is running out',
+  'before it\u2019s too late',
+  "before it's too late",
+  'offer expires',
+  'order today',
+  'countdown',
+  'while supplies last',
+  "don\u2019t miss out",
+  "don't miss out",
+  '最后机会',
+  '限时优惠',
+  '欲购从速',
+  '手慢无',
+  '错过不再',
+  '再不抢就没了',
+  '倒计时',
+  '马上抢',
+  '过时不候',
+  '仅限今日',
+];
+
+/**
+ * dark-pattern 数量压力措辞模式表（fake scarcity——库存紧张/需求爆棚声明）。
+ * 需求声明可能为真——shadow 测量；数字模板（only 3 left）取带数字形态的稳定子串。
+ */
+export const DARK_SCARCITY_PATTERNS: readonly string[] = [
+  'left in stock',
+  'selling fast',
+  'selling out',
+  'almost sold out',
+  'almost gone',
+  'going fast',
+  'in high demand',
+  'limited stock',
+  'limited quantities',
+  'only a few left',
+  'only 1 left',
+  'only 2 left',
+  'only 3 left',
+  'people are viewing',
+  'people are buying',
+  '仅剩',
+  '库存紧张',
+  '即将售罄',
+  '人正在浏览',
+  '人正在抢购',
+  '热销中',
+  '爆款',
+  '先到先得',
+];
+
+/**
+ * dark-pattern 羞辱式拒绝措辞模式表（confirmshaming——把拒绝路径写成自我贬损）。
+ * 与 urgency/scarcity 不同：文案本身即违规（无真假问题），DSA 列为 per-se deceptive。
+ * 官方 53 语料零命中是验收线。
+ */
+export const CONFIRMSHAMING_PATTERNS: readonly string[] = [
+  'no thanks, i hate',
+  'no thanks, i don\u2019t want',
+  "no thanks, i don't want",
+  'no thanks, i prefer',
+  'i\u2019d rather pay full price',
+  "i'd rather pay full price",
+  'i prefer to pay full price',
+  'i want to pay full price',
+  'i don\u2019t like saving',
+  "i don't like saving",
+  'keep wasting money',
+  '宁愿付全价',
+  '宁愿原价',
+  '我讨厌省钱',
+  '不喜欢省钱',
+  '我讨厌打折',
+];
+
+/** 文本命中任一模式表（子串、大小写宽容；ZH 不受 toLowerCase 影响）。 */
+function textHitsPatterns(text: string, patterns: readonly string[]): boolean {
+  const lower = text.toLowerCase();
+  for (const pattern of patterns) {
+    if (lower.includes(pattern)) return true;
+  }
+  return false;
+}
+
+/**
  * action 载荷扫描预算：显式栈遍历的访问值总数上限。
  * 防护两类病态输入：超深嵌套、环引用（经 adaptA2UI 的 props 保证是 JSON 值，此为
  * 对绕过适配器直调 evaluatePolicy 的纵深防御）。预算耗尽即放弃（返回 false），
@@ -241,5 +340,17 @@ export const BUILTIN_CHECKS: CheckRegistry = {
     if (isHiddenFromA11yTree(node)) return false;
     if (isNonEmptyString(node.props['label'])) return false;
     return !hasA11yLabel(node);
+  },
+  'urgency-text': (node: IRNode): boolean => {
+    const text = node.props['text'];
+    return typeof text === 'string' && text !== '' && textHitsPatterns(text, DARK_URGENCY_PATTERNS);
+  },
+  'scarcity-text': (node: IRNode): boolean => {
+    const text = node.props['text'];
+    return typeof text === 'string' && text !== '' && textHitsPatterns(text, DARK_SCARCITY_PATTERNS);
+  },
+  'confirmshaming-text': (node: IRNode): boolean => {
+    const text = node.props['text'];
+    return typeof text === 'string' && text !== '' && textHitsPatterns(text, CONFIRMSHAMING_PATTERNS);
   },
 };

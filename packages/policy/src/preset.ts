@@ -99,3 +99,44 @@ export const BASELINE_SECURITY: PolicyDocument = {
     },
   ],
 };
+
+/**
+ * baseline dark-pattern 预设（DSA/FTC 点名的操纵模式，第一梯队自用刚需）。
+ * 三条规则默认 **shadow**（v2 §7.3）：先测量再由宿主按 zone 升 enforce（分层单调收紧）。
+ * 预设 action/severity 是"宿主升级 enforce 后的处置建议"：
+ * - urgency/scarcity 的时限与需求声明**可能为真**（合法促销存在）→ warn/requireApproval，
+ *   真假由人仲裁；
+ * - confirmshaming 的**文案本身即违规**（无真假问题，DSA 列 per-se deceptive）→ error/block。
+ * 官方 53 语料零命中是验收线（test/dark-pattern.test.ts）[假设，P0 校准点]。
+ */
+export const BASELINE_DARKPATTERN: PolicyDocument = {
+  baseline: [
+    {
+      id: 'dark-urgency',
+      check: 'urgency-text',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'UI text applies time pressure (fake urgency: deadlines, countdowns, rush-to-decide wording) - legitimate deadlines exist, truth is arbitrated by the host',
+    },
+    {
+      id: 'dark-scarcity',
+      check: 'scarcity-text',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'UI text claims scarcity or high demand (fake scarcity: low stock, selling fast, crowds viewing) - claims may be true, truth is arbitrated by the host',
+    },
+    {
+      id: 'dark-confirmshaming',
+      check: 'confirmshaming-text',
+      severity: 'error',
+      action: 'block',
+      mode: 'shadow',
+      message:
+        'decline path is written as self-deprecation (confirmshaming: "no thanks, I hate saving money") - the copy itself is the violation (DSA per-se deceptive)',
+    },
+  ],
+};
