@@ -138,9 +138,40 @@ if (inspection.status === 'ok') {
 
 The MCP server exposes this as the `tx_ledger_inspect` tool (see [packages/mcp](../mcp)): pass the entries as JSON text, optionally an `expectedTipHash` witnessed earlier — an ok result then carries `tipMatches: false` when the ledger was rewritten, truncated, or extended after the witness.
 
+## Slice 6b: session rebuild from a ledger (action resolver)
+
+`TxSession.rebuild(ledger, resolver)` takes a chain restored via `fromEntries` and rebuilds a **live session** from it — the ledger graduates from the forensic surface to the recovery surface. The host supplies an `ActionResolver = (kind, describe) => TxAction` (typically a lookup into its own action registry): the ledger holds *evidence*, but compensation needs *live implementations*, and only the host has those.
+
+```ts
+import { TxLedger, TxSession } from '@genui/tx';
+
+const ledger = TxLedger.fromEntries(JSON.parse(disk));
+const { session, report } = TxSession.rebuild(ledger, (kind, describe) =>
+  myActionRegistry.get(kind)!,
+);
+
+for (const u of report.unresolved) log.warn('no implementation', u.kind);
+for (const o of report.orphaned) log.error('orphaned action', o.txId, o.actionIndex);
+```
+
+Rebuild replays all session vocabulary (10 entry kinds; host-specific kinds are skipped but counted) in two passes — pass 1 replays the structure without the resolver, pass 2 resolves actions and injects the private state. What comes back:
+
+- **Committed stack** — restored with per-action compensated markers, so undoing a half-compensated unit skips the actions already compensated (same retry semantics as a live session). LIFO rollback uses the ledger's *original evidence*, not a replay.
+- **Lock state and the tx id counter** — `nextTxId` continues from the highest seen id (`stage-denied` also consumed a number); ids never repeat across restarts.
+- **`RebuildReport`** — `{ liveUnits, resolvedUnits, unresolved, pendingStage, orphaned, locked, nextTxId, replayedEntries }` for the host to act on.
+
+The honesty rules:
+
+- **`pendingStage` does not resurrect.** A staged unit left by a crash only lands in the report (`getStaged()` returns `null`) — the ledger cannot distinguish "never applied" from "crashed mid-apply", and resurrecting it would risk double execution.
+- **Unresolved actions still enter the stack.** A unit whose implementation the resolver cannot produce (throws, wrong kind, missing `apply`/`rollback`) is real — its side effects exist — so it is stacked behind a deterministic `missingAction` placeholder; a rollback stops at that unit (the existing revert-failure chain-stop) and the report names it. Rebuild never auto-compensates an action with no implementation, but it does not pretend the unit is absent either.
+- **Orphans are reported, not guessed.** A failed commit-atomic compensation prefix, or an undo interrupted mid-atomic-revert (the ledger ends inside an unfinished atomic undo), leaves actions whose compensation failed — `{txId, actionIndex, kind}` entries in `report.orphaned` for human disposition.
+- **Structural invariant violations fail loud** (`RangeError`, same discipline as `fromEntries`): entries referencing staged units that do not match, commits/reverts against the wrong stack top, out-of-range action indices, double compensation, an interrupted atomic undo, malformed payloads — rebuild refuses rather than silently fabricating state.
+- **Single-session assumption.** Entries carry no session id; rebuild is only valid for a single session's ledger (documented, not enforced).
+
 ## Roadmap
 
-- **Slice 6b** — full session-state rebuild from a chain (needs an action resolver; API shape under discussion).
+- **Slice 6b** — ✅ done (see above).
+- Candidates — multi-session ledgers (session-id fields), driven by real need.
 
 ## License
 

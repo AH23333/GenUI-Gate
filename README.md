@@ -142,7 +142,7 @@ packages/
   policy/           policy compilation + baseline a11y / security packs (shadow mode)
   session/          backpressure queue + proposal state machine + local metrics
   timetravel/       time-travel debugger core (timeline, snapshot diffs, step replay)
-   tx/               @genui/tx agent action transactions (hash-chained ledger + TxSession, batch all-or-nothing, restore-and-resume, in-flight cancellation)
+   tx/               @genui/tx agent action transactions (hash-chained ledger + TxSession, batch all-or-nothing, restore-and-resume, in-flight cancellation, session rebuild from a ledger)
   adapter-a2ui/     A2UI message streams -> IR (official corpus as goldens)
   gate-react/       pending-inert rendering layer (React)
   proposer-example/ example rule proposer + closed-loop measurement rig
@@ -159,7 +159,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 788 tests, incl. property tests + official-corpus goldens
+pnpm test        # 843 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert verification — separate runner
 pnpm typecheck   # tsc --noEmit (four segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
