@@ -1,11 +1,15 @@
 import type { JsonValue } from '@genui/ir';
 
 /**
- * @genui/tx 切片 2：通用 agent 动作事务类型（KAN-038）。
+ * @genui/tx 切片 2/3：通用 agent 动作事务类型（KAN-038/039）。
  *
  * 动作 = 宿主提供的四件套：描述（落账）、可选同步校验（stage 前把门）、
  * 执行（返回回滚证据）、补偿（凭证据撤销）。文件写/shell/API/UI 皆可——
  * 账本与事务状态机不解释动作内容。
+ *
+ * 切片 3：事务单元（unit）分单笔与批——批是 all-or-nothing 原子单元：
+ * commit 时任一动作失败 → 已应用前缀逆序自动补偿；批撤销按动作逆序，
+ * 失败留栈可重试且跳过已补偿动作（不要求宿主补偿幂等）。
  */
 
 /** 一笔可事务化的 agent 动作（宿主实现） */
@@ -24,8 +28,9 @@ export interface TxAction {
   rollback(evidence: JsonValue): Promise<void>;
 }
 
-/** 已 stage 的事务（公开面不含宿主 action 对象） */
+/** 已 stage 的单笔事务 */
 export interface StagedTx {
+  readonly unit: 'single';
   /** 会话内单调确定性 id（`t${n}`） */
   readonly id: string;
   readonly kind: string;
@@ -33,20 +38,48 @@ export interface StagedTx {
   readonly requiresConfirmation: boolean;
 }
 
-/** 已 commit 的事务（apply 已执行，证据在手） */
+/** 批内动作的公开描述 */
+export interface StagedBatchAction {
+  readonly kind: string;
+  readonly describe: JsonValue;
+}
+
+/** 已 stage 的批事务（all-or-nothing 原子单元） */
+export interface StagedBatch {
+  readonly unit: 'batch';
+  readonly id: string;
+  /** 按应用序（索引即 apply/补偿寻址下标） */
+  readonly actions: readonly StagedBatchAction[];
+  /** 任一动作要求确认即为 true */
+  readonly requiresConfirmation: boolean;
+}
+
+export type StagedUnit = StagedTx | StagedBatch;
+
+/** 已 commit 的单笔事务（apply 已执行，证据在手） */
 export interface CommittedTx extends StagedTx {
   readonly evidence: JsonValue;
 }
+
+/** 已 commit 的批事务（全部动作已应用） */
+export interface CommittedBatch extends StagedBatch {
+  /** 按应用序，逐动作证据 */
+  readonly evidence: readonly JsonValue[];
+}
+
+export type CommittedUnit = CommittedTx | CommittedBatch;
 
 export type StageTxStatus = 'staged' | 'denied-locked' | 'denied-validation';
 
 export interface StageTxResult {
   readonly status: StageTxStatus;
-  readonly tx: StagedTx | null;
+  readonly tx: StagedUnit | null;
   /** 被「新提案顶替」语义 abort 的前 staged id */
   readonly abortedPreviousId: string | null;
   /** denied-validation 时的错误消息 */
   readonly error: string | null;
+  /** 批校验失败的动作下标（单笔/非校验拒绝为 null） */
+  readonly failedActionIndex: number | null;
 }
 
 export type CommitTxStatus =
@@ -57,19 +90,25 @@ export type CommitTxStatus =
 
 export interface CommitTxResult {
   readonly status: CommitTxStatus;
-  readonly tx: CommittedTx | null;
+  readonly tx: CommittedUnit | null;
   /** apply-failed 时的错误消息（已落账） */
   readonly error: string | null;
+  /** 批原子撤销：commit 失败后已自动补偿的前缀动作数（单笔恒 0） */
+  readonly compensated: number;
+  /** 批原子撤销也失败时：已应用但未补偿的孤儿动作数（0 = 干净失败；>0 必须查账本） */
+  readonly orphaned: number;
 }
 
 export type RollbackTxStatus = 'rolled-back' | 'nothing-to-rollback' | 'rollback-failed';
 
 export interface RollbackTxResult {
   readonly status: RollbackTxStatus;
-  /** 成功撤销的事务，撤销序（最新在前） */
-  readonly undone: readonly CommittedTx[];
-  /** 撤销失败的那笔（仍留在已提交栈上，宿主决定重试或人工恢复） */
-  readonly failed: CommittedTx | null;
+  /** 成功完整撤销的事务单元，撤销序（最新在前） */
+  readonly undone: readonly CommittedUnit[];
+  /** 撤销失败的那个单元（仍留在已提交栈上，宿主决定重试或人工恢复） */
+  readonly failed: CommittedUnit | null;
+  /** 批撤销失败的动作下标（单笔为 0；未失败为 null） */
+  readonly failedActionIndex: number | null;
   readonly error: string | null;
 }
 

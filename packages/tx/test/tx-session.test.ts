@@ -7,6 +7,7 @@ import type { TxAction } from '../src/types';
 interface ActionSpies {
   validateCalls: number;
   applyCalls: number;
+  rollbackCalls: number;
   rollbackEvidence: readonly JsonValue[];
 }
 
@@ -19,11 +20,20 @@ interface ActionSpec {
   readonly applyThrows?: Error;
   readonly rollbackThrows?: Error;
   readonly slowApply?: Promise<void>;
+  /** 跨动作调用序追踪（批测试用） */
+  readonly callLog?: string[];
+  readonly label?: string;
 }
 
 function makeAction(spec: ActionSpec = {}): { action: TxAction; spies: ActionSpies } {
   const rollbackEvidence: JsonValue[] = [];
-  const spies: ActionSpies = { validateCalls: 0, applyCalls: 0, rollbackEvidence };
+  const spies: ActionSpies = {
+    validateCalls: 0,
+    applyCalls: 0,
+    rollbackCalls: 0,
+    rollbackEvidence,
+  };
+  const label = spec.label ?? spec.kind ?? 'test-action';
   const action: TxAction = {
     kind: spec.kind ?? 'test-action',
     describe: { op: spec.kind ?? 'test-action' },
@@ -32,18 +42,22 @@ function makeAction(spec: ActionSpec = {}): { action: TxAction; spies: ActionSpi
       ? {
           validate: () => {
             spies.validateCalls += 1;
+            spec.callLog?.push(`validate:${label}`);
             if (spec.validateThrows !== undefined) throw spec.validateThrows;
           },
         }
       : {}),
     apply: async () => {
       spies.applyCalls += 1;
+      spec.callLog?.push(`apply:${label}`);
       if (spec.slowApply !== undefined) await spec.slowApply;
       if (spec.applyThrows !== undefined) throw spec.applyThrows;
       return spec.evidence ?? { default: true };
     },
     rollback: async (evidence: JsonValue) => {
+      spies.rollbackCalls += 1;
       rollbackEvidence.push(evidence);
+      spec.callLog?.push(`rollback:${label}`);
       if (spec.rollbackThrows !== undefined) throw spec.rollbackThrows;
     },
   };
@@ -56,13 +70,20 @@ function lastEntry(session: TxSession): { kind: string; payload: JsonValue } {
   return { kind: last.kind, payload: last.payload };
 }
 
-describe('TxSession.stage', () => {
-  it('黄金：t1 + 账本 stage 条目', () => {
+function tailKinds(session: TxSession, count: number): string[] {
+  const entries = session.getLedger().getEntries();
+  return entries.slice(-count).map((entry) => entry.kind);
+}
+
+describe('TxSession.stage（单笔）', () => {
+  it('黄金：t1 + 账本 stage 条目（unit 判别）', () => {
     const session = new TxSession();
     const { action } = makeAction({ kind: 'file-write' });
     const result = session.stage(action);
     expect(result.status).toBe('staged');
+    expect(result.failedActionIndex).toBeNull();
     expect(result.tx).toEqual({
+      unit: 'single',
       id: 't1',
       kind: 'file-write',
       describe: { op: 'file-write' },
@@ -74,6 +95,7 @@ describe('TxSession.stage', () => {
       kind: 'stage',
       payload: {
         txId: 't1',
+        unitType: 'single',
         actionKind: 'file-write',
         describe: { op: 'file-write' },
         requiresConfirmation: false,
@@ -87,11 +109,18 @@ describe('TxSession.stage', () => {
     const result = session.stage(bad.action);
     expect(result.status).toBe('denied-validation');
     expect(result.error).toBe('nope');
+    expect(result.failedActionIndex).toBeNull();
     expect(bad.spies.validateCalls).toBe(1);
     expect(session.getStaged()).toBeNull();
     expect(lastEntry(session)).toEqual({
       kind: 'stage-denied',
-      payload: { reason: 'validation', txId: 't1', actionKind: 'test-action', error: 'nope' },
+      payload: {
+        reason: 'validation',
+        txId: 't1',
+        unitType: 'single',
+        actionKind: 'test-action',
+        error: 'nope',
+      },
     });
     const good = makeAction();
     const second = session.stage(good.action);
@@ -116,6 +145,7 @@ describe('TxSession.stage', () => {
       kind: 'stage',
       payload: {
         txId: 't2',
+        unitType: 'single',
         actionKind: 'shell',
         describe: { op: 'shell' },
         requiresConfirmation: false,
@@ -130,7 +160,12 @@ describe('TxSession.stage', () => {
     expect(denied.status).toBe('denied-locked');
     expect(lastEntry(session)).toEqual({
       kind: 'stage-denied',
-      payload: { reason: 'locked', txId: 't1', actionKind: 'test-action' },
+      payload: {
+        reason: 'locked',
+        txId: 't1',
+        unitType: 'single',
+        actionKind: 'test-action',
+      },
     });
     const before = session.getLedger().length;
     expect(() => session.stage({ ...makeAction().action, kind: '' })).toThrow(RangeError);
@@ -141,13 +176,15 @@ describe('TxSession.stage', () => {
   });
 });
 
-describe('TxSession.commit', () => {
+describe('TxSession.commit（单笔）', () => {
   it('黄金：证据落账 + 已提交栈', async () => {
     const session = new TxSession();
     const { action, spies } = makeAction({ evidence: { prevContent: 'old' } });
     session.stage(action);
     const result = await session.commit();
     expect(result.status).toBe('committed');
+    expect(result.compensated).toBe(0);
+    expect(result.orphaned).toBe(0);
     expect(result.tx!.evidence).toEqual({ prevContent: 'old' });
     expect(spies.applyCalls).toBe(1);
     expect(session.getStaged()).toBeNull();
@@ -156,6 +193,7 @@ describe('TxSession.commit', () => {
       kind: 'commit',
       payload: {
         txId: 't1',
+        unitType: 'single',
         actionKind: 'test-action',
         evidence: { prevContent: 'old' },
       },
@@ -177,18 +215,26 @@ describe('TxSession.commit', () => {
     expect(result.status).toBe('committed');
   });
 
-  it('apply 抛错 → apply-failed，错误落账，staged 清空不进已提交栈', async () => {
+  it('apply 抛错 → apply-failed，commit-failed 带 failedAtIndex/appliedEvidence 落账', async () => {
     const session = new TxSession();
     const { action } = makeAction({ applyThrows: new Error('disk full') });
     session.stage(action);
     const result = await session.commit();
     expect(result.status).toBe('apply-failed');
     expect(result.error).toBe('disk full');
+    expect(result.compensated).toBe(0);
+    expect(result.orphaned).toBe(0);
     expect(session.getStaged()).toBeNull();
     expect(session.getCommitted().length).toBe(0);
     expect(lastEntry(session)).toEqual({
       kind: 'commit-failed',
-      payload: { txId: 't1', actionKind: 'test-action', error: 'disk full' },
+      payload: {
+        txId: 't1',
+        unitType: 'single',
+        failedAtIndex: 0,
+        error: 'disk full',
+        appliedEvidence: [],
+      },
     });
   });
 
@@ -231,7 +277,7 @@ describe('TxSession.commit', () => {
   });
 });
 
-describe('TxSession.rollback', () => {
+describe('TxSession.rollback（单笔）', () => {
   it('LIFO 撤销 + 证据透传精确', async () => {
     const session = new TxSession();
     const a = makeAction({ kind: 'a', evidence: { ev: 'A' } });
@@ -242,6 +288,7 @@ describe('TxSession.rollback', () => {
     await session.commit();
     const result = await session.rollback();
     expect(result.status).toBe('rolled-back');
+    expect(result.failedActionIndex).toBeNull();
     expect(result.undone.length).toBe(1);
     expect(result.undone[0]!.id).toBe('t2');
     expect(b.spies.rollbackEvidence).toEqual([{ ev: 'B' }]);
@@ -249,7 +296,13 @@ describe('TxSession.rollback', () => {
     expect(session.getCommitted().map((tx) => tx.id)).toEqual(['t1']);
     expect(lastEntry(session)).toEqual({
       kind: 'revert',
-      payload: { txId: 't2', actionKind: 'b', step: 1 },
+      payload: {
+        txId: 't2',
+        unitType: 'single',
+        actionKind: 'b',
+        actionIndex: 0,
+        step: 1,
+      },
     });
   });
 
@@ -260,8 +313,10 @@ describe('TxSession.rollback', () => {
       await session.commit();
     }
     const result = await session.rollback(2);
-    expect(result.undone.map((tx) => tx.kind)).toEqual(['c', 'b']);
-    expect(session.getCommitted().map((tx) => tx.kind)).toEqual(['a']);
+    const kindsOf = (units: readonly { unit: string; kind?: string }[]): string[] =>
+      units.map((tx) => (tx.unit === 'single' ? tx.kind ?? '' : tx.unit));
+    expect(kindsOf(result.undone)).toEqual(['c', 'b']);
+    expect(kindsOf(session.getCommitted())).toEqual(['a']);
   });
 
   it('steps 钳制：rollback(99) 撤全部可用；nothing-to-rollback 不落账', async () => {
@@ -309,6 +364,7 @@ describe('TxSession.rollback', () => {
     const failed = await session.rollback(3);
     expect(failed.status).toBe('rollback-failed');
     expect(failed.failed!.id).toBe('t2');
+    expect(failed.failedActionIndex).toBe(0);
     expect(failed.error).toBe('undo broken');
     expect(failed.undone.map((tx) => tx.id)).toEqual(['t3']);
     expect(session.getCommitted().map((tx) => tx.id)).toEqual(['t1', 't2']);
@@ -316,8 +372,11 @@ describe('TxSession.rollback', () => {
       kind: 'revert-failed',
       payload: {
         txId: 't2',
+        unitType: 'single',
         actionKind: 'flaky',
+        actionIndex: 0,
         error: 'undo broken',
+        remainingActions: 1,
         remainingSteps: 2,
       },
     });
@@ -328,6 +387,422 @@ describe('TxSession.rollback', () => {
     expect(retried.status).toBe('rolled-back');
     expect(retried.undone.map((tx) => tx.id)).toEqual(['t2', 't1']);
     expect(session.getCommitted().length).toBe(0);
+  });
+});
+
+describe('TxSession.stageBatch（切片 3：all-or-nothing）', () => {
+  it('黄金：unit=batch + 账本 stage 条目（actions 判别）', () => {
+    const session = new TxSession();
+    const a = makeAction({ kind: 'file-write' });
+    const b = makeAction({ kind: 'shell' });
+    const result = session.stageBatch([a.action, b.action]);
+    expect(result.status).toBe('staged');
+    expect(result.error).toBeNull();
+    expect(result.failedActionIndex).toBeNull();
+    expect(result.abortedPreviousId).toBeNull();
+    expect(result.tx).toEqual({
+      unit: 'batch',
+      id: 't1',
+      actions: [
+        { kind: 'file-write', describe: { op: 'file-write' } },
+        { kind: 'shell', describe: { op: 'shell' } },
+      ],
+      requiresConfirmation: false,
+    });
+    expect(session.getStaged()).toEqual(result.tx);
+    expect(lastEntry(session)).toEqual({
+      kind: 'stage',
+      payload: {
+        txId: 't1',
+        unitType: 'batch',
+        actions: [
+          { actionKind: 'file-write', describe: { op: 'file-write' } },
+          { actionKind: 'shell', describe: { op: 'shell' } },
+        ],
+        requiresConfirmation: false,
+      },
+    });
+  });
+
+  it('requiresConfirmation = 任一动作要求即整批要求', () => {
+    const session = new TxSession();
+    const plain = makeAction({ kind: 'a' });
+    const guarded = makeAction({ kind: 'b', requiresConfirmation: true });
+    const result = session.stageBatch([plain.action, guarded.action]);
+    expect(result.status).toBe('staged');
+    expect(result.tx!.requiresConfirmation).toBe(true);
+  });
+
+  it('逐动作校验：第 3 个抛错 → denied-validation + failedActionIndex=2，整批拒绝，id 已消费', () => {
+    const session = new TxSession();
+    const good1 = makeAction({ kind: 'a', hasValidate: true });
+    const good2 = makeAction({ kind: 'b', hasValidate: true });
+    const bad = makeAction({ kind: 'bad', validateThrows: new Error('nope') });
+    const result = session.stageBatch([good1.action, good2.action, bad.action]);
+    expect(result.status).toBe('denied-validation');
+    expect(result.error).toBe('nope');
+    expect(result.failedActionIndex).toBe(2);
+    expect(result.tx).toBeNull();
+    expect(good1.spies.validateCalls).toBe(1);
+    expect(good2.spies.validateCalls).toBe(1);
+    expect(bad.spies.validateCalls).toBe(1);
+    expect(session.getStaged()).toBeNull();
+    expect(lastEntry(session)).toEqual({
+      kind: 'stage-denied',
+      payload: {
+        reason: 'validation',
+        txId: 't1',
+        unitType: 'batch',
+        failedActionIndex: 2,
+        actionKind: 'bad',
+        error: 'nope',
+      },
+    });
+    // id 已消费：下一批 t2
+    const next = session.stageBatch([makeAction({ kind: 'ok' }).action]);
+    expect(next.status).toBe('staged');
+    expect(next.tx!.id).toBe('t2');
+  });
+
+  it('空批 / 空动作 kind → RangeError 且不落账', () => {
+    const session = new TxSession();
+    expect(() => session.stageBatch([])).toThrow(RangeError);
+    const malformed = makeAction();
+    expect(() => session.stageBatch([{ ...malformed.action, kind: '' }])).toThrow(RangeError);
+    expect(session.getLedger().length).toBe(0);
+  });
+
+  it('locked → denied-locked 带 actionCount；lock 顶替 staged 批', () => {
+    const session = new TxSession();
+    const staged = session.stageBatch([
+      makeAction({ kind: 'a' }).action,
+      makeAction({ kind: 'b' }).action,
+    ]);
+    expect(staged.status).toBe('staged');
+    session.lock();
+    expect(session.getStaged()).toBeNull();
+    const entries = session.getLedger().getEntries();
+    expect(entries[entries.length - 2]!.payload).toEqual({
+      txId: 't1',
+      reason: 'locked',
+    });
+    const denied = session.stageBatch([
+      makeAction({ kind: 'x' }).action,
+      makeAction({ kind: 'y' }).action,
+      makeAction({ kind: 'z' }).action,
+    ]);
+    expect(denied.status).toBe('denied-locked');
+    expect(denied.failedActionIndex).toBeNull();
+    expect(lastEntry(session)).toEqual({
+      kind: 'stage-denied',
+      payload: {
+        reason: 'locked',
+        txId: 't2',
+        unitType: 'batch',
+        actionCount: 3,
+      },
+    });
+  });
+
+  it('顶替语义跨单元类型：批顶替单、单顶替批', () => {
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'solo' }).action);
+    const batch = session.stageBatch([makeAction({ kind: 'a' }).action]);
+    expect(batch.status).toBe('staged');
+    expect(batch.abortedPreviousId).toBe('t1');
+    const single = session.stage(makeAction({ kind: 'solo2' }).action);
+    expect(single.status).toBe('staged');
+    expect(single.abortedPreviousId).toBe('t2');
+    expect(session.getStaged()!.unit).toBe('single');
+  });
+});
+
+describe('TxSession.commit（批）', () => {
+  it('黄金：顺序 apply + 逐动作证据数组 + 账本 commit 条目', async () => {
+    const session = new TxSession();
+    const callLog: string[] = [];
+    const a = makeAction({ kind: 'a', evidence: { ev: 'A' }, label: 'a', callLog });
+    const b = makeAction({ kind: 'b', evidence: { ev: 'B' }, label: 'b', callLog });
+    session.stageBatch([a.action, b.action]);
+    const result = await session.commit();
+    expect(result.status).toBe('committed');
+    expect(result.error).toBeNull();
+    expect(result.compensated).toBe(0);
+    expect(result.orphaned).toBe(0);
+    expect(result.tx).toEqual({
+      unit: 'batch',
+      id: 't1',
+      actions: [
+        { kind: 'a', describe: { op: 'a' } },
+        { kind: 'b', describe: { op: 'b' } },
+      ],
+      requiresConfirmation: false,
+      evidence: [{ ev: 'A' }, { ev: 'B' }],
+    });
+    expect(callLog).toEqual(['apply:a', 'apply:b']);
+    expect(session.getStaged()).toBeNull();
+    expect(session.getCommitted().length).toBe(1);
+    expect(session.getCommitted()[0]!.unit).toBe('batch');
+    expect(lastEntry(session)).toEqual({
+      kind: 'commit',
+      payload: {
+        txId: 't1',
+        unitType: 'batch',
+        actions: [
+          { actionKind: 'a', evidence: { ev: 'A' } },
+          { actionKind: 'b', evidence: { ev: 'B' } },
+        ],
+      },
+    });
+  });
+
+  it('all-or-nothing：第 3 动作失败 → 已应用前缀逆序自动补偿，compensated=2 orphaned=0', async () => {
+    const session = new TxSession();
+    const callLog: string[] = [];
+    const a = makeAction({ kind: 'a', evidence: { ev: 'A' }, label: 'a', callLog });
+    const b = makeAction({ kind: 'b', evidence: { ev: 'B' }, label: 'b', callLog });
+    const c = makeAction({
+      kind: 'c',
+      label: 'c',
+      callLog,
+      applyThrows: new Error('disk full'),
+    });
+    session.stageBatch([a.action, b.action, c.action]);
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(result.error).toBe('disk full');
+    expect(result.compensated).toBe(2);
+    expect(result.orphaned).toBe(0);
+    expect(result.tx).toBeNull();
+    // 前缀逆序：b 先撤、a 后撤，证据精确
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'apply:c', 'rollback:b', 'rollback:a']);
+    expect(b.spies.rollbackEvidence).toEqual([{ ev: 'B' }]);
+    expect(a.spies.rollbackEvidence).toEqual([{ ev: 'A' }]);
+    expect(c.spies.rollbackCalls).toBe(0);
+    expect(session.getStaged()).toBeNull();
+    expect(session.getCommitted().length).toBe(0);
+    // 时间序诚实：commit-failed 先落账，再补偿条目
+    expect(tailKinds(session, 3)).toEqual(['commit-failed', 'revert', 'revert']);
+    const entries = session.getLedger().getEntries();
+    expect(entries[entries.length - 3]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      failedAtIndex: 2,
+      error: 'disk full',
+      appliedEvidence: [{ ev: 'A' }, { ev: 'B' }],
+    });
+    expect(entries[entries.length - 2]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'b',
+      actionIndex: 1,
+      reason: 'commit-atomic',
+      step: 1,
+    });
+    expect(entries[entries.length - 1]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'a',
+      actionIndex: 0,
+      reason: 'commit-atomic',
+      step: 2,
+    });
+  });
+
+  it('补偿失败 → 孤儿计数 + 账本留证：compensated=1 orphaned=1，补偿链在此停', async () => {
+    const session = new TxSession();
+    const callLog: string[] = [];
+    const a = makeAction({
+      kind: 'a',
+      evidence: { ev: 'A' },
+      label: 'a',
+      callLog,
+      rollbackThrows: new Error('undo broken'),
+    });
+    const b = makeAction({ kind: 'b', evidence: { ev: 'B' }, label: 'b', callLog });
+    const c = makeAction({
+      kind: 'c',
+      label: 'c',
+      callLog,
+      applyThrows: new Error('disk full'),
+    });
+    session.stageBatch([a.action, b.action, c.action]);
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(result.compensated).toBe(1);
+    expect(result.orphaned).toBe(1);
+    // b 撤成功，a 撤失败即停（停链纪律，同撤销失败停链）
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'apply:c', 'rollback:b', 'rollback:a']);
+    expect(b.spies.rollbackEvidence).toEqual([{ ev: 'B' }]);
+    expect(a.spies.rollbackEvidence).toEqual([{ ev: 'A' }]);
+    expect(tailKinds(session, 3)).toEqual(['commit-failed', 'revert', 'revert-failed']);
+    const entries = session.getLedger().getEntries();
+    // 孤儿取证材料：commit-failed 携带 appliedEvidence，宿主可据此人工恢复
+    expect(entries[entries.length - 3]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      failedAtIndex: 2,
+      error: 'disk full',
+      appliedEvidence: [{ ev: 'A' }, { ev: 'B' }],
+    });
+    expect(entries[entries.length - 2]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'b',
+      actionIndex: 1,
+      reason: 'commit-atomic',
+      step: 1,
+    });
+    expect(entries[entries.length - 1]!.payload).toEqual({
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'a',
+      actionIndex: 0,
+      error: 'undo broken',
+      reason: 'commit-atomic',
+    });
+  });
+
+  it('批确认把门：任一动作要求确认 → confirmation-required，confirmed=true 后整批过', async () => {
+    const session = new TxSession();
+    const a = makeAction({ kind: 'a', evidence: { ev: 'A' } });
+    const b = makeAction({ kind: 'b', requiresConfirmation: true });
+    session.stageBatch([a.action, b.action]);
+    const denied = await session.commit();
+    expect(denied.status).toBe('confirmation-required');
+    expect(a.spies.applyCalls).toBe(0);
+    expect(session.getStaged()).not.toBeNull();
+    expect(lastEntry(session)).toEqual({
+      kind: 'commit-denied',
+      payload: { txId: 't1', reason: 'confirmation-required' },
+    });
+    const result = await session.commit(true);
+    expect(result.status).toBe('committed');
+    expect(a.spies.applyCalls).toBe(1);
+  });
+});
+
+describe('TxSession.rollback（批）', () => {
+  it('批撤销：动作逆序、证据精确、单元出栈', async () => {
+    const session = new TxSession();
+    const callLog: string[] = [];
+    const a = makeAction({ kind: 'a', evidence: { ev: 'A' }, label: 'a', callLog });
+    const b = makeAction({ kind: 'b', evidence: { ev: 'B' }, label: 'b', callLog });
+    session.stageBatch([a.action, b.action]);
+    await session.commit();
+    const result = await session.rollback();
+    expect(result.status).toBe('rolled-back');
+    expect(result.failed).toBeNull();
+    expect(result.failedActionIndex).toBeNull();
+    expect(result.undone.length).toBe(1);
+    expect(result.undone[0]!.id).toBe('t1');
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:b', 'rollback:a']);
+    expect(b.spies.rollbackEvidence).toEqual([{ ev: 'B' }]);
+    expect(a.spies.rollbackEvidence).toEqual([{ ev: 'A' }]);
+    expect(session.getCommitted().length).toBe(0);
+    expect(lastEntry(session)).toEqual({
+      kind: 'revert',
+      payload: {
+        txId: 't1',
+        unitType: 'batch',
+        actionKind: 'a',
+        actionIndex: 0,
+        step: 2,
+      },
+    });
+  });
+
+  it('批撤销失败留栈可重试且跳过已补偿动作（不要求宿主补偿幂等）', async () => {
+    const session = new TxSession();
+    const callLog: string[] = [];
+    // a 的撤销 flaky：第一次抛错，之后恢复
+    let broken = true;
+    const a: TxAction = {
+      kind: 'a',
+      describe: { op: 'a' },
+      apply: async () => {
+        callLog.push('apply:a');
+        return { ev: 'A' };
+      },
+      rollback: async () => {
+        callLog.push('rollback:a');
+        if (broken) throw new Error('undo broken');
+      },
+    };
+    const b = makeAction({ kind: 'b', evidence: { ev: 'B' }, label: 'b', callLog });
+    session.stageBatch([a, b.action]);
+    await session.commit();
+
+    // 逆序：b 撤成功，a 撤失败 → 单元留栈
+    const failed = await session.rollback();
+    expect(failed.status).toBe('rollback-failed');
+    expect(failed.failed!.id).toBe('t1');
+    expect(failed.failedActionIndex).toBe(0);
+    expect(failed.error).toBe('undo broken');
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:b', 'rollback:a']);
+    expect(session.getCommitted().length).toBe(1);
+    expect(lastEntry(session)).toEqual({
+      kind: 'revert-failed',
+      payload: {
+        txId: 't1',
+        unitType: 'batch',
+        actionKind: 'a',
+        actionIndex: 0,
+        error: 'undo broken',
+        remainingActions: 1,
+        remainingSteps: 1,
+      },
+    });
+
+    // 修复后重试：跳过已补偿的 b（不再调 b 的 rollback），只补 a，单元出栈
+    broken = false;
+    const retried = await session.rollback();
+    expect(retried.status).toBe('rolled-back');
+    expect(retried.undone.map((tx) => tx.id)).toEqual(['t1']);
+    expect(callLog).toEqual([
+      'apply:a',
+      'apply:b',
+      'rollback:b',
+      'rollback:a',
+      'rollback:a',
+    ]);
+    expect(b.spies.rollbackCalls).toBe(1);
+    expect(session.getCommitted().length).toBe(0);
+  });
+
+  it('混合栈 LIFO：单笔与批交错，rollback(2) 先批后单', async () => {
+    const session = new TxSession();
+    const callLog: string[] = [];
+    const solo = makeAction({ kind: 'solo', evidence: { ev: 'S' }, label: 'solo', callLog });
+    const a = makeAction({ kind: 'a', evidence: { ev: 'A' }, label: 'a', callLog });
+    const b = makeAction({ kind: 'b', evidence: { ev: 'B' }, label: 'b', callLog });
+    session.stage(solo.action);
+    await session.commit();
+    session.stageBatch([a.action, b.action]);
+    await session.commit();
+    const result = await session.rollback(2);
+    expect(result.status).toBe('rolled-back');
+    expect(result.undone.map((tx) => tx.unit)).toEqual(['batch', 'single']);
+    expect(callLog).toEqual([
+      'apply:solo',
+      'apply:a',
+      'apply:b',
+      'rollback:b',
+      'rollback:a',
+      'rollback:solo',
+    ]);
+    expect(session.getCommitted().length).toBe(0);
+    expect(tailKinds(session, 3)).toEqual(['revert', 'revert', 'revert']);
+    expect(lastEntry(session)).toEqual({
+      kind: 'revert',
+      payload: {
+        txId: 't1',
+        unitType: 'single',
+        actionKind: 'solo',
+        actionIndex: 0,
+        step: 1,
+      },
+    });
   });
 });
 
@@ -388,6 +863,22 @@ describe('TxSession 账本集成', () => {
     ]);
   });
 
+  it('批全流程 verifyChain ok + kinds 序列', async () => {
+    const session = new TxSession();
+    session.stageBatch([makeAction({ kind: 'a' }).action, makeAction({ kind: 'b' }).action]);
+    await session.commit();
+    await session.rollback(1);
+    const kinds = session
+      .getLedger()
+      .getEntries()
+      .map((entry) => entry.kind);
+    expect(kinds).toEqual(['stage', 'commit', 'revert', 'revert']);
+    expect(verifyChain(session.getLedger().getEntries())).toEqual({
+      ok: true,
+      firstBrokenIndex: null,
+    });
+  });
+
   it('共享账本：两会话同链交错，verifyChain ok', async () => {
     const ledger = new TxLedger();
     const one = new TxSession({ ledger });
@@ -402,12 +893,14 @@ describe('TxSession 账本集成', () => {
     // 两会话各自独立 id 空间（t1 各自起算——账本 txId 会话内才有唯一性）
     expect(entries[0]!.payload).toEqual({
       txId: 't1',
+      unitType: 'single',
       actionKind: 'x',
       describe: { op: 'x' },
       requiresConfirmation: false,
     });
     expect(entries[2]!.payload).toEqual({
       txId: 't1',
+      unitType: 'single',
       actionKind: 'y',
       describe: { op: 'y' },
       requiresConfirmation: false,
@@ -425,6 +918,24 @@ describe('TxSession 账本集成', () => {
       await session.rollback(1);
       session.lock();
       session.unlock();
+      return JSON.stringify(session.getLedger().getEntries());
+    };
+    const golden = await run();
+    for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);
+  });
+
+  it('批确定性 ×50：含原子补偿路径，账本逐字节一致', async () => {
+    const run = async (): Promise<string> => {
+      const session = new TxSession();
+      session.stageBatch([
+        makeAction({ kind: 'a', evidence: { ev: 'A' } }).action,
+        makeAction({ kind: 'b', evidence: { ev: 'B' } }).action,
+        makeAction({ kind: 'c', applyThrows: new Error('disk full') }).action,
+      ]);
+      await session.commit();
+      session.stageBatch([makeAction({ kind: 'ok', evidence: { ev: 1 } }).action]);
+      await session.commit();
+      await session.rollback(1);
       return JSON.stringify(session.getLedger().getEntries());
     };
     const golden = await run();

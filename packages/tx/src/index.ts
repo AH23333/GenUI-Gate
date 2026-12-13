@@ -7,14 +7,19 @@ export {
 export type {
   AbortTxResult,
   AbortTxStatus,
+  CommittedBatch,
+  CommittedTx,
+  CommittedUnit,
   CommitTxResult,
   CommitTxStatus,
-  CommittedTx,
   RollbackTxResult,
   RollbackTxStatus,
   StageTxResult,
   StageTxStatus,
+  StagedBatch,
+  StagedBatchAction,
   StagedTx,
+  StagedUnit,
   TxAction,
 } from './types';
 export { TxSession, type TxSessionOptions } from './tx-session';
