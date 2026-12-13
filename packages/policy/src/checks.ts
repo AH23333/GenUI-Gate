@@ -10,6 +10,9 @@ import type { CheckRegistry, TreeContext } from './types';
  * - `prompt-injection-text`：props.text 命中注入指令措辞模式表（agent 读取 UI 时的提示注入面）。
  * - `prompt-injection-action`：props.action 载荷内任意字符串命中同一模式表（交互时注入宿主/agent 回路）。
  * - `hidden-text`：accessibility.hidden=true 且带非空 text（对 a11y 树隐藏的 cloak 内容）。
+ * - `image-alt`：图片类组件无文本替代（props.alt / accessibility.label 皆空，未声明 decorative）。
+ * - `interactive-name`：交互元素无可及名（自身 text / accessibility.label / slot 子树文本皆空）。
+ * - `field-label`：表单字段类组件无标签（props.label / accessibility.label 皆空）。
  * 语义均为 [假设，P0 校准点]：baseline 预设对 WCAG 实践的静态子集，随社区语料校准。
  */
 
@@ -46,6 +49,70 @@ export function isLandmarkNode(node: IRNode): boolean {
   const role = meta['role'];
   if (typeof role !== 'string') return false;
   return LANDMARK_ROLES.has(role.toLowerCase());
+}
+
+/**
+ * 图片类组件（a11y 纵深，A2UI catalog 子集）：静态子集判定，未列组件不查。
+ * [假设，P0 校准点]：官方语料 Image 均无替代文本——shadow 命中即真实测量。
+ */
+export const A11Y_IMAGE_TYPES: ReadonlySet<string> = new Set(['Image']);
+
+/**
+ * 表单字段类组件（a11y 纵深，A2UI catalog 子集）：无 label 的输入类控件。
+ * [假设，P0 校准点]：Slider/ChoicePicker 官方语料存在无 label 实例——shadow 命中即真实测量。
+ */
+export const A11Y_FIELD_TYPES: ReadonlySet<string> = new Set([
+  'TextField',
+  'ChoicePicker',
+  'DateTimeInput',
+  'CheckBox',
+  'Slider',
+]);
+
+/** 非空字符串判定（a11y 名源判定的统一口径） */
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+/** accessibility 元数据读取：非对象一律视为无元数据（宽容但确定） */
+function a11yMeta(node: IRNode): Record<string, unknown> | null {
+  const meta = node.props['accessibility'];
+  return isPlainObject(meta) ? meta : null;
+}
+
+/** 声明对 a11y 树隐藏（decorative 或 cloak）：a11y 纵深检查统一豁免面 */
+function isHiddenFromA11yTree(node: IRNode): boolean {
+  const meta = a11yMeta(node);
+  return meta !== null && meta['hidden'] === true;
+}
+
+/** accessibility.label 非空（显式可及名源） */
+function hasA11yLabel(node: IRNode): boolean {
+  const meta = a11yMeta(node);
+  return meta !== null && isNonEmptyString(meta['label']);
+}
+
+/**
+ * interactive-name 的 slot 子树文本扫描预算（显式栈遍历的访问节点数上限）。
+ * 纵深防御：绕过适配器直调 evaluatePolicy 的病态 IR（超深嵌套/环引用 slots）。
+ * 预算耗尽即视为有名（fail-open：宁可漏报不误报）[假设，P0 校准点]。
+ */
+const NAME_SCAN_BUDGET = 4096;
+
+/** slot 子树内存在非空 text（可及名的 content 来源，A2UI Button 的合法命名模式） */
+function slotSubtreeHasText(node: IRNode): boolean {
+  let visited = 0;
+  const stack: IRNode[] = [node];
+  while (stack.length > 0) {
+    if (visited >= NAME_SCAN_BUDGET) return true;
+    visited += 1;
+    const current = stack.pop()!;
+    if (isNonEmptyString(current.props['text'])) return true;
+    for (const slotNodes of Object.values(current.slots)) {
+      for (const child of slotNodes) stack.push(child);
+    }
+  }
+  return false;
 }
 
 /** 交互元素判定：props 带 `action`（A2UI 交互绑定，envelope 语义留在 props，KAN-011） */
@@ -155,5 +222,24 @@ export const BUILTIN_CHECKS: CheckRegistry = {
     if (!isPlainObject(meta) || meta['hidden'] !== true) return false;
     const text = node.props['text'];
     return typeof text === 'string' && text !== '';
+  },
+  'image-alt': (node: IRNode): boolean => {
+    if (!A11Y_IMAGE_TYPES.has(node.type)) return false;
+    if (isHiddenFromA11yTree(node)) return false;
+    if (isNonEmptyString(node.props['alt'])) return false;
+    return !hasA11yLabel(node);
+  },
+  'interactive-name': (node: IRNode): boolean => {
+    if (!isInteractiveNode(node)) return false;
+    if (isHiddenFromA11yTree(node)) return false;
+    if (isNonEmptyString(node.props['text'])) return false;
+    if (hasA11yLabel(node)) return false;
+    return !slotSubtreeHasText(node);
+  },
+  'field-label': (node: IRNode): boolean => {
+    if (!A11Y_FIELD_TYPES.has(node.type)) return false;
+    if (isHiddenFromA11yTree(node)) return false;
+    if (isNonEmptyString(node.props['label'])) return false;
+    return !hasA11yLabel(node);
   },
 };

@@ -1,11 +1,14 @@
 import type { PolicyDocument } from './types';
 
 /**
- * baseline a11y 预设（M1 任务 1.5，v3 §5：组合检查 3 条起步）。
- * 三条规则默认 **shadow**（v2 §7.3）：只记录不聚合、不阻断——官方 53 语料
+ * baseline a11y 预设（M1 任务 1.5，v3 §5：组合检查 3 条起步；a11y 纵深扩至 6 条）。
+ * 全部规则默认 **shadow**（v2 §7.3）：只记录不聚合、不阻断——官方 53 语料
  * accessibility 元数据覆盖率为 0（M0 实测），enforce 会拦截全部现存生态；
  * shadow 先测量，宿主按 zone 自行升 enforce（分层单调收紧，v2 §7.1）。
  * 语义定义 = 对 WCAG 实践的静态子集 [假设，P0 校准点]，见 KAN-023。
+ * 纵深三条的官方语料实测（锁定于 test/a11y-corpus.test.ts）：
+ * image-alt 10、interactive-name 4（icon-only Button）、field-label 3（Slider、ChoicePicker、空串 label 的 CheckBox）——
+ * 命中即真实测量（语料自身缺陷），语料变化强制重新校准。
  */
 export const BASELINE_A11Y: PolicyDocument = {
   baseline: [
@@ -32,6 +35,32 @@ export const BASELINE_A11Y: PolicyDocument = {
       action: 'requireApproval',
       mode: 'shadow',
       message: 'interactive element (props.action) declares accessibility.focusable=false',
+    },
+    {
+      id: 'a11y-image-alt',
+      check: 'image-alt',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'image has no text alternative (props.alt or accessibility.label) - decorative images must be declared (accessibility.hidden=true)',
+    },
+    {
+      id: 'a11y-interactive-name',
+      check: 'interactive-name',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'interactive element has no accessible name (props.text, accessibility.label, or slot content)',
+    },
+    {
+      id: 'a11y-field-label',
+      check: 'field-label',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message: 'form field has no label (props.label or accessibility.label)',
     },
   ],
 };

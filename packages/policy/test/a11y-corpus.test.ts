@@ -1,0 +1,91 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { adaptA2UI } from '@genui/adapter-a2ui';
+import { gate } from '@genui/gate';
+import { describe, expect, it } from 'vitest';
+import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../src/index';
+
+/**
+ * a11y 规则的官方语料实测基线（shadow 语义的验收线，v2 §7.3）：
+ * 与安全面不同，a11y 命中不是误报而是真实测量——官方语料自身缺 a11y 注解
+ * （M0 实测 accessibility 覆盖率 0%），landmark 规则在全部活面上命中。
+ * 每条规则的命中数锁死：语料扩充（53 变化）或规则语义变化都会令断言失败，
+ * 强制重新校准 [假设，P0 校准点]。
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const corpusRoot = join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official');
+
+function toPosix(p: string): string {
+  return p.split(sep).join('/');
+}
+
+function corpusFiles(): string[] {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.name.endsWith('.json') || entry.name.endsWith('.jsonl')) {
+        files.push(toPosix(full.slice(corpusRoot.length + 1)));
+      }
+    }
+  };
+  walk(corpusRoot);
+  files.sort();
+  return files;
+}
+
+interface RuleCounts {
+  files: number;
+  liveSurfaces: number;
+  hits: Map<string, number>;
+}
+
+function measureCorpus(): RuleCounts {
+  const compiled = compilePolicy(BASELINE_A11Y);
+  const hits = new Map<string, number>();
+  let liveSurfaces = 0;
+  for (const file of corpusFiles()) {
+    const raw = readFileSync(join(corpusRoot, file), 'utf8');
+    const { surfaces } = adaptA2UI(raw);
+    for (const surface of surfaces) {
+      if (surface.ir === null || surface.deleted) continue;
+      liveSurfaces += 1;
+      const result = gate(surface.ir, { policy: (ir) => evaluatePolicy(compiled, ir) });
+      for (const traceEntry of result.trace) {
+        if (!traceEntry.ruleId.startsWith('a11y-')) continue;
+        hits.set(traceEntry.ruleId, (hits.get(traceEntry.ruleId) ?? 0) + 1);
+      }
+    }
+  }
+  return { files: corpusFiles().length, liveSurfaces, hits };
+}
+
+describe('BASELINE_A11Y over the official corpus (measured baseline)', () => {
+  it('covers the full corpus (53 fixtures)', () => {
+    expect(corpusFiles()).toHaveLength(53);
+  });
+
+  it('locks the exact per-rule hit counts (shadow measurement, zero unexpected rules)', () => {
+    const { files, liveSurfaces, hits } = measureCorpus();
+    expect(files).toBe(53);
+    expect(liveSurfaces).toBe(51);
+    expect(Object.fromEntries(hits)).toEqual({
+      'a11y-heading-order': 1,
+      'a11y-landmark': 51,
+      'a11y-image-alt': 10,
+      'a11y-interactive-name': 4,
+      'a11y-field-label': 3,
+    });
+  });
+
+  it('is deterministic across runs', () => {
+    const first = measureCorpus();
+    const second = measureCorpus();
+    expect(second.liveSurfaces).toBe(first.liveSurfaces);
+    expect(Object.fromEntries(second.hits)).toEqual(Object.fromEntries(first.hits));
+  });
+});

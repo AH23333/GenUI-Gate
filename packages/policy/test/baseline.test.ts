@@ -24,7 +24,14 @@ describe('baseline a11y preset (M1 task 1.5)', () => {
     const first = compilePolicy(BASELINE_A11Y);
     const second = compilePolicy(BASELINE_A11Y);
     expect(second.policyHash).toBe(first.policyHash);
-    expect(first.rules.map((rule) => rule.id)).toEqual(['a11y-heading-order', 'a11y-landmark', 'a11y-focus-order']);
+    expect(first.rules.map((rule) => rule.id)).toEqual([
+      'a11y-heading-order',
+      'a11y-landmark',
+      'a11y-focus-order',
+      'a11y-image-alt',
+      'a11y-interactive-name',
+      'a11y-field-label',
+    ]);
     expect(first.rules.every((rule) => rule.mode === 'shadow')).toBe(true);
   });
 });
@@ -145,10 +152,11 @@ describe('baseline a11y shadow behavior through gate (v2 7.3)', () => {
   it('records shadow entries without affecting the verdict or producing fix requests', () => {
     const compiled = compilePolicy(BASELINE_A11Y);
     // No landmark anywhere: the landmark rule must record a shadow hit, verdict stays pass.
+    // The unnamed action Button additionally trips a11y-interactive-name (a11y depth).
     const root = column('r', [text('t', 'hello'), makeNode('b', 'Button', { action: { event: { name: 'go' } }, accessibility: { focusable: false } }, {})]);
     const result = gate(root, { policy: (ir) => evaluatePolicy(compiled, ir) });
     const shadowEntries = result.trace.filter((entry: TraceEntry) => entry.shadowAction !== undefined);
-    expect(shadowEntries.map((entry) => entry.ruleId).sort()).toEqual(['a11y-focus-order', 'a11y-landmark']);
+    expect(shadowEntries.map((entry) => entry.ruleId).sort()).toEqual(['a11y-focus-order', 'a11y-interactive-name', 'a11y-landmark']);
     expect(shadowEntries.every((entry) => entry.action === 'pass')).toBe(true);
     expect(result.verdict).toBe('pass');
   });
