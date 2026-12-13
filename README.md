@@ -142,6 +142,15 @@ The guarantees above are written down as an open conformance standard: the **Gen
 - A machine-readable index ([`docs/gqf/requirements.json`](docs/gqf/requirements.json)) lists every requirement id, level, and verification method — the standard is data, in the same spirit it demands of policies.
 - GenUI-Gate is the reference implementation; its test suite maps requirement-by-requirement onto the verification methods.
 
+## GenUI-Bench
+
+A deterministic repair-track benchmark for generated-UI fixing agents: [`packages/bench`](packages/bench) (`pnpm genui-bench`).
+
+- **12-task corpus** across four categories — a11y (5), security (2), dark-pattern (2), structural (3). Each task ships a prompt, a seed spec, exact expected rule ids, and a known-good reference repair.
+- **Deterministic scoring, no LLM judge**: a submission is re-audited against a merged 12-rule policy and scored by *rule-set delta* — `fixed` (expected violations gone) vs `remaining` (still there) vs `introduced` (regressions). Pass = no remaining, no introduced, verdict pass. Shell/wholesale-delete "repairs" get no free pass (zero surfaces or blocked surfaces score as block).
+- **Modes**: `--list` (corpus table), `--self-test` (corpus integrity — seed labels re-verified live, drift exits 1), `--dir <dir> [--json]` (score `<taskId>.json|.jsonl|.txt` submissions; missing tasks are counted separately, excluded from the score denominator).
+- Same "determinism is the product" philosophy applied to the evaluation layer: identical submissions always produce identical scores.
+
 ## Repository layout
 
 ```
@@ -160,7 +169,8 @@ packages/
   mcp/              genui-audit-mcp MCP server (audit_a2ui_spec + tx_ledger_inspect tools; zero-dep JSON-RPC over stdio)
    fuzz/             @genui/fuzz continuous fuzzing harness (9 targets, deterministic seeding, findings as artifacts)
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
-    attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
+     attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
+   bench/             @genui/bench GenUI-Bench repair-track benchmark (12-task corpus, deterministic rule-delta scoring; pnpm genui-bench)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
 ```
@@ -171,10 +181,11 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 949 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1020 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert verification — separate runner
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
+pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --dir <dir>)
 pnpm typecheck   # tsc --noEmit (four segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
