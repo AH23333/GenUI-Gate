@@ -133,6 +133,15 @@ Runtime packages currently run from the repo; they ship to npm once the API stab
 - Bench (A6 budget, 500 nodes / depth 12): `gate()` p99 **0.81 ms** against a **5 ms** budget, no memoization needed.
 - Failure behavior is goldens-tested: a five-package failure matrix (gate / session / policy / proposer / demo) pins exact outcomes for every failure row — fail-closed, never fail-dead.
 
+## The GQF standard
+
+The guarantees above are written down as an open conformance standard: the **Generated UI Quality Framework (GQF)**, see [`docs/gqf/GQF-v0.1.md`](docs/gqf/GQF-v0.1.md).
+
+- Three conformance levels — **GQF-A (Safe) / GQF-AA (Governed) / GQF-AAA (Accountable)** — in the spirit of WCAG A/AA/AAA, but for GenUI *governance systems* (the layer between an agent and a renderer), not for UI content.
+- 28 requirements across determinism, verdict vocabulary, input containment, arbitration, idempotency, failure behavior, evidence & rollback, observability & privacy — each with a stated **machine-verifiable** test method (property test / golden / chaos injection / network capture). Conformance is a passing test run, not a self-assertion.
+- A machine-readable index ([`docs/gqf/requirements.json`](docs/gqf/requirements.json)) lists every requirement id, level, and verification method — the standard is data, in the same spirit it demands of policies.
+- GenUI-Gate is the reference implementation; its test suite maps requirement-by-requirement onto the verification methods.
+
 ## Repository layout
 
 ```
@@ -153,7 +162,7 @@ packages/
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
     attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
 scripts/            bench-gate / bench-session (A6 budget benches)
-docs/               product design, execution log, pitfalls (Chinese for now)
+docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
 ```
 
 ## Development
