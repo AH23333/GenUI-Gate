@@ -25,9 +25,42 @@ ledger.append('revert', { restoredFrom: 'snapshot-1' });
 verifyChain(ledger.getEntries()); // { ok: true, firstBrokenIndex: null }
 ```
 
+## Slice 2: TxSession — the transaction state machine
+
+`TxSession` supervises arbitrary agent actions as transactions — file writes, shell commands, API calls — with the same discipline as `@genui/session`'s proposal state machine, generalized:
+
+- **State decisions are synchronous, effect execution is async** — `stage`/`abort`/`lock` are sync; `commit` (runs `apply()`) and `rollback` (runs the compensation) await at the I/O boundary. Determinism covers control flow and ledger ordering, not I/O timing.
+- **Single writer** — one staged action at a time; a new `stage` supersedes the previous one (`superseded-by-newer`); re-entrant `commit`/`rollback` fail loud.
+- **Confirmation gate, fail-closed** — actions with `requiresConfirmation` must pass `commit(true)`.
+- **Evidence contract, fail-loud** — `apply()` must return a JSON evidence value; it lands in the ledger and is passed back to `rollback(evidence)` for the undo. Non-JSON evidence = `apply-failed` (a broken forensic chain is a failure, not a warning).
+- **A failed undo stops the chain** — the failing transaction stays on the committed stack (retryable), and the ledger records the exact stopping point. Incident forensics reads the chain: *how far did the undo get, where did it stick.*
+
+Every operation — `stage`, `stage-denied`, `stage-aborted`, `commit`, `commit-failed`, `commit-denied`, `revert`, `revert-failed`, `lock`, `unlock` — lands in the hash-chained ledger with its context. The chain *is* the audit trail.
+
+```ts
+import { TxSession } from '@genui/tx';
+
+const session = new TxSession();
+
+const writeFile: TxAction = {
+  kind: 'file-write',
+  describe: { path: 'config.json', bytes: 1204 },
+  requiresConfirmation: true,
+  apply: async () => ({ previousContent: await readIfAny('config.json') }), // evidence
+  rollback: async (evidence) => restore('config.json', evidence.previousContent),
+};
+
+session.stage(writeFile);
+await session.commit();     // -> confirmation-required (fail-closed)
+await session.commit(true); // -> committed, evidence in the ledger
+await session.rollback();   // -> rolled-back, compensation ran with the evidence
+
+verifyChain(session.getLedger().getEntries()); // { ok: true, firstBrokenIndex: null }
+```
+
 ## Roadmap
 
-- **Slice 2+** — the transaction semantics on top of the journal: staged actions with validation, arbitration hooks (user-lock outranks everything, as in `@genui/session`), commit gates, and evidence-based rollback (compensation or snapshot restore).
+- **Slice 3+** — batch transactions (all-or-nothing across multiple actions), async action cancellation (AbortToken), ledger persistence helpers, MCP exposure of chain forensics.
 
 ## License
 
