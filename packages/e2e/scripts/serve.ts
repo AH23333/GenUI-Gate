@@ -1,0 +1,59 @@
+import { build } from 'esbuild';
+import { createServer } from 'node:http';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** e2e harness server: esbuild bundles harness/src/main.tsx -> dist/ + node:http static service */
+
+const PORT = 4174;
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+mkdirSync(join(packageRoot, 'dist'), { recursive: true });
+
+await build({
+  entryPoints: [join(packageRoot, 'harness', 'src', 'main.tsx')],
+  outfile: join(packageRoot, 'dist', 'main.js'),
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'es2022',
+  jsx: 'automatic',
+  sourcemap: true,
+  logLevel: 'info',
+});
+
+const contentTypes: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+};
+
+const server = createServer((request, respondRaw) => {
+  const respond = (status: number, body: string, type: string): void => {
+    respondRaw.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(body) });
+    respondRaw.end(body);
+  };
+  const url = request.url ?? '/';
+  if (url === '/' || url === '/index.html') {
+    respond(200, readFileSync(join(packageRoot, 'harness', 'index.html'), 'utf-8'), contentTypes['.html']!);
+    return;
+  }
+  const relative = url.replace(/^\/+/, '');
+  if (relative.includes('..')) {
+    respond(400, 'bad request', 'text/plain; charset=utf-8');
+    return;
+  }
+  try {
+    const body = readFileSync(join(packageRoot, relative));
+    const type = contentTypes[relative.slice(relative.lastIndexOf('.'))] ?? 'application/octet-stream';
+    respondRaw.writeHead(200, { 'content-type': type, 'content-length': body.byteLength });
+    respondRaw.end(body);
+  } catch {
+    respond(404, 'not found', 'text/plain; charset=utf-8');
+  }
+});
+
+server.listen(PORT, () => {
+  process.stdout.write(`e2e harness listening on http://localhost:${PORT}/\n`);
+});

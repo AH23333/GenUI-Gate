@@ -1,4 +1,4 @@
-{
+﻿{
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
@@ -12,5 +12,6 @@
     "scripts/**/*.ts",
     "vitest.config.ts"
   ],
-  "exclude": ["packages/gate-react", "packages/demo-app"]
+  "exclude": ["packages/gate-react", "packages/demo-app", "packages/e2e"]
 }
+

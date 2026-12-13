@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "genui-gate",
   "private": true,
   "version": "0.0.1",
@@ -12,7 +12,8 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/gate-react && tsc --noEmit -p packages/demo-app",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/gate-react && tsc --noEmit -p packages/demo-app && tsc --noEmit -p packages/e2e",
+    "e2e": "pnpm --filter @genui/e2e test",
     "demo": "pnpm --filter @genui/demo-app demo",
     "coverage": "vitest run --coverage",
     "bench": "tsx scripts/bench-gate.ts",
@@ -30,3 +31,4 @@
     "vitest": "^3.0.0"
   }
 }
+

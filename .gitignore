@@ -11,6 +11,8 @@ build/
 coverage/
 .vitest/
 *.lcov
+test-results/
+playwright-report/
 
 # environment & secrets
 .env

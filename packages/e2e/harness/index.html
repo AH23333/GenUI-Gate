@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GenUI Gate — pending-inert e2e harness</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #ffffff;
+        color: #1c1e21;
+      }
+      section {
+        margin: 12px 0;
+        padding: 8px;
+        border: 1px solid #e5e7eb;
+        border-radius: 6px;
+      }
+      button,
+      a,
+      input {
+        margin: 4px;
+      }
+      [data-genui-pending] {
+        outline: 2px dashed #f59e0b;
+        outline-offset: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./dist/main.js"></script>
+  </body>
+</html>
