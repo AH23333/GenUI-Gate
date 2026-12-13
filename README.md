@@ -150,7 +150,8 @@ packages/
   audit/            genui-audit CLI (headless report, text + --json; published as `genui-audit`)
   mcp/              genui-audit-mcp MCP server (audit_a2ui_spec + tx_ledger_inspect tools; zero-dep JSON-RPC over stdio)
    fuzz/             @genui/fuzz continuous fuzzing harness (9 targets, deterministic seeding, findings as artifacts)
-   catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
+    catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
+    attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now)
 ```
@@ -161,7 +162,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 916 tests, incl. property tests + official-corpus goldens
+pnpm test        # 949 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert verification — separate runner
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
