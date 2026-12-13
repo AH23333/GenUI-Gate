@@ -70,7 +70,7 @@ Optional policy packs (shadow mode — hits are recorded, never block):
 
 ```bash
 genui-audit --policy security spec.json   # prompt injection (text/action payloads) + cloaked hidden text
-genui-audit --policy a11y spec.json       # heading order, landmarks, focusable
+genui-audit --policy a11y spec.json       # heading order, landmarks, focusable, image-alt, interactive-name, field-label
 genui-audit --policy my-policy.json spec.json   # custom policy document (JSON)
 ```
 
@@ -101,7 +101,7 @@ One tool: `audit_a2ui_spec(spec, policy?)` → the full JSON report (`policy`: o
 | **Limits (DoS hard caps)** | tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — fail-closed, every violation carries an explainable trace (`ruleId` + node path + reason) |
 | **Schema + whitelist** | catalog manifest validation (props schema subset), unknown components blocked — with `GateOptions.catalog` |
 | **Budget** | max text length / list length per prop (recursive discovery, code-point counted) — always on, host-tunable |
-| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack (heading order, landmarks, interactive-focusable) and a baseline security pack (prompt-injection text / action payloads, cloaked hidden text) — both in **shadow** mode: measure first, never silently block |
+| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack (heading order, landmarks, interactive-focusable, image-alt, interactive-name, field-label) and a baseline security pack (prompt-injection text / action payloads, cloaked hidden text) — both in **shadow** mode: measure first, never silently block |
 | **Deterministic identity** | canonical JSON + sha256: same input, same IR hash, every platform — locked by cross-platform pipeline goldens in CI |
 | **A11y baseline** | factual accessibility-metadata coverage per surface (label / description / live region / hidden) |
 
@@ -153,7 +153,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 736 tests, incl. property tests + official-corpus goldens
+pnpm test        # 752 tests, incl. property tests + official-corpus goldens
 pnpm typecheck   # tsc --noEmit (three segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
