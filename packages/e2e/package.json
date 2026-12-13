@@ -10,7 +10,9 @@
     "test": "playwright test"
   },
   "devDependencies": {
+    "@genui/demo-app": "workspace:*",
     "@genui/gate-react": "workspace:*",
+    "@genui/proposer-example": "workspace:*",
     "@playwright/test": "^1.61.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

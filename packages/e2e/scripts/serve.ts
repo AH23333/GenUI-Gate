@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** e2e harness server: esbuild bundles harness/src/main.tsx -> dist/ + node:http static service */
+/** e2e harness server: esbuild bundles harness/src/{main,demo-main}.tsx -> dist/ + node:http static service */
 
 const PORT = 4174;
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,8 +12,11 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 mkdirSync(join(packageRoot, 'dist'), { recursive: true });
 
 await build({
-  entryPoints: [join(packageRoot, 'harness', 'src', 'main.tsx')],
-  outfile: join(packageRoot, 'dist', 'main.js'),
+  entryPoints: [
+    join(packageRoot, 'harness', 'src', 'main.tsx'),
+    join(packageRoot, 'harness', 'src', 'demo-main.tsx'),
+  ],
+  outdir: join(packageRoot, 'dist'),
   bundle: true,
   format: 'esm',
   platform: 'browser',
@@ -37,6 +40,10 @@ const server = createServer((request, respondRaw) => {
   const url = request.url ?? '/';
   if (url === '/' || url === '/index.html') {
     respond(200, readFileSync(join(packageRoot, 'harness', 'index.html'), 'utf-8'), contentTypes['.html']!);
+    return;
+  }
+  if (url === '/demo' || url === '/demo.html') {
+    respond(200, readFileSync(join(packageRoot, 'harness', 'demo.html'), 'utf-8'), contentTypes['.html']!);
     return;
   }
   const relative = url.replace(/^\/+/, '');
