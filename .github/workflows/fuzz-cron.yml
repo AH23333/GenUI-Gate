@@ -1,0 +1,51 @@
+name: Fuzz (weekly long-run)
+
+# Long-run fuzzing beyond the CI smoke (ci.yml runs 1000 iterations / 60s per
+# target on every push). Findings exit 2 -> red run; artifacts are uploaded
+# unconditionally so a red run still carries its repro files. The random seed
+# is printed to the job log ("seed <hex>") for exact reproduction via
+# `pnpm fuzz --seed <hex> --target <name>`.
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # Mondays 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: 'iteration cap per target'
+        required: false
+        default: '100000'
+      seconds:
+        description: 'wall-clock budget per target (seconds)'
+        required: false
+        default: '600'
+
+jobs:
+  fuzz:
+    name: fuzz (${{ inputs.seconds || '600' }}s per target)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fuzz
+        run: pnpm fuzz --iterations ${{ inputs.iterations || '100000' }} --seconds ${{ inputs.seconds || '600' }}
+
+      - name: Upload findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: packages/fuzz/artifacts/
+          if-no-files-found: ignore
+          retention-days: 90
