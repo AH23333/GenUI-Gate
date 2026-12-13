@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TxLedger, inspectLedger } from '../src/ledger';
 import type { LedgerInspection, TxLedgerEntry } from '../src/ledger';
 

@@ -1,4 +1,4 @@
-﻿import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { canonicalHash, isJsonValue, type IRNode, type JsonValue } from '@genui/ir';
 import type { GateResult } from '@genui/gate';
