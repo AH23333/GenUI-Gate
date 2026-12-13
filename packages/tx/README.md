@@ -95,9 +95,31 @@ sessionB.stage(moreWork);
 await sessionB.commit(); // seq continues from the tip; verifyChain() still ok
 ```
 
+## Slice 5: in-flight cancellation (session §10 alignment)
+
+Committed actions often leave ongoing operations behind — a started process, a polling request, a streaming call. `registerInflight(txId, token)` lets the host attach `AbortToken`s (adapt `AbortController` freely) to a committed unit; when that unit is rolled back, all its tokens are aborted **before** the compensations run:
+
+- **Rollback execution order** mirrors session §10: cancel inflight → restore. The call log reads `abort → rollback`, never the reverse.
+- **Per-unit isolation** — the transaction unit is the zone-analog: rolling back the newest unit leaves older units' tokens untouched.
+- **Cancelled exactly once** — tokens are aborted at the unit's first rollback attempt and cleared; a retry after a failed undo never re-aborts.
+- **Fail-loud registration** — only committed units accept tokens (staged/unknown/rolled-back → `RangeError`); the token must expose `abort()`; registering while a commit/rollback is in flight → `RangeError` (single-writer gate).
+- `RollbackTxResult.cancelledInflight` counts the cancellations; ledger `revert`/`revert-failed` entries carry the count when > 0 (existing chains drift-free).
+- Unregistered legacy operations carry no cancellation promise — same honesty as session §10.
+
+```ts
+const session = new TxSession();
+session.stage(deployAction);
+const { tx } = await session.commit();
+const poll = startPolling();                        // ongoing side effect
+session.registerInflight(tx!.id, { abort: () => poll.cancel() });
+
+await session.rollback();
+// poll.cancel() ran first, then deployAction.rollback(evidence)
+```
+
 ## Roadmap
 
-- **Slice 5+** — async action cancellation (AbortToken), MCP exposure of chain forensics, full session-state rebuild from a chain (needs an action resolver).
+- **Slice 6+** — MCP exposure of chain forensics, full session-state rebuild from a chain (needs an action resolver).
 
 ## License
 
