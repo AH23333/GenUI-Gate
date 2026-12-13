@@ -171,6 +171,7 @@ packages/
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
      attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
    bench/             @genui/bench GenUI-Bench repair-track benchmark (12-task corpus, deterministic rule-delta scoring; pnpm genui-bench)
+   e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
 ```
@@ -182,7 +183,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 ```bash
 pnpm install     # install
 pnpm test        # 1020 tests, incl. property tests + official-corpus goldens
-pnpm e2e         # real-browser (Playwright/Chromium) pending-inert verification — separate runner
+pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
 pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --dir <dir>)
