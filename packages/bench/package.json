@@ -1,0 +1,16 @@
+{
+  "name": "@genui/bench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GenUI-Bench: deterministic repair-track benchmark for agent-generated UI (12-task corpus, rule-level scorer, CLI)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "bench": "tsx src/main.ts"
+  },
+  "devDependencies": {
+    "@genui/gate": "workspace:*",
+    "@genui/policy": "workspace:*",
+    "tsx": "^4.19.0"
+  }
+}

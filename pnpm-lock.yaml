@@ -81,6 +81,18 @@ importers:
         specifier: ^4.19.0
         version: 4.23.15
 
+  packages/bench:
+    devDependencies:
+      '@genui/gate':
+        specifier: workspace:*
+        version: link:../gate
+      '@genui/policy':
+        specifier: workspace:*
+        version: link:../policy
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+
   packages/catalog:
     devDependencies:
       '@genui/gate':

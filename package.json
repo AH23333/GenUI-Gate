@@ -18,6 +18,7 @@
     "coverage": "vitest run --coverage",
     "fuzz": "pnpm --filter @genui/fuzz fuzz",
     "catalog": "pnpm --filter @genui/catalog catalog",
+    "genui-bench": "pnpm --filter @genui/bench bench",
     "bench": "tsx scripts/bench-gate.ts",
     "bench:session": "tsx scripts/bench-session.ts"
   },
