@@ -3,10 +3,15 @@ import type { JsonValue } from '@genui/ir';
 import type {
   AbortToken,
   AbortTxResult,
+  ActionResolver,
   CommittedBatch,
   CommittedTx,
   CommittedUnit,
   CommitTxResult,
+  RebuildOrphan,
+  RebuildReport,
+  RebuildUnresolvedAction,
+  RebuildUnresolvedUnit,
   RollbackTxResult,
   StageTxResult,
   StagedBatch,
@@ -15,6 +20,7 @@ import type {
   TxAction,
 } from './types';
 import { TxLedger } from './ledger';
+import type { TxLedgerEntry } from './ledger';
 
 /**
  * @genui/tx 切片 2/3/5：TxSession 事务状态机（KAN-038/039/041）。
@@ -72,6 +78,129 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 重建结果（切片 6b）：会话 + 报告——重建即回答「哪些能自动善后、哪些必须人工」 */
+export interface RebuildResult {
+  readonly session: TxSession;
+  readonly report: RebuildReport;
+}
+
+/** 重放中的动作行（evidence 来自 commit 条目；compensated 来自 revert 条目） */
+interface ReplayedAction {
+  readonly kind: string;
+  readonly describe: JsonValue;
+  readonly evidence: JsonValue;
+  compensated: boolean;
+}
+
+/** 重放中的存活单元（commit 入栈、全量补偿出栈） */
+interface ReplayedUnit {
+  readonly txId: string;
+  readonly unitType: 'single' | 'batch';
+  readonly kind: string | null;
+  readonly actions: readonly ReplayedAction[];
+  readonly requiresConfirmation: boolean;
+}
+
+/** 重放中的 staged 描述（来自 stage 条目；崩溃留 staged 的报告原料） */
+interface ReplayedStaged {
+  readonly txId: string;
+  readonly unitType: 'single' | 'batch';
+  readonly kind: string | null;
+  readonly actions: readonly { kind: string; describe: JsonValue }[];
+  readonly requiresConfirmation: boolean;
+}
+
+/** 会话词汇条目的 payload 必为对象（TxSession 写入的形态；违反 = 结构坏，恢复路径 fail-loud） */
+function payloadObject(entry: TxLedgerEntry): Record<string, JsonValue> {
+  const payload = entry.payload;
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    throw new RangeError(`ledger entry ${entry.seq} (${entry.kind}): payload must be an object`);
+  }
+  return payload as Record<string, JsonValue>;
+}
+
+function requireString(payload: Record<string, JsonValue>, key: string, seq: number): string {
+  const value = payload[key];
+  if (typeof value !== 'string' || value === '') {
+    throw new RangeError(`ledger entry ${seq} (${key}): expected a non-empty string`);
+  }
+  return value;
+}
+
+function requireInt(payload: Record<string, JsonValue>, key: string, seq: number): number {
+  const value = payload[key];
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw new RangeError(`ledger entry ${seq} (${key}): expected an integer`);
+  }
+  return value;
+}
+
+function requireDescribe(payload: Record<string, JsonValue>, key: string, seq: number): JsonValue {
+  const value = payload[key];
+  if (value === undefined || !isJsonValue(value)) {
+    throw new RangeError(`ledger entry ${seq} (${key}): expected a JSON value`);
+  }
+  return value;
+}
+
+function txNumberOf(txId: string, seq: number): number {
+  const match = /^t(\d+)$/.exec(txId);
+  if (match === null) {
+    throw new RangeError(`ledger entry ${seq}: malformed txId ${JSON.stringify(txId)}`);
+  }
+  return Number(match[1]!);
+}
+
+/** 未解析动作的占位实现：apply/rollback 共用一个确定性抛错——回滚停在该单元（复用既有 revert-failed 停链机制），账本记录原因；报告已预先告知宿主 */
+function missingAction(kind: string, reason: string): TxAction {
+  const fail = async (): Promise<never> => {
+    throw new RangeError(`action ${kind} has no live implementation at rebuild (${reason})`);
+  };
+  return { kind, describe: null, apply: fail, rollback: fail };
+}
+
+function toStagedUnit(staged: ReplayedStaged): StagedUnit {
+  if (staged.unitType === 'batch') {
+    const batch: StagedBatch = {
+      unit: 'batch',
+      id: staged.txId,
+      actions: staged.actions.map((action) => ({ kind: action.kind, describe: action.describe })),
+      requiresConfirmation: staged.requiresConfirmation,
+    };
+    return batch;
+  }
+  const single: StagedTx = {
+    unit: 'single',
+    id: staged.txId,
+    kind: staged.kind!,
+    describe: staged.actions[0]!.describe,
+    requiresConfirmation: staged.requiresConfirmation,
+  };
+  return single;
+}
+
+function toCommittedUnit(unit: ReplayedUnit): CommittedUnit {
+  if (unit.unitType === 'batch') {
+    const batch: CommittedBatch = {
+      unit: 'batch',
+      id: unit.txId,
+      actions: unit.actions.map((action) => ({ kind: action.kind, describe: action.describe })),
+      requiresConfirmation: unit.requiresConfirmation,
+      evidence: unit.actions.map((action) => action.evidence),
+    };
+    return batch;
+  }
+  const single: CommittedTx = {
+    unit: 'single',
+    id: unit.txId,
+    kind: unit.kind!,
+    describe: unit.actions[0]!.describe,
+    requiresConfirmation: unit.requiresConfirmation,
+    evidence: unit.actions[0]!.evidence,
+  };
+  return single;
+}
+
 function assertActionShape(action: TxAction): void {
   if (typeof action.kind !== 'string' || action.kind === '') {
     throw new RangeError('action.kind must be a non-empty string');
@@ -80,6 +209,20 @@ function assertActionShape(action: TxAction): void {
     throw new RangeError('action.describe must be a JSON value');
   }
 }
+
+/** 会话词汇条目种类（其余 kind 视为宿主自记条目，重放时跳过但计数） */
+const SESSION_ENTRY_KINDS = new Set([
+  'stage',
+  'stage-denied',
+  'stage-aborted',
+  'commit',
+  'commit-denied',
+  'commit-failed',
+  'revert',
+  'revert-failed',
+  'lock',
+  'unlock',
+]);
 
 /** 批内全部动作都补偿完成才算单元出栈 */
 
@@ -97,6 +240,373 @@ export class TxSession {
 
   getLedger(): TxLedger {
     return this.ledger;
+  }
+
+  /**
+   * 会话重建（切片 6b）：从既有账本重放全部会话词汇条目，恢复已提交栈
+   * （含逐动作 compensated 标记——撤销中间崩溃可续滚、重试跳过已补偿）、
+   * 锁态与 txId 计数（跨重启不重号）。活的动作实现由 resolver 按
+   * (kind, describe) 重建；解析失败的动作 unresolved——所在单元仍入栈
+   * （副作用真实存在）但回滚在该单元停链（missingAction 占位确定性抛错，
+   * 复用 revert-failed 停链机制），报告预先告知宿主。
+   *
+   * 语义要点：
+   * - 崩溃留在 staged 的单元**不复活**（账本无法区分「未 apply」与
+   *   「apply 中崩溃」，复活 = 双重执行风险）——进报告 pendingStage，
+   *   宿主核实后自行处置，getStaged() 返回 null；
+   * - revert 带 reason 'commit-atomic' 属失败单元的原子撤销，不碰栈；
+   *   其 revert-failed（含撤销中间崩溃留下的未补偿前缀）→ 孤儿进报告，
+   *   人工处置；
+   * - 结构不变量违反（commit 无匹配 staged、revert 不匹配栈顶、
+   *   重放中断原子撤销等）→ RangeError fail-loud：恢复路径宁可拒绝
+   *   重建也不静默捏造状态；
+   * - 重建假设账本是**单会话日志**（条目无 session id）——多会话共享
+   *   一本账本时不可用 rebuild；
+   * - 未知 kind 的宿主自记条目跳过（账本是通用取证链），计入
+   *   replayedEntries。
+   */
+  static rebuild(ledger: TxLedger, resolver: ActionResolver): RebuildResult {
+    if (typeof resolver !== 'function') {
+      throw new RangeError('rebuild requires an ActionResolver function');
+    }
+    const stack: ReplayedUnit[] = [];
+    let staged: ReplayedStaged | null = null;
+    let locked = false;
+    let nextTx = 1;
+    let replayedEntries = 0;
+    const orphaned: RebuildOrphan[] = [];
+    // 批 commit 原子撤销上下文：补偿失败或中途崩溃时，未补偿前缀 = 孤儿
+    let pendingAtomic: { txId: string; kinds: readonly string[]; remaining: number } | null = null;
+
+    const trackTx = (payload: Record<string, JsonValue>, seq: number): string => {
+      const txId = requireString(payload, 'txId', seq);
+      nextTx = Math.max(nextTx, txNumberOf(txId, seq) + 1);
+      return txId;
+    };
+
+    for (const entry of ledger.getEntries()) {
+      replayedEntries += 1;
+      if (!SESSION_ENTRY_KINDS.has(entry.kind)) continue;
+      const seq = entry.seq;
+      const payload = payloadObject(entry);
+      if (pendingAtomic !== null && entry.kind !== 'revert' && entry.kind !== 'revert-failed') {
+        throw new RangeError(
+          `ledger entry ${seq} (${entry.kind}): interrupted commit-atomic undo of ${pendingAtomic.txId}`,
+        );
+      }
+      switch (entry.kind) {
+        case 'stage': {
+          const txId = trackTx(payload, seq);
+          const unitType = payload.unitType;
+          if (unitType !== 'single' && unitType !== 'batch') {
+            throw new RangeError(`ledger entry ${seq} (stage): unitType must be 'single' or 'batch'`);
+          }
+          if (staged !== null) {
+            throw new RangeError(
+              `ledger entry ${seq} (stage): staged ${staged.txId} was never aborted or committed`,
+            );
+          }
+          const requiresConfirmation = payload.requiresConfirmation === true;
+          if (unitType === 'batch') {
+            const rawActions = payload.actions;
+            if (!Array.isArray(rawActions) || rawActions.length === 0) {
+              throw new RangeError(`ledger entry ${seq} (stage): batch actions must be a non-empty array`);
+            }
+            const actions = rawActions.map((raw, index) => {
+              if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+                throw new RangeError(`ledger entry ${seq} (stage): actions[${index}] must be an object`);
+              }
+              const record = raw as Record<string, JsonValue>;
+              return {
+                kind: requireString(record, 'actionKind', seq),
+                describe: requireDescribe(record, 'describe', seq),
+              };
+            });
+            staged = { txId, unitType: 'batch', kind: null, actions, requiresConfirmation };
+          } else {
+            const kind = requireString(payload, 'actionKind', seq);
+            const describe = requireDescribe(payload, 'describe', seq);
+            staged = { txId, unitType: 'single', kind, actions: [{ kind, describe }], requiresConfirmation };
+          }
+          break;
+        }
+        case 'stage-denied': {
+          trackTx(payload, seq);
+          break;
+        }
+        case 'stage-aborted': {
+          const txId = trackTx(payload, seq);
+          if (staged === null || staged.txId !== txId) {
+            throw new RangeError(
+              `ledger entry ${seq} (stage-aborted): no staged transaction matching ${JSON.stringify(txId)}`,
+            );
+          }
+          staged = null;
+          break;
+        }
+        case 'commit': {
+          const txId = trackTx(payload, seq);
+          if (staged === null || staged.txId !== txId) {
+            throw new RangeError(
+              `ledger entry ${seq} (commit): no staged transaction matching ${JSON.stringify(txId)}`,
+            );
+          }
+          const unitType = payload.unitType;
+          if (unitType !== staged.unitType) {
+            throw new RangeError(`ledger entry ${seq} (commit): unitType mismatch for ${txId}`);
+          }
+          const actions: ReplayedAction[] = [];
+          if (unitType === 'batch') {
+            const rawActions = payload.actions;
+            if (!Array.isArray(rawActions) || rawActions.length !== staged.actions.length) {
+              throw new RangeError(`ledger entry ${seq} (commit): batch actions must match the staged unit`);
+            }
+            for (let i = 0; i < rawActions.length; i++) {
+              const raw = rawActions[i]!;
+              if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+                throw new RangeError(`ledger entry ${seq} (commit): actions[${i}] must be an object`);
+              }
+              const record = raw as Record<string, JsonValue>;
+              const kind = requireString(record, 'actionKind', seq);
+              if (kind !== staged.actions[i]!.kind) {
+                throw new RangeError(`ledger entry ${seq} (commit): actionKind mismatch at index ${i}`);
+              }
+              actions.push({
+                kind,
+                describe: staged.actions[i]!.describe,
+                evidence: requireDescribe(record, 'evidence', seq),
+                compensated: false,
+              });
+            }
+          } else {
+            const kind = requireString(payload, 'actionKind', seq);
+            if (kind !== staged.kind) {
+              throw new RangeError(`ledger entry ${seq} (commit): actionKind mismatch`);
+            }
+            actions.push({
+              kind,
+              describe: staged.actions[0]!.describe,
+              evidence: requireDescribe(payload, 'evidence', seq),
+              compensated: false,
+            });
+          }
+          stack.push({
+            txId,
+            unitType,
+            kind: staged.kind,
+            actions,
+            requiresConfirmation: staged.requiresConfirmation,
+          });
+          staged = null;
+          break;
+        }
+        case 'commit-denied': {
+          const txId = trackTx(payload, seq);
+          if (staged === null || staged.txId !== txId) {
+            throw new RangeError(
+              `ledger entry ${seq} (commit-denied): no staged transaction matching ${JSON.stringify(txId)}`,
+            );
+          }
+          break;
+        }
+        case 'commit-failed': {
+          const txId = trackTx(payload, seq);
+          if (staged === null || staged.txId !== txId) {
+            throw new RangeError(
+              `ledger entry ${seq} (commit-failed): no staged transaction matching ${JSON.stringify(txId)}`,
+            );
+          }
+          const rawApplied = payload.appliedEvidence;
+          if (!Array.isArray(rawApplied)) {
+            throw new RangeError(`ledger entry ${seq} (commit-failed): appliedEvidence must be an array`);
+          }
+          if (rawApplied.length > staged.actions.length) {
+            throw new RangeError(`ledger entry ${seq} (commit-failed): appliedEvidence exceeds staged actions`);
+          }
+          pendingAtomic =
+            rawApplied.length > 0
+              ? {
+                  txId,
+                  kinds: staged.actions.slice(0, rawApplied.length).map((action) => action.kind),
+                  remaining: rawApplied.length,
+                }
+              : null;
+          staged = null;
+          break;
+        }
+        case 'revert': {
+          const txId = trackTx(payload, seq);
+          const reason = typeof payload.reason === 'string' ? payload.reason : null;
+          if (reason === 'commit-atomic') {
+            if (pendingAtomic === null || pendingAtomic.txId !== txId) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert): no pending commit-atomic undo matching ${JSON.stringify(txId)}`,
+              );
+            }
+            pendingAtomic.remaining -= 1;
+            if (pendingAtomic.remaining <= 0) pendingAtomic = null;
+            break;
+          }
+          if (pendingAtomic !== null) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert): interrupted commit-atomic undo of ${pendingAtomic.txId}`,
+            );
+          }
+          const top = stack[stack.length - 1];
+          if (top === undefined || top.txId !== txId) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert): no committed unit matching ${JSON.stringify(txId)} at stack top`,
+            );
+          }
+          const actionIndex = requireInt(payload, 'actionIndex', seq);
+          if (actionIndex < 0 || actionIndex >= top.actions.length) {
+            throw new RangeError(`ledger entry ${seq} (revert): actionIndex ${actionIndex} out of bounds for ${txId}`);
+          }
+          const kind = requireString(payload, 'actionKind', seq);
+          if (kind !== top.actions[actionIndex]!.kind) {
+            throw new RangeError(`ledger entry ${seq} (revert): actionKind mismatch at index ${actionIndex}`);
+          }
+          if (top.actions[actionIndex]!.compensated) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert): action ${actionIndex} of ${txId} already compensated`,
+            );
+          }
+          top.actions[actionIndex]!.compensated = true;
+          if (top.actions.every((action) => action.compensated)) {
+            stack.pop();
+          }
+          break;
+        }
+        case 'revert-failed': {
+          const txId = trackTx(payload, seq);
+          const reason = typeof payload.reason === 'string' ? payload.reason : null;
+          if (reason === 'commit-atomic') {
+            if (pendingAtomic === null || pendingAtomic.txId !== txId) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert-failed): no pending commit-atomic undo matching ${JSON.stringify(txId)}`,
+              );
+            }
+            const actionIndex = requireInt(payload, 'actionIndex', seq);
+            if (actionIndex !== pendingAtomic.remaining - 1) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert-failed): actionIndex ${actionIndex} does not match the atomic undo position`,
+              );
+            }
+            for (let i = 0; i <= actionIndex; i++) {
+              orphaned.push({ txId, actionIndex: i, kind: pendingAtomic.kinds[i]! });
+            }
+            pendingAtomic = null;
+            break;
+          }
+          if (pendingAtomic !== null) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): interrupted commit-atomic undo of ${pendingAtomic.txId}`,
+            );
+          }
+          const top = stack[stack.length - 1];
+          if (top === undefined || top.txId !== txId) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): no committed unit matching ${JSON.stringify(txId)} at stack top`,
+            );
+          }
+          const actionIndex = requireInt(payload, 'actionIndex', seq);
+          if (actionIndex < 0 || actionIndex >= top.actions.length) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): actionIndex ${actionIndex} out of bounds for ${txId}`,
+            );
+          }
+          const kind = requireString(payload, 'actionKind', seq);
+          if (kind !== top.actions[actionIndex]!.kind) {
+            throw new RangeError(`ledger entry ${seq} (revert-failed): actionKind mismatch at index ${actionIndex}`);
+          }
+          if (top.actions[actionIndex]!.compensated) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): action ${actionIndex} of ${txId} already compensated`,
+            );
+          }
+          // 失败动作保持未补偿、单元留栈——重试只补未补偿动作（与存活会话语义一致）
+          break;
+        }
+        case 'lock': {
+          locked = true;
+          break;
+        }
+        case 'unlock': {
+          locked = false;
+          break;
+        }
+      }
+    }
+    // 撤销中途崩溃：原子撤销未走完，未补偿前缀 = 孤儿（人工处置）
+    if (pendingAtomic !== null) {
+      for (let i = 0; i < pendingAtomic.remaining; i++) {
+        orphaned.push({ txId: pendingAtomic.txId, actionIndex: i, kind: pendingAtomic.kinds[i]! });
+      }
+    }
+
+    const pendingStage: StagedUnit[] = staged === null ? [] : [toStagedUnit(staged)];
+
+    // 组装会话：同类静态方法注入私有状态；staged 不复活（getStaged() 为 null）
+    const session = new TxSession({ ledger });
+    session.nextTxNumber = nextTx;
+    session.locked = locked;
+    const unresolved: RebuildUnresolvedUnit[] = [];
+    let resolvedUnits = 0;
+    for (const unit of stack) {
+      const slotActions: CommitSlotAction[] = [];
+      const unresolvedActions: RebuildUnresolvedAction[] = [];
+      for (let i = 0; i < unit.actions.length; i++) {
+        const replayedAction = unit.actions[i]!;
+        let live: TxAction | null = null;
+        let failureReason: string | null = null;
+        try {
+          const candidate = resolver(replayedAction.kind, replayedAction.describe);
+          if (typeof candidate !== 'object' || candidate === null) {
+            failureReason = 'resolver returned a non-object';
+          } else if (typeof candidate.apply !== 'function' || typeof candidate.rollback !== 'function') {
+            failureReason = 'resolver result lacks apply/rollback functions';
+          } else if (candidate.kind !== replayedAction.kind) {
+            failureReason = `resolver returned kind ${JSON.stringify(candidate.kind)} but ledger recorded ${JSON.stringify(replayedAction.kind)}`;
+          } else {
+            live = candidate;
+          }
+        } catch (error) {
+          failureReason = errorMessage(error);
+        }
+        if (live !== null) {
+          slotActions.push({
+            action: live,
+            evidence: replayedAction.evidence,
+            compensated: replayedAction.compensated,
+          });
+        } else {
+          unresolvedActions.push({ actionIndex: i, kind: replayedAction.kind, reason: failureReason! });
+          slotActions.push({
+            action: missingAction(replayedAction.kind, failureReason!),
+            evidence: replayedAction.evidence,
+            compensated: replayedAction.compensated,
+          });
+        }
+      }
+      if (unresolvedActions.length > 0) {
+        unresolved.push({ txId: unit.txId, unitType: unit.unitType, unresolved: unresolvedActions });
+      } else {
+        resolvedUnits += 1;
+      }
+      session.committed.push({ unit: toCommittedUnit(unit), actions: slotActions, inflight: [] });
+    }
+
+    const report: RebuildReport = {
+      liveUnits: stack.length,
+      resolvedUnits,
+      unresolved,
+      pendingStage,
+      orphaned,
+      locked,
+      nextTxId: `t${nextTx}`,
+      replayedEntries,
+    };
+    return { session, report };
   }
 
   /** 已提交事务单元，提交序（只读副本） */

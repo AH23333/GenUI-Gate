@@ -13,11 +13,16 @@ export type {
   AbortToken,
   AbortTxResult,
   AbortTxStatus,
+  ActionResolver,
   CommittedBatch,
   CommittedTx,
   CommittedUnit,
   CommitTxResult,
   CommitTxStatus,
+  RebuildOrphan,
+  RebuildReport,
+  RebuildUnresolvedAction,
+  RebuildUnresolvedUnit,
   RollbackTxResult,
   RollbackTxStatus,
   StageTxResult,
@@ -28,4 +33,4 @@ export type {
   StagedUnit,
   TxAction,
 } from './types';
-export { TxSession, type TxSessionOptions } from './tx-session';
+export { TxSession, type RebuildResult, type TxSessionOptions } from './tx-session';

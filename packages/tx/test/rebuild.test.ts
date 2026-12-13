@@ -1,0 +1,817 @@
+import type { JsonValue } from '@genui/ir';
+import { describe, expect, it } from 'vitest';
+import { TxLedger } from '../src/ledger';
+import { TxSession } from '../src/tx-session';
+import type { ActionResolver, RebuildReport, TxAction } from '../src/types';
+
+/** 切片 6b：会话重建（KAN-046）——重放账本恢复已提交栈 / 锁态 / txId 计数 */
+
+interface SourceSpec {
+  readonly evidence?: JsonValue;
+  readonly applyThrows?: Error;
+  readonly rollbackThrows?: Error;
+  readonly requiresConfirmation?: boolean;
+}
+
+/** 崩溃前会话的动作（副作用模拟：apply 产证据、rollback 可注入失败） */
+function sourceAction(kind: string, spec: SourceSpec = {}): TxAction {
+  return {
+    kind,
+    describe: { op: kind },
+    requiresConfirmation: spec.requiresConfirmation,
+    apply: async () => {
+      if (spec.applyThrows !== undefined) throw spec.applyThrows;
+      return spec.evidence ?? { from: kind };
+    },
+    rollback: async () => {
+      if (spec.rollbackThrows !== undefined) throw spec.rollbackThrows;
+    },
+  };
+}
+
+interface LiveLog {
+  readonly order: string[];
+  readonly evidence: JsonValue[];
+}
+
+/** resolver 重建出的活实现：记录回滚序与证据 */
+function liveAction(kind: string, log?: LiveLog): TxAction {
+  return {
+    kind,
+    describe: { op: kind },
+    apply: async () => ({ from: kind }),
+    rollback: async (evidence: JsonValue) => {
+      log?.order.push(`rollback:${kind}`);
+      log?.evidence.push(evidence);
+    },
+  };
+}
+
+function resolverFrom(log?: LiveLog, failKinds: readonly string[] = []): ActionResolver {
+  return (kind: string) => {
+    if (failKinds.includes(kind)) throw new Error(`no live implementation for ${kind}`);
+    return liveAction(kind, log);
+  };
+}
+
+function emptyReport(): RebuildReport {
+  return {
+    liveUnits: 0,
+    resolvedUnits: 0,
+    unresolved: [],
+    pendingStage: [],
+    orphaned: [],
+    locked: false,
+    nextTxId: 't1',
+    replayedEntries: 0,
+  };
+}
+
+describe('TxSession.rebuild（切片 6b：会话重建）', () => {
+  it('空账本：零态报告 + t1 起点', () => {
+    const ledger = new TxLedger();
+    const { session, report } = TxSession.rebuild(ledger, resolverFrom());
+    expect(report).toEqual(emptyReport());
+    expect(session.getCommitted()).toEqual([]);
+    expect(session.getStaged()).toBeNull();
+    expect(session.isLocked()).toBe(false);
+  });
+
+  it('跨重启黄金：两单元重建 + LIFO 回滚用账本原始证据', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a', { evidence: { ea: 1 } }));
+    await session.commit();
+    session.stage(sourceAction('b', { evidence: { eb: 2 } }));
+    await session.commit();
+
+    const log: LiveLog = { order: [], evidence: [] };
+    const { session: rebuilt, report } = TxSession.rebuild(session.getLedger(), resolverFrom(log));
+    expect(report).toEqual({ ...emptyReport(), liveUnits: 2, resolvedUnits: 2, nextTxId: 't3', replayedEntries: 4 });
+    expect(rebuilt.getCommitted()).toEqual([
+      {
+        unit: 'single',
+        id: 't1',
+        kind: 'a',
+        describe: { op: 'a' },
+        requiresConfirmation: false,
+        evidence: { ea: 1 },
+      },
+      {
+        unit: 'single',
+        id: 't2',
+        kind: 'b',
+        describe: { op: 'b' },
+        requiresConfirmation: false,
+        evidence: { eb: 2 },
+      },
+    ]);
+
+    const result = await rebuilt.rollback(2);
+    expect(result.status).toBe('rolled-back');
+    expect(result.undone.map((unit) => unit.id)).toEqual(['t2', 't1']);
+    expect(log.order).toEqual(['rollback:b', 'rollback:a']);
+    expect(log.evidence).toEqual([{ eb: 2 }, { ea: 1 }]);
+    expect(rebuilt.getCommitted()).toEqual([]);
+  });
+
+  it('txId 接续：stage-denied 也消耗号，重建后不重号且续链可验证', async () => {
+    const session = new TxSession();
+    session.lock();
+    session.stage(sourceAction('x')); // stage-denied t1（locked）
+    session.unlock();
+    session.stage(sourceAction('a'));
+    await session.commit();
+
+    const { session: rebuilt, report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.nextTxId).toBe('t3');
+    const staged = rebuilt.stage(sourceAction('y'));
+    expect(staged.tx?.id).toBe('t3');
+    expect(rebuilt.getLedger().verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+
+  it('部分补偿崩溃续滚：重试跳过已补偿动作，只补剩余', async () => {
+    const session = new TxSession();
+    session.stageBatch([
+      sourceAction('p'),
+      sourceAction('q', { rollbackThrows: new Error('q stuck') }),
+      sourceAction('r'),
+    ]);
+    await session.commit();
+    const failed = await session.rollback(1); // r 补偿成功、q 失败停链
+    expect(failed.status).toBe('rollback-failed');
+
+    const log: LiveLog = { order: [], evidence: [] };
+    const { session: rebuilt, report } = TxSession.rebuild(session.getLedger(), resolverFrom(log));
+    expect(report.liveUnits).toBe(1);
+    expect(report.unresolved).toEqual([]);
+
+    const retried = await rebuilt.rollback(1);
+    expect(retried.status).toBe('rolled-back');
+    expect(log.order).toEqual(['rollback:q', 'rollback:p']); // r 已补偿 → 跳过
+    expect(rebuilt.getCommitted()).toEqual([]);
+  });
+
+  it('unresolved 停链：resolver 抛错的单元入栈但回滚确定性失败', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('ghost'));
+    await session.commit();
+    session.stage(sourceAction('normal'));
+    await session.commit();
+
+    const { session: rebuilt, report } = TxSession.rebuild(
+      session.getLedger(),
+      resolverFrom(undefined, ['ghost']),
+    );
+    expect(report.liveUnits).toBe(2);
+    expect(report.resolvedUnits).toBe(1);
+    expect(report.unresolved).toEqual([
+      {
+        txId: 't1',
+        unitType: 'single',
+        unresolved: [{ actionIndex: 0, kind: 'ghost', reason: 'no live implementation for ghost' }],
+      },
+    ]);
+
+    const result = await rebuilt.rollback(2);
+    expect(result.status).toBe('rollback-failed');
+    expect(result.failed?.id).toBe('t1');
+    expect(rebuilt.getCommitted().map((unit) => unit.id)).toEqual(['t1']);
+  });
+
+  it('resolvable 在 unresolved 之上先回滚、之下不动', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a'));
+    await session.commit();
+    session.stage(sourceAction('ghost'));
+    await session.commit();
+    session.stage(sourceAction('c'));
+    await session.commit();
+
+    const { session: rebuilt } = TxSession.rebuild(session.getLedger(), resolverFrom(undefined, ['ghost']));
+    const first = await rebuilt.rollback(3);
+    expect(first.status).toBe('rollback-failed');
+    expect(first.undone.map((unit) => unit.id)).toEqual(['t3']); // c 完整回滚
+    expect(first.failed?.id).toBe('t2'); // ghost 停链
+    expect(rebuilt.getCommitted().map((unit) => unit.id)).toEqual(['t1', 't2']); // a 不动
+
+    const second = await rebuilt.rollback(1);
+    expect(second.status).toBe('rollback-failed'); // 重试仍停在 ghost
+    expect(rebuilt.getCommitted().map((unit) => unit.id)).toEqual(['t1', 't2']);
+  });
+
+  it('pendingStage 不复活：崩溃留 staged 只进报告，getStaged() 为 null', () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a', { evidence: { ea: 1 } })); // 崩溃：未 commit
+
+    const { session: rebuilt, report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.pendingStage).toEqual([
+      {
+        unit: 'single',
+        id: 't1',
+        kind: 'a',
+        describe: { op: 'a' },
+        requiresConfirmation: false,
+      },
+    ]);
+    expect(report.liveUnits).toBe(0);
+    expect(rebuilt.getStaged()).toBeNull();
+    expect(report.nextTxId).toBe('t2');
+  });
+
+  it('commit-denied 留 staged：多次 denied 后仍报 pendingStage', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('guarded', { requiresConfirmation: true }));
+    await session.commit(); // denied
+    await session.commit(); // denied again
+    const tail = session.getLedger().getEntries().map((entry) => entry.kind);
+    expect(tail).toEqual(['stage', 'commit-denied', 'commit-denied']);
+
+    const { report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.pendingStage).toHaveLength(1);
+    expect(report.pendingStage[0]?.id).toBe('t1');
+    expect(report.liveUnits).toBe(0);
+  });
+
+  it('批重建逆序回滚：c → b → a', async () => {
+    const session = new TxSession();
+    session.stageBatch([sourceAction('a'), sourceAction('b'), sourceAction('c')]);
+    await session.commit();
+
+    const log: LiveLog = { order: [], evidence: [] };
+    const { session: rebuilt } = TxSession.rebuild(session.getLedger(), resolverFrom(log));
+    const result = await rebuilt.rollback(1);
+    expect(result.status).toBe('rolled-back');
+    expect(result.undone[0]?.unit).toBe('batch');
+    expect(log.order).toEqual(['rollback:c', 'rollback:b', 'rollback:a']);
+    expect(rebuilt.getCommitted()).toEqual([]);
+  });
+
+  it('孤儿报告：批 commit 原子补偿失败（revert-failed commit-atomic）', async () => {
+    const session = new TxSession();
+    session.stageBatch([
+      sourceAction('oa', { rollbackThrows: new Error('compensation dead') }),
+      sourceAction('ob', { applyThrows: new Error('apply dead') }),
+    ]);
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(result.orphaned).toBe(1);
+
+    const { report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.orphaned).toEqual([{ txId: 't1', actionIndex: 0, kind: 'oa' }]);
+    expect(report.liveUnits).toBe(0);
+    expect(report.pendingStage).toEqual([]);
+  });
+
+  it('撤销中途崩溃：账本止于未走完的原子撤销 → 剩余前缀报孤儿', () => {
+    const ledger = new TxLedger();
+    ledger.append('stage', {
+      txId: 't1',
+      unitType: 'batch',
+      actions: [
+        { actionKind: 'a0', describe: { i: 0 } },
+        { actionKind: 'a1', describe: { i: 1 } },
+        { actionKind: 'a2', describe: { i: 2 } },
+      ],
+      requiresConfirmation: false,
+    });
+    ledger.append('commit-failed', {
+      txId: 't1',
+      unitType: 'batch',
+      failedAtIndex: 2,
+      error: 'a2 apply dead',
+      appliedEvidence: [{ ev: 0 }, { ev: 1 }],
+    });
+    ledger.append('revert', {
+      txId: 't1',
+      unitType: 'batch',
+      actionKind: 'a1',
+      actionIndex: 1,
+      reason: 'commit-atomic',
+      step: 1,
+    });
+    // 崩溃：a0 未补偿，账本到此为止
+
+    const { report } = TxSession.rebuild(ledger, resolverFrom());
+    expect(report.orphaned).toEqual([{ txId: 't1', actionIndex: 0, kind: 'a0' }]);
+    expect(report.liveUnits).toBe(0);
+    expect(report.replayedEntries).toBe(3);
+  });
+
+  it('commit-failed 干净不入栈：批全补偿与单笔零应用都不留痕', async () => {
+    const batchSession = new TxSession();
+    batchSession.stageBatch([sourceAction('ca'), sourceAction('cb', { applyThrows: new Error('dead') })]);
+    await batchSession.commit(); // 原子撤销干净完成
+
+    const { report: batchReport } = TxSession.rebuild(batchSession.getLedger(), resolverFrom());
+    expect(batchReport.liveUnits).toBe(0);
+    expect(batchReport.orphaned).toEqual([]);
+    expect(batchReport.pendingStage).toEqual([]);
+
+    const singleSession = new TxSession();
+    singleSession.stage(sourceAction('cs', { applyThrows: new Error('dead') }));
+    await singleSession.commit(); // appliedEvidence []
+
+    const { report: singleReport } = TxSession.rebuild(singleSession.getLedger(), resolverFrom());
+    expect(singleReport.liveUnits).toBe(0);
+    expect(singleReport.orphaned).toEqual([]);
+  });
+
+  it('锁态重建：lock 末态保留，unlock 后重建为 false', () => {
+    const lockedSession = new TxSession();
+    lockedSession.lock();
+    const locked = TxSession.rebuild(lockedSession.getLedger(), resolverFrom());
+    expect(locked.report.locked).toBe(true);
+    expect(locked.session.isLocked()).toBe(true);
+
+    locked.session.unlock();
+    const unlocked = TxSession.rebuild(locked.session.getLedger(), resolverFrom());
+    expect(unlocked.report.locked).toBe(false);
+  });
+
+  it('结构 fail-loud：伪造 commit / 伪造 revert / 双 stage 皆 RangeError', () => {
+    const forgedCommit = new TxLedger();
+    forgedCommit.append('commit', { txId: 't9', unitType: 'single', actionKind: 'x', evidence: null });
+    expect(() => TxSession.rebuild(forgedCommit, resolverFrom())).toThrow(RangeError);
+
+    const forgedRevert = new TxLedger();
+    forgedRevert.append('revert', {
+      txId: 't1',
+      unitType: 'single',
+      actionKind: 'x',
+      actionIndex: 0,
+      step: 1,
+    });
+    expect(() => TxSession.rebuild(forgedRevert, resolverFrom())).toThrow(RangeError);
+
+    const doubleStage = new TxLedger();
+    doubleStage.append('stage', {
+      txId: 't1',
+      unitType: 'single',
+      actionKind: 'x',
+      describe: { op: 'x' },
+      requiresConfirmation: false,
+    });
+    doubleStage.append('stage', {
+      txId: 't2',
+      unitType: 'single',
+      actionKind: 'y',
+      describe: { op: 'y' },
+      requiresConfirmation: false,
+    });
+    expect(() => TxSession.rebuild(doubleStage, resolverFrom())).toThrow(/was never aborted or committed/);
+  });
+
+  it('未知 kind 跳过但计数：宿主自记条目不干扰重放', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a', { evidence: { ea: 1 } }));
+    await session.commit();
+    session.getLedger().append('host-note', { custom: true, at: 'mid-replay' });
+
+    const { report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.replayedEntries).toBe(3); // stage + commit + host-note
+    expect(report.liveUnits).toBe(1);
+  });
+
+  it('registerInflight 集成：重建后的单元可注册令牌，回滚触发 abort', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('hostile'));
+    await session.commit();
+
+    const { session: rebuilt } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    let aborted = 0;
+    rebuilt.registerInflight('t1', { abort: () => { aborted += 1; } });
+    const result = await rebuilt.rollback(1);
+    expect(result.status).toBe('rolled-back');
+    expect(result.cancelledInflight).toBe(1);
+    expect(aborted).toBe(1);
+  });
+
+  it('resolver kind 不符：报 unresolved，回滚停在该单元', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('right'));
+    await session.commit();
+
+    const wrongKind: ActionResolver = (kind: string) => liveAction(kind === 'right' ? 'wrong' : kind);
+    const { session: rebuilt, report } = TxSession.rebuild(session.getLedger(), wrongKind);
+    expect(report.unresolved).toEqual([
+      {
+        txId: 't1',
+        unitType: 'single',
+        unresolved: [
+          {
+            actionIndex: 0,
+            kind: 'right',
+            reason: expect.stringContaining('resolver returned kind "wrong"'),
+          },
+        ],
+      },
+    ]);
+    const result = await rebuilt.rollback(1);
+    expect(result.status).toBe('rollback-failed');
+  });
+
+  it('superseded staged 不复活：顶替者提交，被顶替者消失', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('stale'));
+    session.stage(sourceAction('fresh')); // stage-aborted(stale, superseded)
+    await session.commit();
+
+    const { session: rebuilt, report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.liveUnits).toBe(1);
+    expect(report.pendingStage).toEqual([]);
+    expect(rebuilt.getCommitted()[0]?.id).toBe('t2');
+  });
+
+  it('确定性 ×50：同一账本重复重建报告与会话完全一致', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a', { evidence: { ea: 1 } }));
+    await session.commit();
+    session.stage(sourceAction('ghost'));
+    await session.commit();
+    session.stageBatch([sourceAction('b1'), sourceAction('b2')]);
+    await session.commit();
+    await session.rollback(1); // 批单元完整回滚出栈
+    session.getLedger().append('host-note', { at: 'end' });
+
+    const ledger = session.getLedger();
+    const first = TxSession.rebuild(ledger, resolverFrom(undefined, ['ghost']));
+    for (let i = 0; i < 50; i++) {
+      const again = TxSession.rebuild(ledger, resolverFrom(undefined, ['ghost']));
+      expect(again.report).toEqual(first.report);
+      expect(again.session.getCommitted()).toEqual(first.session.getCommitted());
+      expect(again.session.isLocked()).toBe(first.session.isLocked());
+    }
+  });
+
+  it('pendingStage 批形态：崩溃留批 staged，报告批描述', () => {
+    const session = new TxSession();
+    session.stageBatch([sourceAction('a'), sourceAction('b')]); // 崩溃：未 commit
+
+    const { report } = TxSession.rebuild(session.getLedger(), resolverFrom());
+    expect(report.pendingStage).toEqual([
+      {
+        unit: 'batch',
+        id: 't1',
+        actions: [
+          { kind: 'a', describe: { op: 'a' } },
+          { kind: 'b', describe: { op: 'b' } },
+        ],
+        requiresConfirmation: false,
+      },
+    ]);
+  });
+
+  it('resolver 非函数 → RangeError fail-loud', () => {
+    expect(() => TxSession.rebuild(new TxLedger(), undefined as unknown as ActionResolver)).toThrow(
+      'rebuild requires an ActionResolver function',
+    );
+  });
+
+  it('resolver 返回非对象 → unresolved 报告', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a'));
+    await session.commit();
+
+    const nullResolver = (): TxAction => null as unknown as TxAction;
+    const { report } = TxSession.rebuild(session.getLedger(), nullResolver);
+    expect(report.unresolved).toEqual([
+      {
+        txId: 't1',
+        unitType: 'single',
+        unresolved: [{ actionIndex: 0, kind: 'a', reason: 'resolver returned a non-object' }],
+      },
+    ]);
+  });
+
+  it('resolver 返回缺 apply/rollback 的对象 → unresolved 报告', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a'));
+    await session.commit();
+
+    const noRollbackResolver = (): TxAction =>
+      ({ kind: 'a', describe: {}, apply: async () => true }) as unknown as TxAction;
+    const { report } = TxSession.rebuild(session.getLedger(), noRollbackResolver);
+    expect(report.unresolved[0]?.unresolved[0]?.reason).toBe('resolver result lacks apply/rollback functions');
+  });
+
+  it('resolver 抛非 Error 值 → unresolved reason 取字符串化', async () => {
+    const session = new TxSession();
+    session.stage(sourceAction('a'));
+    await session.commit();
+
+    const stringThrower = (): TxAction => {
+      throw 'string boom';
+    };
+    const { report } = TxSession.rebuild(session.getLedger(), stringThrower);
+    expect(report.unresolved[0]?.unresolved[0]?.reason).toBe('string boom');
+  });
+});
+
+describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢复路径宁可拒绝重建）', () => {
+  const STAGE_SINGLE = {
+    txId: 't1',
+    unitType: 'single',
+    actionKind: 'a',
+    describe: { op: 'a' },
+    requiresConfirmation: false,
+  };
+  const COMMIT_SINGLE = { txId: 't1', unitType: 'single', actionKind: 'a', evidence: { ok: true } };
+  const STAGE_BATCH = {
+    txId: 't1',
+    unitType: 'batch',
+    actions: [
+      { actionKind: 'b0', describe: { op: 'b0' } },
+      { actionKind: 'b1', describe: { op: 'b1' } },
+    ],
+    requiresConfirmation: false,
+  };
+  const COMMIT_BATCH = {
+    txId: 't1',
+    unitType: 'batch',
+    actions: [
+      { actionKind: 'b0', evidence: { e: 0 } },
+      { actionKind: 'b1', evidence: { e: 1 } },
+    ],
+  };
+  const COMMIT_FAILED_BATCH = {
+    txId: 't1',
+    unitType: 'batch',
+    failedAtIndex: 2,
+    error: 'boom',
+    appliedEvidence: [{ e: 0 }, { e: 1 }],
+  };
+  const REVERT_B1 = { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, step: 1 };
+
+  interface ForgedCase {
+    readonly name: string;
+    readonly build: (ledger: TxLedger) => void;
+    readonly message: string;
+  }
+
+  const cases: ForgedCase[] = [
+    {
+      name: 'stage payload 非对象',
+      build: (ledger) => ledger.append('stage', 'not-an-object'),
+      message: 'payload must be an object',
+    },
+    {
+      name: 'stage 缺 txId',
+      build: (ledger) =>
+        ledger.append('stage', { unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: '(txId): expected a non-empty string',
+    },
+    {
+      name: 'stage txId 畸形',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 'tx', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: 'malformed txId',
+    },
+    {
+      name: 'stage 缺 describe',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'single', actionKind: 'a', requiresConfirmation: false }),
+      message: '(describe): expected a JSON value',
+    },
+    {
+      name: 'stage unitType 非法',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'mega', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: "unitType must be 'single' or 'batch'",
+    },
+    {
+      name: 'stage 批 actions 空',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'batch', actions: [], requiresConfirmation: false }),
+      message: 'non-empty array',
+    },
+    {
+      name: 'stage 批 actions[0] 非对象',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'batch', actions: ['nope'], requiresConfirmation: false }),
+      message: 'actions[0] must be an object',
+    },
+    {
+      name: 'stage-aborted 无 staged',
+      build: (ledger) => ledger.append('stage-aborted', { txId: 't1', reason: 'user-abort' }),
+      message: 'no staged transaction matching',
+    },
+    {
+      name: 'commit unitType 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', { txId: 't1', unitType: 'batch', actions: [] });
+      },
+      message: 'unitType mismatch',
+    },
+    {
+      name: 'commit 批长度失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', { txId: 't1', unitType: 'batch', actions: [{ actionKind: 'b0', evidence: null }] });
+      },
+      message: 'must match the staged unit',
+    },
+    {
+      name: 'commit 批 actions[0] 非对象',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', {
+          txId: 't1',
+          unitType: 'batch',
+          actions: ['nope', { actionKind: 'b1', evidence: null }],
+        });
+      },
+      message: 'actions[0] must be an object',
+    },
+    {
+      name: 'commit 批 actionKind 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', {
+          txId: 't1',
+          unitType: 'batch',
+          actions: [
+            { actionKind: 'WRONG', evidence: null },
+            { actionKind: 'b1', evidence: null },
+          ],
+        });
+      },
+      message: 'actionKind mismatch at index 0',
+    },
+    {
+      name: 'commit 单 actionKind 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', { txId: 't1', unitType: 'single', actionKind: 'WRONG', evidence: null });
+      },
+      message: 'actionKind mismatch',
+    },
+    {
+      name: 'commit-denied 无 staged',
+      build: (ledger) => ledger.append('commit-denied', { txId: 't1', reason: 'confirmation-required' }),
+      message: 'no staged transaction matching',
+    },
+    {
+      name: 'commit-failed 无 staged',
+      build: (ledger) =>
+        ledger.append('commit-failed', { txId: 't1', unitType: 'single', failedAtIndex: 0, error: 'x', appliedEvidence: [] }),
+      message: 'no staged transaction matching',
+    },
+    {
+      name: 'commit-failed appliedEvidence 非数组',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', { txId: 't1', unitType: 'single', failedAtIndex: 0, error: 'x', appliedEvidence: 'nope' });
+      },
+      message: 'appliedEvidence must be an array',
+    },
+    {
+      name: 'commit-failed appliedEvidence 超界',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', {
+          txId: 't1',
+          unitType: 'single',
+          failedAtIndex: 2,
+          error: 'x',
+          appliedEvidence: [{ e: 0 }, { e: 1 }],
+        });
+      },
+      message: 'exceeds staged actions',
+    },
+    {
+      name: '原子撤销被 lock 打断',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('lock', {});
+      },
+      message: 'interrupted commit-atomic undo',
+    },
+    {
+      name: 'revert 无 pending 原子撤销',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, reason: 'commit-atomic', step: 1 });
+      },
+      message: 'no pending commit-atomic undo',
+    },
+    {
+      name: 'revert 打断原子撤销',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert', REVERT_B1);
+      },
+      message: 'interrupted commit-atomic undo',
+    },
+    {
+      name: 'revert actionIndex 非整数',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 'nope', step: 1 });
+      },
+      message: 'expected an integer',
+    },
+    {
+      name: 'revert actionIndex 越界',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 9, step: 1 });
+      },
+      message: 'out of bounds',
+    },
+    {
+      name: 'revert actionKind 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'WRONG', actionIndex: 0, step: 1 });
+      },
+      message: 'actionKind mismatch at index 0',
+    },
+    {
+      name: 'revert 重复补偿',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert', REVERT_B1);
+        ledger.append('revert', REVERT_B1);
+      },
+      message: 'already compensated',
+    },
+    {
+      name: 'revert-failed 无 pending 原子撤销',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, error: 'x', reason: 'commit-atomic' });
+      },
+      message: 'no pending commit-atomic undo',
+    },
+    {
+      name: 'revert-failed 原子位置失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 7, error: 'x', reason: 'commit-atomic' });
+      },
+      message: 'does not match the atomic undo position',
+    },
+    {
+      name: 'revert-failed 打断原子撤销',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, error: 'x' });
+      },
+      message: 'interrupted commit-atomic undo',
+    },
+    {
+      name: 'revert-failed 栈空',
+      build: (ledger) =>
+        ledger.append('revert-failed', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, error: 'x' }),
+      message: 'no committed unit',
+    },
+    {
+      name: 'revert-failed actionIndex 越界',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 9, error: 'x' });
+      },
+      message: 'out of bounds',
+    },
+    {
+      name: 'revert-failed actionKind 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'single', actionKind: 'WRONG', actionIndex: 0, error: 'x' });
+      },
+      message: 'actionKind mismatch at index 0',
+    },
+    {
+      name: 'revert-failed 重复补偿',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert', REVERT_B1);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, error: 'x' });
+      },
+      message: 'already compensated',
+    },
+  ];
+
+  for (const forged of cases) {
+    it(`伪造账本拒建：${forged.name}`, () => {
+      const ledger = new TxLedger();
+      forged.build(ledger);
+      expect(() => TxSession.rebuild(ledger, resolverFrom())).toThrow(RangeError);
+      expect(() => TxSession.rebuild(ledger, resolverFrom())).toThrow(forged.message);
+    });
+  }
+});

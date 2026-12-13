@@ -133,3 +133,52 @@ export interface AbortTxResult {
   readonly status: AbortTxStatus;
   readonly abortedId: string | null;
 }
+
+/**
+ * 会话重建的动作解析器（切片 6b）：账本只记 kind + describe，活的实现由
+ * 宿主按 (kind, describe) 重建（通常查自己的动作注册表）。抛错 = 该动作
+ * unresolved：所在单元仍入栈（副作用真实存在）但回滚会在该单元停链，
+ * 报告预先告知宿主人工处置。
+ */
+export type ActionResolver = (kind: string, describe: JsonValue) => TxAction;
+
+/** 重建时解析失败的单个动作（resolver 抛错或返回 kind 不符） */
+export interface RebuildUnresolvedAction {
+  readonly actionIndex: number;
+  readonly kind: string;
+  readonly reason: string;
+}
+
+/** 含 unresolved 动作的存活单元（回滚在该单元停链，其余单元不受影响） */
+export interface RebuildUnresolvedUnit {
+  readonly txId: string;
+  readonly unitType: 'single' | 'batch';
+  readonly unresolved: readonly RebuildUnresolvedAction[];
+}
+
+/** 批 commit 原子补偿失败留下的孤儿动作：副作用存在、无已提交单元可回滚（人工处置） */
+export interface RebuildOrphan {
+  readonly txId: string;
+  readonly actionIndex: number;
+  readonly kind: string;
+}
+
+/** 会话重建报告（切片 6b）：重建即回答「重启后账本说了什么、哪些能自动善后、哪些必须人工」 */
+export interface RebuildReport {
+  /** 重建入栈的存活单元数（含 unresolved——副作用真实存在） */
+  readonly liveUnits: number;
+  /** 完全解析（可自动回滚）的单元数 */
+  readonly resolvedUnits: number;
+  /** 含 unresolved 动作的单元（回滚停链点，人工处置） */
+  readonly unresolved: readonly RebuildUnresolvedUnit[];
+  /** 崩溃时仍处 staged 的单元（不复活——账本无法区分「未 apply」与「apply 中崩溃」，复活 = 双重执行风险；宿主核实后自行处置） */
+  readonly pendingStage: readonly StagedUnit[];
+  /** 批 commit 原子补偿失败的孤儿动作（无单元可回滚） */
+  readonly orphaned: readonly RebuildOrphan[];
+  /** 重建末态锁定（lock 未闭合 unlock） */
+  readonly locked: boolean;
+  /** 重建后下一次 stage 将消费的事务 id（跨重启不重号） */
+  readonly nextTxId: string;
+  /** 重放消耗的账本条目数（含跳过的宿主自记条目） */
+  readonly replayedEntries: number;
+}
