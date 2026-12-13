@@ -117,9 +117,30 @@ await session.rollback();
 // poll.cancel() ran first, then deployAction.rollback(evidence)
 ```
 
+## Slice 6a: forensic inspection (never throws)
+
+`inspectLedger(input)` is the *forensic* counterpart to `fromEntries`: a pure function that inspects **untrusted input** and never throws — shape problems and a broken chain are *results*, not exceptions:
+
+- **`ok`** — `{ entryCount, tipHash, kindCounts }`: the chain verifies; `tipHash` (empty ledger: `''`) is the cross-session witness anchor.
+- **`shape-error`** — `{ message, entryIndex }`: not a well-formed entry array (`entryIndex` pinpoints the bad entry; `null` when the input is not an array at all).
+- **`chain-broken`** — `{ firstBrokenIndex, entryCount }`: shape fine, hash chain mismatch — same first-broken semantics as `verifyChain`.
+
+The split from the restore path is deliberate: `fromEntries` is the **recovery** path and fails *loud* (a broken chain is refused — extending an untrusted chain would vouch for a forged history), while `inspectLedger` is the **forensic** path and fails *closed but not dead* — an incident's ledger may well be damaged, and forensic tooling must be able to talk about it. Both share the same `isWellFormedEntry` predicate, so the two paths' shape definitions cannot drift.
+
+```ts
+import { inspectLedger } from '@genui/tx';
+
+const inspection = inspectLedger(JSON.parse(disk));
+if (inspection.status === 'ok') {
+  publish(inspection.tipHash); // witness the tip for later comparison
+}
+```
+
+The MCP server exposes this as the `tx_ledger_inspect` tool (see [packages/mcp](../mcp)): pass the entries as JSON text, optionally an `expectedTipHash` witnessed earlier — an ok result then carries `tipMatches: false` when the ledger was rewritten, truncated, or extended after the witness.
+
 ## Roadmap
 
-- **Slice 6+** — MCP exposure of chain forensics, full session-state rebuild from a chain (needs an action resolver).
+- **Slice 6b** — full session-state rebuild from a chain (needs an action resolver; API shape under discussion).
 
 ## License
 

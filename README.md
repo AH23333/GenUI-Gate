@@ -92,7 +92,12 @@ Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call t
 
 (`npx -y genui-audit-mcp` once the package is published to npm.)
 
-One tool: `audit_a2ui_spec(spec, policy?)` → the full JSON report (`policy`: optional `"a11y"` / `"security"` / `"dark-pattern"` pack, same shadow semantics as the CLI flag). A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again. Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
+Two tools, same in-band philosophy — bad input is a *result* the agent can read and act on, never a protocol error:
+
+- `audit_a2ui_spec(spec, policy?)` → the full JSON audit report (`policy`: optional `"a11y"` / `"security"` / `"dark-pattern"` pack, same shadow semantics as the CLI flag). A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again.
+- `tx_ledger_inspect(entries, expectedTipHash?)` → forensic inspection of a `@genui/tx` action ledger: chain verification, per-kind counts, and the tip hash. `status` is `"ok"` / `"shape-error"` / `"chain-broken"` (and in-band `"parse-error"` for non-JSON text); with `expectedTipHash` set to an earlier witnessed tip, an ok chain carries `tipMatches` — `false` means the ledger was rewritten, truncated, or extended after the witness.
+
+Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
 
 ## What it checks
 
@@ -143,7 +148,7 @@ packages/
   proposer-example/ example rule proposer + closed-loop measurement rig
   demo-app/         closed-loop demo app (propose -> gate -> preview -> confirm -> revert)
   audit/            genui-audit CLI (headless report, text + --json; published as `genui-audit`)
-  mcp/              genui-audit-mcp MCP server (audit_a2ui_spec tool; zero-dep JSON-RPC over stdio)
+  mcp/              genui-audit-mcp MCP server (audit_a2ui_spec + tx_ledger_inspect tools; zero-dep JSON-RPC over stdio)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now)
 ```
@@ -154,7 +159,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 763 tests, incl. property tests + official-corpus goldens
+pnpm test        # 788 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert verification — separate runner
 pnpm typecheck   # tsc --noEmit (four segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
