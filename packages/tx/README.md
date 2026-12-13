@@ -1,6 +1,6 @@
 # @genui/tx
 
-**Agent action transactions.** Stage → arbitrate → commit → rollback for *any* agent action — file writes, shell commands, API calls, UI — with a tamper-evident evidence ledger. Zero external dependencies, synchronous, deterministic. Apache-2.0.
+**Agent action transactions.** Stage → arbitrate → commit → rollback for *any* agent action — file writes, shell commands, API calls, UI — with a tamper-evident evidence ledger. Zero external dependencies, deterministic control flow and ledger ordering. Apache-2.0.
 
 ## Slice 1: the hash-chained ledger
 
@@ -58,9 +58,28 @@ await session.rollback();   // -> rolled-back, compensation ran with the evidenc
 verifyChain(session.getLedger().getEntries()); // { ok: true, firstBrokenIndex: null }
 ```
 
+## Slice 3: batch transactions — all-or-nothing
+
+`stageBatch(actions)` stages multiple actions as one atomic unit:
+
+- **Per-action validation** — any `validate()` throwing rejects the whole batch, with `failedActionIndex` pinpointing the action. The tx id is consumed either way, so denied attempts stay unambiguous on the chain.
+- **Any action requiring confirmation requires it for the whole batch** (`requiresConfirmation = actions.some(...)`).
+- **All-or-nothing commit** — actions apply in order; the first failure triggers automatic compensation of the applied prefix, in reverse. The ledger records honestly: `commit-failed` first (with `failedAtIndex` and `appliedEvidence`), then one `revert` entry per compensated action (`reason: 'commit-atomic'`).
+- **Orphans stay on the record** — if compensation itself fails, `compensated`/`orphaned` counts come back in the result. `commit-failed` carries the applied evidence, so even orphaned actions keep their rollback handle in the ledger. `orphaned > 0` means: read the chain.
+- **Batch rollback, retry-safe** — actions undo in reverse; a failed undo leaves the unit on the committed stack, and a retry skips already-compensated actions. Hosts do **not** need idempotent rollbacks.
+
+```ts
+const session = new TxSession();
+
+session.stageBatch([removeFile, updateConfig, restartApi]);
+const result = await session.commit();
+// restartApi fails -> removeFile + updateConfig auto-compensated in reverse
+// { status: 'apply-failed', compensated: 2, orphaned: 0, ... }
+```
+
 ## Roadmap
 
-- **Slice 3+** — batch transactions (all-or-nothing across multiple actions), async action cancellation (AbortToken), ledger persistence helpers, MCP exposure of chain forensics.
+- **Slice 4+** — async action cancellation (AbortToken), ledger persistence helpers (chain continuation via `tip()`), MCP exposure of chain forensics.
 
 ## License
 
