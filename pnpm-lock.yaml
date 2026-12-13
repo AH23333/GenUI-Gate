@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  vitest@3.2.7: 9084647997c52e7e846c76a7b5c19724fc1d72bf002c5171da90b89e9c3ca6d6
+
 importers:
 
   .:
@@ -19,7 +22,7 @@ importers:
         version: 24.19.2
       '@vitest/coverage-v8':
         specifier: ^3.0.0
-        version: 3.2.7(vitest@3.2.7(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15))
+        version: 3.2.7(vitest@3.2.7(patch_hash=9084647997c52e7e846c76a7b5c19724fc1d72bf002c5171da90b89e9c3ca6d6)(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15))
       fast-check:
         specifier: ^4.0.0
         version: 4.10.2
@@ -34,13 +37,28 @@ importers:
         version: 5.7.2
       vitest:
         specifier: ^3.0.0
-        version: 3.2.7(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15)
+        version: 3.2.7(patch_hash=9084647997c52e7e846c76a7b5c19724fc1d72bf002c5171da90b89e9c3ca6d6)(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15)
 
   packages/adapter-a2ui:
     dependencies:
       '@genui/ir':
         specifier: workspace:*
         version: link:../ir
+
+  packages/attest:
+    devDependencies:
+      '@genui/gate':
+        specifier: workspace:*
+        version: link:../gate
+      '@genui/ir':
+        specifier: workspace:*
+        version: link:../ir
+      '@genui/tx':
+        specifier: workspace:*
+        version: link:../tx
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
 
   packages/audit:
     devDependencies:
@@ -2051,7 +2069,7 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@vitest/coverage-v8@3.2.7(vitest@3.2.7(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15))':
+  '@vitest/coverage-v8@3.2.7(vitest@3.2.7(patch_hash=9084647997c52e7e846c76a7b5c19724fc1d72bf002c5171da90b89e9c3ca6d6)(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15))':
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@bcoe/v8-coverage': 1.0.2
@@ -2066,7 +2084,7 @@ snapshots:
       std-env: 3.9.0
       test-exclude: 7.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.7(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15)
+      vitest: 3.2.7(patch_hash=9084647997c52e7e846c76a7b5c19724fc1d72bf002c5171da90b89e9c3ca6d6)(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15)
     transitivePeerDependencies:
       - supports-color
 
@@ -2770,7 +2788,7 @@ snapshots:
       fsevents: 2.3.3
       tsx: 4.23.15
 
-  vitest@3.2.7(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15):
+  vitest@3.2.7(patch_hash=9084647997c52e7e846c76a7b5c19724fc1d72bf002c5171da90b89e9c3ca6d6)(@types/node@24.19.2)(jsdom@26.0.0)(tsx@4.23.15):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.7
