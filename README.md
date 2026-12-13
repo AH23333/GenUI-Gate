@@ -149,6 +149,7 @@ packages/
   demo-app/         closed-loop demo app (propose -> gate -> preview -> confirm -> revert)
   audit/            genui-audit CLI (headless report, text + --json; published as `genui-audit`)
   mcp/              genui-audit-mcp MCP server (audit_a2ui_spec + tx_ledger_inspect tools; zero-dep JSON-RPC over stdio)
+  fuzz/             @genui/fuzz continuous fuzzing harness (9 targets, deterministic seeding, findings as artifacts)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now)
 ```
@@ -159,8 +160,9 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 843 tests, incl. property tests + official-corpus goldens
+pnpm test        # 865 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert verification — separate runner
+pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm typecheck   # tsc --noEmit (four segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
@@ -170,7 +172,7 @@ pnpm demo        # closed-loop demo app at http://localhost:4173
 ## Roadmap
 
 - **M0 (done)** — headless reporter: `genui-audit` CLI, deterministic pipeline, official-corpus goldens, bench.
-- **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens.
+- **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens, continuous fuzz harness (deterministic 9-target fuzzing wired into CI).
 - **M2** — public *GenUI accessibility field survey* built with this CLI; a11y rule pack expansion + enforce paths; additional protocol adapters.
 
 Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).
