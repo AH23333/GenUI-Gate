@@ -99,6 +99,16 @@ Two tools, same in-band philosophy — bad input is a *result* the agent can rea
 
 Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
 
+## The playground
+
+Want to see it without installing anything? The repository ships a static in-browser playground — paste an A2UI spec, pick a policy pack, and get the exact same audit report the CLI prints, entirely client-side:
+
+```bash
+pnpm playground   # http://localhost:4175
+```
+
+Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. The page is also CI-built and (once GitHub Pages is enabled) auto-deployed from `packages/playground`.
+
 ## What it checks
 
 | Layer | Checks |
@@ -172,6 +182,7 @@ packages/
      attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
    bench/             @genui/bench GenUI-Bench repair-track benchmark (12-task corpus, deterministic rule-delta scoring; pnpm genui-bench)
    e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
+   playground/       @genui/playground static in-browser audit page (zero network, esbuild bundle; pnpm playground)
 scripts/            bench-gate / bench-session (A6 budget benches)
 docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
 ```
@@ -182,15 +193,16 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1020 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1040 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
 pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --dir <dir>)
-pnpm typecheck   # tsc --noEmit (four segments)
+pnpm typecheck   # tsc --noEmit (five segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
 pnpm demo        # closed-loop demo app at http://localhost:4173
+pnpm playground  # in-browser audit playground at http://localhost:4175 (paste an A2UI spec, get the report — zero network)
 ```
 
 ## Roadmap
