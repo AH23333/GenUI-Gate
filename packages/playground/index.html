@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GenUI Gate playground</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fg: #1f2328;
+    --fg-muted: #59636e;
+    --border: #d1d9e0;
+    --bg: #ffffff;
+    --bg-soft: #f6f8fa;
+    --accent: #1a7f37;
+    --danger: #cf222e;
+    --warn: #9a6700;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fg: #f0f6fc;
+      --fg-muted: #9198a1;
+      --border: #3d444d;
+      --bg: #0d1117;
+      --bg-soft: #151b23;
+      --accent: #3fb950;
+      --danger: #f85149;
+      --warn: #d29922;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    line-height: 1.55;
+  }
+  main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+  h1 { font-size: 1.45rem; margin: 0 0 0.25rem; }
+  .tagline { color: var(--fg-muted); margin: 0 0 1.5rem; }
+  section { margin-bottom: 1.25rem; }
+  label { font-weight: 600; display: block; margin-bottom: 0.35rem; }
+  textarea, select, pre {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.85rem;
+  }
+  textarea {
+    width: 100%;
+    min-height: 16rem;
+    resize: vertical;
+    padding: 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-soft);
+    color: var(--fg);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+  }
+  .row > label { display: inline; margin: 0 0 0 0.75rem; }
+  .row > label:first-child { margin-left: 0; }
+  select, button {
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-soft);
+    color: var(--fg);
+    font-size: 0.85rem;
+  }
+  button { cursor: pointer; }
+  #audit-button {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+    font-weight: 700;
+    margin-left: auto;
+  }
+  #verdict-line { font-weight: 700; margin: 1rem 0 0.35rem; }
+  #verdict-line[data-exit="0"] { color: var(--accent); }
+  #verdict-line[data-exit="1"], #verdict-line[data-exit="2"] { color: var(--danger); }
+  #verdict-line[data-exit="error"] { color: var(--warn); }
+  pre#report-output {
+    margin: 0;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-soft);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    min-height: 3rem;
+  }
+  footer { margin-top: 2.5rem; color: var(--fg-muted); font-size: 0.8rem; }
+  code { font-family: ui-monospace, Consolas, monospace; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>GenUI Gate playground</h1>
+    <p class="tagline">
+      Paste an A2UI spec (message array, single message, JSONL, or example wrapper) and run the
+      gate &mdash; entirely in your browser. Same input, same report, any machine. This page makes
+      zero network requests after load.
+    </p>
+  </header>
+
+  <section>
+    <label for="spec-input">A2UI spec</label>
+    <textarea id="spec-input" data-testid="spec-input" spellcheck="false"
+      placeholder='[{"createSurface": {"surfaceId": "demo", "components": []}, "version": "v1"}]'></textarea>
+    <div class="row" data-testid="examples-row"></div>
+  </section>
+
+  <section>
+    <div class="row">
+      <label for="policy-select">Policy</label>
+      <select id="policy-select" data-testid="policy-select"></select>
+      <label for="format-select">Output</label>
+      <select id="format-select" data-testid="format-select">
+        <option value="text">Text report</option>
+        <option value="json">JSON report</option>
+      </select>
+      <button type="button" id="audit-button" data-testid="audit-button">Audit</button>
+    </div>
+  </section>
+
+  <section>
+    <p id="verdict-line" data-testid="verdict-line"></p>
+    <pre id="report-output" data-testid="report-output"></pre>
+  </section>
+
+  <footer>
+    <p>
+      Deterministic by construction &mdash; no clock, no randomness, no telemetry.
+      Prefer the terminal? <code>genui-audit spec.json</code> (npm:
+      <code>genui-audit</code>) or <code>npx genui-audit-mcp</code> via MCP.
+      <a href="https://github.com/AH23333/GenUI-Gate">Source on GitHub</a>.
+    </p>
+  </footer>
+</main>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

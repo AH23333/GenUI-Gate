@@ -12,9 +12,10 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/gate-react && tsc --noEmit -p packages/demo-app && tsc --noEmit -p packages/e2e",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/gate-react && tsc --noEmit -p packages/demo-app && tsc --noEmit -p packages/e2e && tsc --noEmit -p packages/playground",
     "e2e": "pnpm --filter @genui/e2e test",
     "demo": "pnpm --filter @genui/demo-app demo",
+    "playground": "pnpm --filter @genui/playground playground",
     "coverage": "vitest run --coverage",
     "fuzz": "pnpm --filter @genui/fuzz fuzz",
     "catalog": "pnpm --filter @genui/catalog catalog",

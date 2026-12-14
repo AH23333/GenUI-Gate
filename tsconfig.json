@@ -12,6 +12,6 @@
     "scripts/**/*.ts",
     "vitest.config.ts"
   ],
-  "exclude": ["packages/gate-react", "packages/demo-app", "packages/e2e"]
+  "exclude": ["packages/gate-react", "packages/demo-app", "packages/e2e", "packages/playground"]
 }
 

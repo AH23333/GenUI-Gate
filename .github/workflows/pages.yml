@@ -1,0 +1,71 @@
+name: Pages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "packages/playground/**"
+      - ".github/workflows/pages.yml"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+# Avoid overlapping deployments; the in-flight run wins.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: playground (GitHub Pages)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build playground
+        run: pnpm --filter @genui/playground build
+
+      - name: Check Pages enablement
+        id: pages-check
+        run: |
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages")
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          if [ "$status" = "200" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Pages is enabled."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages is not enabled for this repo (probe returned ${status}). Skipping deployment. Enable once via Settings -> Pages -> Source: GitHub Actions."
+          fi
+
+      - name: Configure Pages
+        if: steps.pages-check.outputs.enabled == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        if: steps.pages-check.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/playground/dist
+
+      - name: Deploy to GitHub Pages
+        if: steps.pages-check.outputs.enabled == 'true'
+        id: deploy
+        uses: actions/deploy-pages@v4

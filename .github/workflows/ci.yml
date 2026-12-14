@@ -36,6 +36,9 @@ jobs:
       - name: Fuzz smoke
         run: pnpm fuzz --iterations 1000 --seconds 60 --no-artifacts
 
+      - name: Playground build
+        run: pnpm --filter @genui/playground build
+
       - name: Coverage
         run: pnpm coverage
 

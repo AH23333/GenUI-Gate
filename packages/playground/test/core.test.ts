@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { EXAMPLES } from '../src/examples';
+import {
+  MAX_INPUT_BYTES,
+  POLICY_PRESETS,
+  runPlaygroundAudit,
+} from '../src/core';
+
+const byId = (id: string): string => {
+  const example = EXAMPLES.find((candidate) => candidate.id === id);
+  if (example === undefined) throw new Error(`missing example "${id}"`);
+  return example.spec;
+};
+
+describe('playground core: audit over builtin examples', () => {
+  it('passing spec exits 0 and reports PASS (a11y shadow preset, zero hits)', () => {
+    const result = runPlaygroundAudit(byId('pass'), 'a11y', 'text');
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('Overall: PASS');
+    expect(result.output).toContain('Policy: 6 rules (policyHash ');
+    expect(result.output).toContain('Rule violations: none');
+  });
+
+  it('blocked example exits 2 with the limits.tree-depth hit', () => {
+    const result = runPlaygroundAudit(byId('blocked'), 'none', 'text');
+    expect(result.exitCode).toBe(2);
+    expect(result.output).toContain('Overall: BLOCK');
+    expect(result.output).toContain('limits.tree-depth');
+    expect(result.output).toContain('Verdict: block');
+  });
+
+  it('dark-pattern preset records shadow hits without blocking (v2 §7.3)', () => {
+    const result = runPlaygroundAudit(byId('dark-pattern'), 'dark-pattern', 'text');
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('Overall: PASS');
+    expect(result.output).toContain('dark-urgency');
+    expect(result.output).toContain('[shadow -> ');
+  });
+
+  it('security preset records the prompt-injection shadow hit', () => {
+    const result = runPlaygroundAudit(byId('security'), 'security', 'text');
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('sec-prompt-injection-text');
+    expect(result.output).toContain('[shadow -> ');
+  });
+
+  it('a11y preset on the security example records the field/label-free shadow hits it actually has', () => {
+    // The security example has no interactive/form/image nodes: a11y preset
+    // must still pass and never invent hits (deterministic zero-hit shadow).
+    const result = runPlaygroundAudit(byId('security'), 'a11y', 'text');
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('Rule violations: none');
+  });
+
+  it('JSON format output parses and carries the deterministic input hash', () => {
+    const result = runPlaygroundAudit(byId('pass'), 'a11y', 'json');
+    const parsed = JSON.parse(result.output) as { inputSha256: string; policy?: { policyHash: string } };
+    expect(typeof parsed.inputSha256).toBe('string');
+    expect(parsed.inputSha256).toHaveLength(64);
+    expect(parsed.policy?.policyHash).toHaveLength(64);
+  });
+
+  it('empty input fails closed to exit 2 (no surfaces)', () => {
+    const result = runPlaygroundAudit('', 'none', 'text');
+    expect(result.exitCode).toBe(2);
+    expect(result.output).toContain('Overall: BLOCK');
+    expect(result.output).toContain('no surfaces');
+  });
+
+  it('inputs over the 16 MiB ceiling are rejected with exit 1, at the ceiling they are not', () => {
+    const over = runPlaygroundAudit(`${'x'.repeat(MAX_INPUT_BYTES)}x`, 'none', 'text');
+    expect(over.exitCode).toBe(1);
+    expect(over.output).toContain('exceeding the input limit');
+
+    const at = runPlaygroundAudit('x'.repeat(MAX_INPUT_BYTES), 'none', 'text');
+    // Exactly at the ceiling the input is audited (then blocked as a parse error),
+    // proving the boundary is > not >=.
+    expect(at.exitCode).not.toBe(1);
+    expect(at.exitCode).toBe(2);
+  });
+
+  it('a UTF-8 BOM prefixed spec still audits cleanly (KAN-055 regression)', () => {
+    const bom = `﻿${byId('pass')}`;
+    const result = runPlaygroundAudit(bom, 'a11y', 'text');
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('Overall: PASS');
+  });
+
+  it('is deterministic across every preset and format (x50)', () => {
+    const formats = ['text', 'json'] as const;
+    const presets = POLICY_PRESETS.map((preset) => preset.id);
+    for (let i = 0; i < 50; i++) {
+      const preset = presets[i % presets.length]!;
+      const format = formats[i % 2]!;
+      const first = runPlaygroundAudit(byId('dark-pattern'), preset, format);
+      const second = runPlaygroundAudit(byId('dark-pattern'), preset, format);
+      expect(second.output).toBe(first.output);
+      expect(second.exitCode).toBe(first.exitCode);
+    }
+  });
+
+  it('policy presets form a closed, unique set matching the CLI packs', () => {
+    expect(POLICY_PRESETS.map((preset) => preset.id)).toEqual([
+      'none',
+      'a11y',
+      'security',
+      'dark-pattern',
+    ]);
+    const labels = new Set(POLICY_PRESETS.map((preset) => preset.label));
+    expect(labels.size).toBe(POLICY_PRESETS.length);
+  });
+});
