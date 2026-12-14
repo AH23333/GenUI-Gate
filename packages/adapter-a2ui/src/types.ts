@@ -32,7 +32,8 @@ export type AdapterIssueCode =
   | 'missing-root'
   | 'dangling-child-ref'
   | 'child-cycle'
-  | 'invalid-child-ref';
+  | 'invalid-child-ref'
+  | 'expansion-budget-exceeded';
 
 export interface AdapterIssue {
   code: AdapterIssueCode;

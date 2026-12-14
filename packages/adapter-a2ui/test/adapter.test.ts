@@ -406,3 +406,43 @@ describe('input boundary hardening (adapter-side TD-004, v2 §14 adapter row)', 
     expect(run()).toBe(run());
   });
 });
+
+describe('buildTree expansion budget (billion-laughs defense)', () => {
+  function bombSpec(levels: number): string {
+    const components: string[] = ['{"id":"root","component":"Column","children":["c1","c1"]}'];
+    for (let i = 1; i < levels; i++) {
+      components.push(`{"id":"c${i}","component":"Column","children":["c${i + 1}","c${i + 1}"]}`);
+    }
+    components.push(`{"id":"c${levels}","component":"Text"}`);
+    return `{"createSurface":{"surfaceId":"bomb","components":[${components.join(',')}]}}`;
+  }
+
+  it('blocks exponential shared-subtree expansion fail-closed instead of hanging or OOM', () => {
+    // 20 层二叉共享 → 展开 2^21-1 ≈ 2.1M 节点 >> 预算 100k：
+    // 修复前 ~1.2KB 输入可展开到 2^24 打爆 Node 堆（V8 FATAL OOM）
+    const result = adaptA2UI(bombSpec(20));
+    expect(result.issues.some((issue) => issue.code === 'expansion-budget-exceeded')).toBe(true);
+    const surface = result.surfaces[0]!;
+    expect(surface.ir).toBeNull();
+    expect(surface.componentCount).toBe(21);
+  });
+
+  it('still builds linear trees well above the corpus scale and gate default node limit', () => {
+    const components: string[] = ['{"id":"root","component":"Column","children":["c1"]}'];
+    for (let i = 1; i < 5000; i++) {
+      components.push(`{"id":"c${i}","component":"Column","children":["c${i + 1}"]}`);
+    }
+    components.push('{"id":"c5000","component":"Text"}');
+    const result = adaptA2UI(`{"createSurface":{"surfaceId":"linear","components":[${components.join(',')}]}}`);
+    expect(result.issues).toEqual([]);
+    expect(countNodes(result.surfaces[0]!.ir!)).toBe(5001);
+  });
+
+  it('is deterministic at the budget cutoff (same bomb, same issues, same null IR)', () => {
+    const first = adaptA2UI(bombSpec(18));
+    const second = adaptA2UI(bombSpec(18));
+    expect(first.issues).toEqual(second.issues);
+    expect(first.surfaces[0]!.ir).toBeNull();
+    expect(second.surfaces[0]!.ir).toBeNull();
+  });
+});

@@ -22,6 +22,15 @@ interface SurfaceState {
 
 const BINDING_SCAN_BUDGET = 100_000;
 
+/**
+ * buildTree 展开节点数硬顶。共享子树按 child/children 引用重复展开：最坏工作量随
+ * 共享层数指数增长（等价 XML billion-laughs——~1.4KB 输入即可展开 2^24 节点打爆
+ * Node 堆，输入大小上限不约束展开工作量）。超顶 fail-closed：记
+ * expansion-budget-exceeded issue 并返回 null IR（audit 侧按 blocked 处理）。
+ * 100k = 53 官方语料最大树（~500 节点）的 200 倍、gate 默认 maxNodes（2000）的 50 倍。
+ */
+export const TREE_EXPANSION_BUDGET = 100_000;
+
 const PROPS_EXCLUDED = new Set(['id', 'component', 'child', 'children']);
 
 function clone(value: JsonValue): JsonValue {
@@ -103,6 +112,7 @@ function buildTree(
   const tasks: Task[] = [{ kind: 'enter', raw: rootRaw, parent: null }];
   const onPath = new Set<string>();
   let rootNode: IRNode | null = null;
+  let expanded = 0;
 
   while (tasks.length > 0) {
     const task = tasks.pop()!;
@@ -110,6 +120,15 @@ function buildTree(
       onPath.delete(task.id);
       compactSlots(task.node);
       continue;
+    }
+    expanded += 1;
+    if (expanded > TREE_EXPANSION_BUDGET) {
+      issues.push({
+        code: 'expansion-budget-exceeded',
+        message: `surface tree expands to more than ${TREE_EXPANSION_BUDGET} nodes (shared child references); surface blocked`,
+        surfaceId,
+      });
+      return null;
     }
     const { raw, parent, slotName, slotIndex } = task;
     const id = raw['id'] as string;
