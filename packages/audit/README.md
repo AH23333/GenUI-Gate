@@ -37,6 +37,16 @@ genui-audit --html report.html your-spec.json   # self-contained HTML report
 
 `--html <file>` additionally writes the full report as a single self-contained HTML file: inline styles, zero scripts, zero external resources. Attach it to an issue, mail it, or host it — it renders identically offline, and the same input always produces the same bytes. Stdout and exit codes are unchanged; it composes with `--json` and `--policy`.
 
+### CI annotations (`0.2.0+`)
+
+`--github` switches stdout to GitHub Actions workflow commands: blocked surfaces and blocking rule hits become `::error` annotations, shadow hits and adapter issues become `::warning` annotations — rendered inline in PR diffs when the CLI runs inside GitHub Actions. Exit codes are unchanged (`2` still fails the job); a passing audit emits nothing but `GenUI Gate: PASS` (zero annotation noise).
+
+```yaml
+- run: npx genui-audit --github --policy security spec.json
+```
+
+Mutually exclusive with `--json`; composes with `--html` and `--policy`.
+
 ### Policy packs (`0.2.0+`)
 
 Optional packs evaluated against every surface — **shadow mode**: hits are recorded, never block.

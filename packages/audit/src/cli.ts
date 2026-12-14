@@ -9,6 +9,7 @@ import {
 } from '@genui/policy';
 import type { PolicyDocument } from '@genui/policy';
 import { audit, auditExitCode } from './analyze';
+import { renderGithub } from './github';
 import { renderHtml } from './html';
 import { renderJson, renderText } from './report';
 import type { PolicyMeta } from './types';
@@ -29,6 +30,11 @@ and print a GenUI Gate quality report.
 
 Options:
   --json     Print the report as JSON instead of text
+  --github   Print GitHub Actions annotations (workflow commands) instead of
+             text: blocked surfaces and blocking rule hits become ::error,
+             shadow hits and adapter issues become ::warning — shown inline
+             in PR diffs when run inside GitHub Actions. Exit codes are
+             unchanged. Mutually exclusive with --json.
   --html <file>
              Additionally write a self-contained HTML report to <file>:
              inline styles, no scripts, no external resources - safe to
@@ -108,6 +114,7 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
 /** Pure CLI core: returns the process exit code, performs no I/O itself. */
 export function runCli(argv: string[], io: CliIo, version: string): number {
   let json = false;
+  let github = false;
   let htmlPath: string | undefined;
   let policy: PolicyEvaluator | undefined;
   let policyMeta: PolicyMeta | undefined;
@@ -116,6 +123,8 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     const arg = argv[i]!;
     if (arg === '--json') {
       json = true;
+    } else if (arg === '--github') {
+      github = true;
     } else if (arg === '--html') {
       const value = argv[i + 1];
       if (value === undefined) {
@@ -155,6 +164,10 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     io.stderr(USAGE);
     return 1;
   }
+  if (json && github) {
+    io.stderr('genui-audit: --json and --github are mutually exclusive (both set the stdout report format)\n');
+    return 1;
+  }
   if (files.length > 1) {
     io.stderr(`genui-audit: expected exactly one spec file, got ${files.length}\n`);
     return 1;
@@ -186,6 +199,8 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       return 1;
     }
   }
-  io.stdout(json ? renderJson(report) : renderText(report));
+  io.stdout(
+    github ? renderGithub(report, file) : json ? renderJson(report) : renderText(report),
+  );
   return code;
 }

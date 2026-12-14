@@ -218,6 +218,37 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('EACCES');
     expect(io.out.length).toBe(0);
   });
+
+  it('prints only the summary line for --github on a passing spec', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => readFileSync(path, 'utf8');
+    expect(runCli(['--github', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toBe('GenUI Gate: PASS\n');
+  });
+
+  it('prints error annotations and exits 2 for --github on a blocked spec', () => {
+    const io = new RecordingIo();
+    io.readImpl = () => BLOCKED_SPEC;
+    expect(runCli(['--github', 'spec.json'], io, 'v-test')).toBe(2);
+    expect(io.out[0]).toContain('::error file=spec.json');
+    expect(io.out[0]).toContain('GenUI Gate: BLOCK (1 surface(s) blocked)');
+  });
+
+  it('rejects --json combined with --github', () => {
+    const io = new RecordingIo();
+    io.readImpl = () => BLOCKED_SPEC;
+    expect(runCli(['--json', '--github', 'spec.json'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('--json and --github are mutually exclusive');
+    expect(io.out.length).toBe(0);
+  });
+
+  it('composes --github with --html', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => readFileSync(path, 'utf8');
+    expect(runCli(['--github', '--html', 'out.html', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toBe('GenUI Gate: PASS\n');
+    expect(io.writes[0]!.text).toContain('<!DOCTYPE html>');
+  });
 });
 
 describe('genui-audit bin (integration)', () => {
