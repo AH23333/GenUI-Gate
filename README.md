@@ -119,7 +119,7 @@ Want to see it without installing anything? The repository ships a static in-bro
 pnpm playground   # http://localhost:4175
 ```
 
-Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. The page is also CI-built and (once GitHub Pages is enabled) auto-deployed from `packages/playground`.
+Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. One click exports it as a single self-contained HTML file — byte-identical to `genui-audit --html`. The page is also CI-built and (once GitHub Pages is enabled) auto-deployed from `packages/playground`.
 
 ## What it checks
 
@@ -205,7 +205,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1069 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1076 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)

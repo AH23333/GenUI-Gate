@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EXAMPLES } from '../src/examples';
 import { POLICY_PRESETS } from '../src/core';
 import { wirePlayground } from '../src/wiring';
@@ -14,6 +14,11 @@ import { wirePlayground } from '../src/wiring';
  */
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// jsdom ships neither createObjectURL nor revokeObjectURL; capture the
+// pristine (missing) state once so stubs can be restored after each test.
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
 
 function loadPageMarkup(): void {
   const raw = readFileSync(join(packageRoot, 'index.html'), 'utf-8');
@@ -102,5 +107,92 @@ describe('playground wiring against the real index.html', () => {
   it('fails loud when a required DOM hook is missing', () => {
     document.documentElement.innerHTML = '<main></main>';
     expect(() => wirePlayground(document)).toThrow('required DOM hook "spec-input" missing');
+  });
+});
+
+describe('playground wiring: HTML report download', () => {
+  const created: Blob[] = [];
+  const revoked: string[] = [];
+
+  function stubObjectUrls(): void {
+    URL.createObjectURL = (blob: Blob): string => {
+      created.push(blob);
+      return 'blob:playground-test';
+    };
+    URL.revokeObjectURL = (url: string): void => {
+      revoked.push(url);
+    };
+  }
+
+  /**
+   * Track anchor clicks at the document level. Non-anchor clicks (buttons)
+   * are ignored; anchor clicks are default-prevented so jsdom's
+   * not-implemented navigation never fires.
+   */
+  function trackAnchorClicks(): { downloads: { href: string; download: string }[]; detach: () => void } {
+    const downloads: { href: string; download: string }[] = [];
+    const onClick = (event: Event): void => {
+      const target = event.target;
+      if (!(target instanceof HTMLAnchorElement)) return;
+      event.preventDefault();
+      downloads.push({ href: target.getAttribute('href') ?? '', download: target.download });
+    };
+    document.addEventListener('click', onClick);
+    return { downloads, detach: () => document.removeEventListener('click', onClick) };
+  }
+
+  afterEach(() => {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    created.length = 0;
+    revoked.length = 0;
+  });
+
+  it('downloads a Blob of the CLI-parity HTML report via createObjectURL', async () => {
+    stubObjectUrls();
+    const tracker = trackAnchorClicks();
+    try {
+      click('pass');
+      click('download-html-button');
+    } finally {
+      tracker.detach();
+    }
+    expect(created).toHaveLength(1);
+    expect(revoked).toEqual(['blob:playground-test']);
+    expect(tracker.downloads).toEqual([
+      { href: 'blob:playground-test', download: 'genui-audit-report.html' },
+    ]);
+    // jsdom's Blob predates .text(); read it through FileReader instead.
+    const html = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (): void => resolve(reader.result as string);
+      reader.onerror = (): void => reject(new Error('FileReader failed'));
+      reader.readAsText(created[0]!);
+    });
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('playground-pass');
+  });
+
+  it('exports the blocked report too, leaving the audit verdict untouched', () => {
+    stubObjectUrls();
+    const tracker = trackAnchorClicks();
+    try {
+      click('blocked');
+      click('download-html-button');
+    } finally {
+      tracker.detach();
+    }
+    expect(created).toHaveLength(1);
+    expect(tracker.downloads).toHaveLength(1);
+    expect(document.querySelector('[data-testid="verdict-line"]')!.textContent).toBe('BLOCK (exit 2)');
+  });
+
+  it('fails closed to INTERNAL ERROR when the download API is missing (pristine jsdom)', () => {
+    click('pass');
+    click('download-html-button');
+    const verdict = document.querySelector('[data-testid="verdict-line"]') as HTMLElement;
+    expect(verdict.textContent).toBe('INTERNAL ERROR');
+    expect(verdict.dataset.exit).toBe('error');
+    expect(document.querySelector('[data-testid="report-output"]')!.textContent).toContain('playground: internal error');
   });
 });

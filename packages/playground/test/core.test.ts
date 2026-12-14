@@ -3,6 +3,7 @@ import { EXAMPLES } from '../src/examples';
 import {
   MAX_INPUT_BYTES,
   POLICY_PRESETS,
+  playgroundHtmlReport,
   runPlaygroundAudit,
 } from '../src/core';
 
@@ -108,5 +109,43 @@ describe('playground core: audit over builtin examples', () => {
     ]);
     const labels = new Set(POLICY_PRESETS.map((preset) => preset.label));
     expect(labels.size).toBe(POLICY_PRESETS.length);
+  });
+});
+
+describe('playground core: single-file HTML report export', () => {
+  it('renders the self-contained HTML report with the shared deterministic identity', () => {
+    const result = playgroundHtmlReport(byId('pass'), 'a11y');
+    expect(result.exitCode).toBe(0);
+    expect(result.html).not.toBeNull();
+    expect(result.html!.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(result.html).toContain('playground-pass');
+    // Same audit, same identity: the IR hash from the text report appears in the HTML.
+    const text = runPlaygroundAudit(byId('pass'), 'a11y', 'text');
+    const hash = /IR hash: ([0-9a-f]{64})/.exec(text.output)?.[1];
+    expect(hash).toBeDefined();
+    expect(result.html).toContain(hash!);
+  });
+
+  it('is deterministic (x10)', () => {
+    const first = playgroundHtmlReport(byId('dark-pattern'), 'dark-pattern');
+    for (let i = 0; i < 10; i++) {
+      const again = playgroundHtmlReport(byId('dark-pattern'), 'dark-pattern');
+      expect(again.html).toBe(first.html);
+      expect(again.exitCode).toBe(first.exitCode);
+    }
+  });
+
+  it('blocked audits still export their report (exit 2 parity with the CLI)', () => {
+    const result = playgroundHtmlReport(byId('blocked'), 'none');
+    expect(result.exitCode).toBe(2);
+    expect(result.html).not.toBeNull();
+    expect(result.html).toContain('limits.tree-depth');
+    expect(result.html).toContain('BLOCK');
+  });
+
+  it('inputs over the 16 MiB ceiling export nothing (exit 1, CLI parity)', () => {
+    const result = playgroundHtmlReport(`${'x'.repeat(MAX_INPUT_BYTES)}x`, 'none');
+    expect(result.exitCode).toBe(1);
+    expect(result.html).toBeNull();
   });
 });

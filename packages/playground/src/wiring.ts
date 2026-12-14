@@ -1,5 +1,5 @@
 import { EXAMPLES } from './examples';
-import { POLICY_PRESETS, runPlaygroundAudit } from './core';
+import { MAX_INPUT_BYTES, POLICY_PRESETS, playgroundHtmlReport, runPlaygroundAudit } from './core';
 import type { OutputFormat, PolicyPresetId } from './core';
 
 /**
@@ -28,6 +28,7 @@ export function wirePlayground(doc: Document): void {
   const policySelect = required<HTMLSelectElement>(doc, 'policy-select');
   const formatSelect = required<HTMLSelectElement>(doc, 'format-select');
   const auditButton = required<HTMLButtonElement>(doc, 'audit-button');
+  const downloadButton = required<HTMLButtonElement>(doc, 'download-html-button');
   const verdictLine = required<HTMLElement>(doc, 'verdict-line');
   const reportOutput = required<HTMLElement>(doc, 'report-output');
   const examplesRow = required<HTMLElement>(doc, 'examples-row');
@@ -37,6 +38,12 @@ export function wirePlayground(doc: Document): void {
     option.value = preset.id;
     option.textContent = preset.label;
     policySelect.appendChild(option);
+  }
+
+  function showInternalError(error: unknown): void {
+    verdictLine.textContent = 'INTERNAL ERROR';
+    verdictLine.dataset.exit = 'error';
+    reportOutput.textContent = `playground: internal error — ${error instanceof Error ? error.message : String(error)}`;
   }
 
   function runAudit(): void {
@@ -51,9 +58,38 @@ export function wirePlayground(doc: Document): void {
       reportOutput.textContent = result.output;
     } catch (error) {
       // Fail-closed surface: an internal error must never blank the page.
-      verdictLine.textContent = 'INTERNAL ERROR';
-      verdictLine.dataset.exit = 'error';
-      reportOutput.textContent = `playground: internal error — ${error instanceof Error ? error.message : String(error)}`;
+      showInternalError(error);
+    }
+  }
+
+  /**
+   * Export the current spec + preset as a single self-contained HTML report
+   * (byte-identical to `genui-audit --html`). Re-runs the audit on click:
+   * determinism makes caching unnecessary. Rejected inputs (> 16 MiB) export
+   * nothing, exactly like the CLI never writes a file on exit 1.
+   */
+  function downloadHtmlReport(): void {
+    try {
+      const result = playgroundHtmlReport(input.value, policySelect.value as PolicyPresetId);
+      if (result.html === null) {
+        verdictLine.textContent = 'INPUT REJECTED (exit 1)';
+        verdictLine.dataset.exit = '1';
+        reportOutput.textContent =
+          `genui-audit: input exceeds the ${MAX_INPUT_BYTES} byte limit — no HTML report written\n`;
+        return;
+      }
+      const blob = new Blob([result.html], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      const anchor = doc.createElement('a');
+      anchor.href = url;
+      anchor.download = 'genui-audit-report.html';
+      doc.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      // Fail-closed surface: a missing download API must never blank the page.
+      showInternalError(error);
     }
   }
 
@@ -71,4 +107,5 @@ export function wirePlayground(doc: Document): void {
   }
 
   auditButton.addEventListener('click', runAudit);
+  downloadButton.addEventListener('click', downloadHtmlReport);
 }

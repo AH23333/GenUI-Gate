@@ -1,5 +1,7 @@
 import { audit, auditExitCode } from '../../audit/src/analyze';
 import { renderJson, renderText } from '../../audit/src/report';
+import { renderHtml } from '../../audit/src/html';
+import type { AuditReport } from '../../audit/src/types';
 import {
   BASELINE_A11Y,
   BASELINE_DARKPATTERN,
@@ -55,6 +57,25 @@ const BUILTIN_POLICIES: Record<Exclude<PolicyPresetId, 'none'>, PolicyDocument> 
   'dark-pattern': BASELINE_DARKPATTERN,
 };
 
+/**
+ * Run the gate over `rawInput` under a builtin preset.
+ *
+ * Builtin policy packs run in shadow mode exactly like the CLI `--policy`
+ * presets: hits are recorded into the report, the verdict never changes
+ * (v2 §7.3). Builtin documents compile by construction (locked by the
+ * policy package tests) - no fail-closed path is needed here.
+ */
+function auditWithPreset(rawInput: string, preset: PolicyPresetId): AuditReport {
+  if (preset === 'none') {
+    return audit(rawInput);
+  }
+  const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
+  return audit(rawInput, {
+    policy: (ir) => evaluatePolicy(compiled, ir),
+    policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+  });
+}
+
 export interface PlaygroundResult {
   /** Rendered report (text or JSON, trailing newline included). */
   output: string;
@@ -64,11 +85,6 @@ export interface PlaygroundResult {
 
 /**
  * Run the gate over `rawInput` and render the report.
- *
- * Builtin policy packs run in shadow mode exactly like the CLI `--policy`
- * presets: hits are recorded into the report, the verdict never changes
- * (v2 §7.3). Builtin documents compile by construction (locked by the
- * policy package tests) - no fail-closed path is needed here.
  */
 export function runPlaygroundAudit(
   rawInput: string,
@@ -84,14 +100,32 @@ export function runPlaygroundAudit(
       exitCode: 1,
     };
   }
-  if (preset === 'none') {
-    const report = audit(rawInput);
-    return { output: format === 'json' ? renderJson(report) : renderText(report), exitCode: auditExitCode(report) };
-  }
-  const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
-  const report = audit(rawInput, {
-    policy: (ir) => evaluatePolicy(compiled, ir),
-    policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
-  });
+  const report = auditWithPreset(rawInput, preset);
   return { output: format === 'json' ? renderJson(report) : renderText(report), exitCode: auditExitCode(report) };
+}
+
+export interface PlaygroundHtmlResult {
+  /**
+   * Self-contained HTML report - byte-identical to what `genui-audit --html`
+   * writes for the same input and preset. Null when the input was rejected
+   * (over the 16 MiB ceiling), matching the CLI's "nothing written on
+   * exit 1" behavior. Blocked audits (exit 2) still export their report.
+   */
+  html: string | null;
+  /** CLI-parity exit code: 0 pass, 1 input rejected, 2 audit blocked. */
+  exitCode: 0 | 1 | 2;
+}
+
+/**
+ * Render the same audit as a single self-contained HTML report: the exact
+ * bytes the CLI's `--html` flag produces, exported from the browser without
+ * a network round trip.
+ */
+export function playgroundHtmlReport(rawInput: string, preset: PolicyPresetId): PlaygroundHtmlResult {
+  const inputBytes = new TextEncoder().encode(rawInput).length;
+  if (inputBytes > MAX_INPUT_BYTES) {
+    return { html: null, exitCode: 1 };
+  }
+  const report = auditWithPreset(rawInput, preset);
+  return { html: renderHtml(report), exitCode: auditExitCode(report) };
 }
