@@ -9,6 +9,7 @@ import {
 } from '@genui/policy';
 import type { PolicyDocument } from '@genui/policy';
 import { audit, auditExitCode } from './analyze';
+import { renderHtml } from './html';
 import { renderJson, renderText } from './report';
 import type { PolicyMeta } from './types';
 
@@ -28,6 +29,10 @@ and print a GenUI Gate quality report.
 
 Options:
   --json     Print the report as JSON instead of text
+  --html <file>
+             Additionally write a self-contained HTML report to <file>:
+             inline styles, no scripts, no external resources - safe to
+             attach to issues or host anywhere. Stdout is unchanged.
   --policy <name|file>
              Evaluate a policy pack against every surface. Builtin packs:
                a11y          baseline accessibility (heading order, landmarks, focus,
@@ -41,7 +46,7 @@ Options:
 
 Exit codes:
   0  audit passed (no parse error, at least one surface record, no blocked live surface)
-  1  usage or file read error
+  1  usage or file I/O error
   2  audit blocked (parse error, no surfaces at all, or a blocked surface)
 
 Inputs larger than ${MAX_INPUT_BYTES} bytes (16 MiB) are rejected with exit 1.
@@ -50,6 +55,7 @@ Inputs larger than ${MAX_INPUT_BYTES} bytes (16 MiB) are rejected with exit 1.
 export interface CliIo {
   size(path: string): number;
   read(path: string): string;
+  write(path: string, text: string): void;
   stdout(text: string): void;
   stderr(text: string): void;
 }
@@ -102,6 +108,7 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
 /** Pure CLI core: returns the process exit code, performs no I/O itself. */
 export function runCli(argv: string[], io: CliIo, version: string): number {
   let json = false;
+  let htmlPath: string | undefined;
   let policy: PolicyEvaluator | undefined;
   let policyMeta: PolicyMeta | undefined;
   const files: string[] = [];
@@ -109,6 +116,14 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     const arg = argv[i]!;
     if (arg === '--json') {
       json = true;
+    } else if (arg === '--html') {
+      const value = argv[i + 1];
+      if (value === undefined) {
+        io.stderr(`genui-audit: --html requires a value (HTML report output path)\n\n${USAGE}`);
+        return 1;
+      }
+      i += 1;
+      htmlPath = value;
     } else if (arg === '--help' || arg === '-h') {
       io.stdout(USAGE);
       return 0;
@@ -162,6 +177,15 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   }
   const report = audit(raw, policy !== undefined ? { policy, policyMeta } : {});
   const code = auditExitCode(report);
+  if (htmlPath !== undefined) {
+    try {
+      io.write(htmlPath, renderHtml(report));
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit: cannot write HTML report to "${htmlPath}"${detail}\n`);
+      return 1;
+    }
+  }
   io.stdout(json ? renderJson(report) : renderText(report));
   return code;
 }

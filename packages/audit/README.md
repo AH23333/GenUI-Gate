@@ -30,7 +30,12 @@ Overall: PASS
 
 ```bash
 genui-audit your-spec.json --json  # machine-readable
+genui-audit --html report.html your-spec.json   # self-contained HTML report
 ```
+
+### HTML reports (`0.2.0+`)
+
+`--html <file>` additionally writes the full report as a single self-contained HTML file: inline styles, zero scripts, zero external resources. Attach it to an issue, mail it, or host it — it renders identically offline, and the same input always produces the same bytes. Stdout and exit codes are unchanged; it composes with `--json` and `--policy`.
 
 ### Policy packs (`0.2.0+`)
 
@@ -58,7 +63,7 @@ Overall: PASS
 
 A hit marked `[shadow -> block]` means: *this is what the rule would do if you promoted it to enforce*. Your policy document controls that (`mode: "shadow" | "enforce"` per rule). The report carries the policy provenance (`policyHash`) so a downstream consumer can verify which rule set produced it.
 
-Exit codes: `0` audit passed · `1` usage / file read error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
+Exit codes: `0` audit passed · `1` usage / file I/O error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
 ## What it checks
 

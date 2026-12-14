@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { runCli } from './cli';
 
 function readVersion(): string {
@@ -18,6 +18,9 @@ const code = runCli(
   {
     size: (path) => statSync(path).size,
     read: (path) => readFileSync(path, 'utf8'),
+    write: (path, text) => {
+      writeFileSync(path, text, 'utf8');
+    },
     stdout: (text) => {
       process.stdout.write(text);
     },

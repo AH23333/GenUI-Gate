@@ -42,6 +42,7 @@ class RecordingIo implements CliIo {
   readImpl: (path: string) => string = () => {
     throw new Error('not configured');
   };
+  writeImpl: (path: string, text: string) => void = () => {};
 
   size(path: string): number {
     return this.sizeImpl(path);
@@ -49,6 +50,10 @@ class RecordingIo implements CliIo {
 
   read(path: string): string {
     return this.readImpl(path);
+  }
+
+  write(path: string, text: string): void {
+    this.writeImpl(path, text);
   }
 
   stdout(text: string): void {

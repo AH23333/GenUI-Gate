@@ -17,10 +17,12 @@ const officialFixtures = join(packageRoot, '..', 'adapter-a2ui', 'test', 'fixtur
 class RecordingIo implements CliIo {
   readonly out: string[] = [];
   readonly err: string[] = [];
+  readonly writes: Array<{ path: string; text: string }> = [];
   sizeImpl: (path: string) => number = () => 0;
   readImpl: (path: string) => string = () => {
     throw new Error('not configured');
   };
+  writeImpl: (path: string, text: string) => void = () => {};
 
   size(path: string): number {
     return this.sizeImpl(path);
@@ -28,6 +30,11 @@ class RecordingIo implements CliIo {
 
   read(path: string): string {
     return this.readImpl(path);
+  }
+
+  write(path: string, text: string): void {
+    this.writes.push({ path, text });
+    this.writeImpl(path, text);
   }
 
   stdout(text: string): void {
@@ -165,6 +172,52 @@ describe('runCli (pure core)', () => {
     expect(runCli([PASSING_FIXTURE], io, 'v-test')).toBe(0);
     expect(io.out[0]).toContain('Overall: PASS');
   });
+
+  it('rejects --html without a value', () => {
+    const io = new RecordingIo();
+    expect(runCli(['--html'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('--html requires a value');
+  });
+
+  it('writes an HTML report next to the text report on stdout', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => readFileSync(path, 'utf8');
+    expect(runCli(['--html', 'out.html', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.writes.length).toBe(1);
+    expect(io.writes[0]!.path).toBe('out.html');
+    expect(io.writes[0]!.text.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(io.writes[0]!.text).toContain('<p class="banner pass">PASS</p>');
+    expect(io.out[0]).toContain('Overall: PASS');
+  });
+
+  it('combines --json and --html without interfering', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => readFileSync(path, 'utf8');
+    expect(runCli(['--json', '--html', 'out.html', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    const parsed = JSON.parse(io.out[0]!) as Record<string, unknown>;
+    expect(parsed['surfaceCount']).toBe(1);
+    expect(io.writes[0]!.text).toContain('<!DOCTYPE html>');
+  });
+
+  it('preserves exit code 2 for a blocked spec with --html', () => {
+    const io = new RecordingIo();
+    io.readImpl = () => BLOCKED_SPEC;
+    expect(runCli(['--html', 'out.html', 'spec.json'], io, 'v-test')).toBe(2);
+    expect(io.writes[0]!.text).toContain('<p class="banner block">');
+    expect(io.out[0]).toContain('Overall: BLOCK');
+  });
+
+  it('exits 1 without stdout when the HTML report cannot be written', () => {
+    const io = new RecordingIo();
+    io.readImpl = () => BLOCKED_SPEC;
+    io.writeImpl = () => {
+      throw new Error('EACCES');
+    };
+    expect(runCli(['--html', 'out.html', 'spec.json'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('cannot write HTML report to "out.html"');
+    expect(io.err[0]).toContain('EACCES');
+    expect(io.out.length).toBe(0);
+  });
 });
 
 describe('genui-audit bin (integration)', () => {
@@ -242,5 +295,16 @@ describe('genui-audit bin (integration)', () => {
     const result = runBin([hugePath]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('exceeding the input limit');
+  });
+
+  it('writes an HTML report through the real bin', () => {
+    const htmlPath = join(packageRoot, 'test', 'tmp-report.html');
+    tmpFiles.push(htmlPath);
+    const result = runBin(['--html', htmlPath, PASSING_FIXTURE]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Overall: PASS');
+    const html = readFileSync(htmlPath, 'utf8');
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('<p class="banner pass">PASS</p>');
   });
 });
