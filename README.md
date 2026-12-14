@@ -1,5 +1,8 @@
 # GenUI Gate
 
+[![CI](https://github.com/AH23333/GenUI-Gate/actions/workflows/ci.yml/badge.svg)](https://github.com/AH23333/GenUI-Gate/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/genui-audit)](https://www.npmjs.com/package/genui-audit)
+
 **A deterministic quality and accessibility gate for agent-generated UI.** Protocol-agnostic, A2UI first. Apache-2.0, no telemetry, no accounts.
 
 Agents increasingly emit UI declarations (A2UI and friends) that hosts render directly. Nothing in that pipeline answers: *is this structure sound? how big is it? can it hurt the host? is it accessible?* GenUI Gate answers those questions deterministically — think ESLint + Lighthouse for agent UI, plus a runtime gate: proposals are previewed inert, confirmed, and can be rolled back.
