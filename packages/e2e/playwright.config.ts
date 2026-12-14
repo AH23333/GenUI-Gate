@@ -15,6 +15,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4174',
     headless: true,
+    acceptDownloads: true,
   },
   webServer: {
     command: 'pnpm run serve',

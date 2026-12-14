@@ -68,5 +68,8 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm --filter @genui/e2e exec playwright install --with-deps chromium
 
+      - name: Playground build
+        run: pnpm --filter @genui/playground build
+
       - name: Run e2e
         run: pnpm e2e
