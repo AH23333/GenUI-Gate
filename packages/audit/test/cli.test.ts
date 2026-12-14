@@ -79,6 +79,16 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('unknown option "--nope"');
   });
 
+  it('rejects prototype-name --policy values instead of silently compiling an empty policy', () => {
+    // 修复前：`BUILTIN_POLICIES['constructor']` 等命中原型链非 undefined →
+    // 非法 document 编译成空 policy 静默跑审计（违反 loadPolicy fail-closed 契约）
+    for (const value of ['constructor', '__proto__', 'toString', 'valueOf']) {
+      const io = new RecordingIo();
+      expect(runCli(['--policy', value, PASSING_FIXTURE], io, 'v-test')).toBe(1);
+      expect(io.err[0]).toContain(`cannot read policy file "${value}"`);
+    }
+  });
+
   it('rejects more than one positional file', () => {
     const io = new RecordingIo();
     expect(runCli(['a.json', 'b.json'], io, 'v-test')).toBe(1);

@@ -75,7 +75,10 @@ type LoadedPolicy = { ok: true; policy: PolicyEvaluator; meta: PolicyMeta } | { 
  */
 function loadPolicy(value: string, io: CliIo): LoadedPolicy {
   let document: PolicyDocument;
-  const builtin = BUILTIN_POLICIES[value];
+  // own-property 查表：value 来自 argv（--policy 参数），原型名（'constructor'/
+  // '__proto__' 等）裸查表会命中原型链非 undefined → 非法 document 静默编译成
+  // 空 policy（违反本函数 fail-closed 注释）——必须走 Object.hasOwn（KAN-062 同类，KAN-065）。
+  const builtin = Object.hasOwn(BUILTIN_POLICIES, value) ? BUILTIN_POLICIES[value] : undefined;
   if (builtin !== undefined) {
     document = builtin;
   } else {
