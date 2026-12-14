@@ -339,7 +339,10 @@ export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions
         continue;
       }
       seen.add(compiled.id);
-      const checkFn = checks[compiled.check];
+      // own-property 查表：check 名来自 policy 文档（hostile 面），原型方法名（'toString' 等）
+      // 裸查表会命中原型链静默通过编译且调用恒真（rule.checkFn 方法调用形态 this=rule）——
+      // 必须走 Object.hasOwn（KAN-062 同类，KAN-064）。
+      const checkFn = Object.hasOwn(checks, compiled.check) ? checks[compiled.check] : undefined;
       if (checkFn === undefined) {
         collector.add(layer, compiled.id, `unknown check "${compiled.check}"`);
         continue;

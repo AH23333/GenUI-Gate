@@ -187,4 +187,28 @@ describe('compilePolicy', () => {
     expect(compiled.checks['customCheck']).toBeDefined();
     expect(compiled.checks['always']).toBe(BUILTIN_CHECKS['always']);
   });
+
+  it('rejects prototype-method check names instead of silently matching them', () => {
+    // 修复前：`checks['toString']` 等命中原型链非 undefined → 编译静默通过，
+    // 且 `rule.checkFn(...)` 方法调用形态 this=rule → 原型方法恒真 → 规则全树命中
+    for (const check of ['toString', 'valueOf', 'constructor', 'hasOwnProperty']) {
+      expectIssue(
+        {
+          baseline: [{ id: 'r', check, severity: 'error', action: 'block', message: 'm' }],
+        },
+        `unknown check "${check}"`,
+      );
+    }
+  });
+
+  it('still accepts an own-property host check named like a prototype method', () => {
+    const compiled = compilePolicy(
+      {
+        baseline: [{ id: 'r', check: 'toString', severity: 'info', action: 'pass', message: 'm' }],
+      },
+      { checks: { toString: () => true } },
+    );
+    expect(compiled.rules).toHaveLength(1);
+    expect(compiled.rules[0]!.check).toBe('toString');
+  });
 });
