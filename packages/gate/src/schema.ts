@@ -293,7 +293,7 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
   while (stack.length > 0) {
     const frame = stack.pop()!;
     const { node, path } = frame;
-    const entry = catalog[node.type];
+    const entry = Object.hasOwn(catalog, node.type) ? catalog[node.type] : undefined;
     if (entry !== undefined) {
       const issues = validateProps(entry.propsSchema, node.props);
       for (const issue of issues) {

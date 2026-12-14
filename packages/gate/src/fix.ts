@@ -116,8 +116,8 @@ export function applyFixes(
   let applied = 0;
 
   for (const request of requests) {
-    const fixer = fixers[request.fixer];
-    if (fixer === undefined) {
+    const fixer = Object.hasOwn(fixers, request.fixer) ? fixers[request.fixer] : undefined;
+    if (typeof fixer !== 'function') {
       trace.push(degrade(request, `unknown fixer "${request.fixer}"`));
       continue;
     }

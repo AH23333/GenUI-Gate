@@ -230,6 +230,14 @@ describe('checkSchema (IR walk)', () => {
   it('skips components without a catalog entry (whitelist stage owns unknowns)', () => {
     expect(checkSchema(leaf('r', 'Row', { anything: 1 }), catalog)).toEqual([]);
   });
+
+  it('never reaches the prototype chain on host-controlled node types (own-catalog lookup only)', () => {
+    // 'toString'/'constructor' 等 prototype 键不得从 catalog 原型链取到值：
+    // 修复前 entry !== undefined 命中 Object 原型成员 → validateProps(undefined, ...) 抛裸 TypeError
+    for (const hostile of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+      expect(checkSchema(leaf('r', hostile, { anything: 1 }), catalog)).toEqual([]);
+    }
+  });
 });
 
 describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
@@ -253,6 +261,22 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     expect(result.trace[1]).toMatchObject({ ruleId: 'schema.type', nodePath: '<root>.props.gap' });
     expect(result.trace[2]).toMatchObject({ ruleId: 'schema.maxLength', nodePath: '<root>/slots.default[0].props.content' });
     expect(result.trace[3]).toMatchObject({ ruleId: 'whitelist.unknown-component', severity: 'critical' });
+  });
+
+  it('blocks prototype-chain component types through the whitelist instead of crashing the schema stage', () => {
+    // hostile spec: node.type 命中 Object 原型键——修复前 checkSchema 先于 checkWhitelist
+    // 在 catalog[type] 原型链取值上崩溃，绕过 whitelist 的 critical+block 语义
+    const result = gate(leaf('r', 'constructor', { anything: 1 }), { catalog });
+    expect(result.verdict).toBe('block');
+    expect(result.trace).toEqual([
+      {
+        ruleId: 'whitelist.unknown-component',
+        severity: 'critical',
+        action: 'block',
+        nodePath: '<root>',
+        message: 'component type "constructor" is not in the catalog whitelist',
+      },
+    ]);
   });
 
   it('passes a clean tree against the catalog', () => {

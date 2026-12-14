@@ -151,6 +151,39 @@ describe('applyFixes', () => {
     ]);
   });
 
+  it('degrades prototype-chain fixer names to error+block (own-property lookup only)', () => {
+    for (const hostile of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const result = applyFixes(root, [request({ nodePath: '<root>', fixer: hostile })], FIXERS);
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace).toEqual([
+        {
+          ruleId: 'test.needs-label',
+          severity: 'error',
+          action: 'block',
+          nodePath: '<root>',
+          message: `component needs a label; unknown fixer "${hostile}"`,
+        },
+      ]);
+    }
+    expect(root).toEqual(snapshot);
+  });
+
+  it('gate degrades a policy fix request naming a prototype-chain fixer (no crash, no corrupted IR)', () => {
+    const evaluation = {
+      entries: [],
+      fixRequests: [request({ nodePath: '<root>', fixer: 'constructor' })],
+    };
+    const result = gate(root, { policy: () => evaluation, fixers: FIXERS });
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(root);
+    expect(
+      result.trace.some(
+        (entry) => entry.action === 'block' && entry.message.includes('unknown fixer "constructor"'),
+      ),
+    ).toBe(true);
+  });
+
   it('degrades to block when the fixer refuses (completeness fail-closed)', () => {
     const result = applyFixes(root, [request({ nodePath: '<root>' }), request({ nodePath: '<root>' })], FIXERS);
     expect(result.applied).toBe(1);
