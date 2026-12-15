@@ -1,4 +1,4 @@
-# GenUI Gate
+# <img src="site/assets/favicon.svg" width="30" alt="GenUI Gate logo" /> GenUI Gate
 
 [![CI](https://github.com/AH23333/GenUI-Gate/actions/workflows/ci.yml/badge.svg)](https://github.com/AH23333/GenUI-Gate/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/genui-audit)](https://www.npmjs.com/package/genui-audit)
