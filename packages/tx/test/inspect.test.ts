@@ -122,6 +122,27 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     });
   });
 
+  it('hostile kind 名不丢计数不污染数值契约（__proto__ / constructor）', () => {
+    // 修复前：普通对象聚合——'__proto__' 赋值走原型 setter 静默 no-op（计数丢失）、
+    // 'constructor' 读到 Object 构造器做 `Object + 1` 字符串拼接（Record<string, number> 契约破坏）
+    const ledger = new TxLedger();
+    ledger.append('__proto__', { a: 1 });
+    ledger.append('constructor', { b: 2 });
+    ledger.append('note', { c: 3 });
+    const inspection = inspectLedger(ledger.getEntries());
+    expect(inspection.status).toBe('ok');
+    if (inspection.status !== 'ok') throw new Error('unreachable');
+    expect(inspection.kindCounts).toEqual({ ['__proto__']: 1, constructor: 1, note: 1 });
+    expect(JSON.parse(JSON.stringify(inspection.kindCounts))).toEqual({
+      ['__proto__']: 1,
+      constructor: 1,
+      note: 1,
+    });
+    const values = Object.values(inspection.kindCounts);
+    expect(values.every((count) => typeof count === 'number')).toBe(true);
+    expect(values.reduce((a, b) => a + b, 0)).toBe(3);
+  });
+
   it('确定性 ×50：同一输入恒得同一报告', () => {
     const input: unknown = JSON.parse(JSON.stringify(buildLedger().getEntries()));
     const first = inspectLedger(input);

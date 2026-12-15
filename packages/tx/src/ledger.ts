@@ -150,11 +150,16 @@ export function inspectLedger(input: unknown): LedgerInspection {
       entryCount: entries.length,
     };
   }
-  const kindCounts: Record<string, number> = {};
+  // kind 来自不可信账本（只要求非空字符串，无 NAME_PATTERN 约束）——普通对象上
+  // `counts['__proto__'] = n` 会走原型 setter 静默 no-op（计数丢失）、`'constructor'`
+  // 读到 Object 构造器做 `Object + 1` 字符串拼接污染 Record<string, number> 契约
+  // （探针实证 sum 2≠4）。null-prototype 聚合 + 展开拷贝（DefineOwnProperty 语义，
+  // 不走 setter）保证任意 kind 的计数落到自有键（KAN-062 同类，KAN-066）。
+  const counts = Object.create(null) as Record<string, number>;
   for (const entry of entries) {
-    const kind = entry.kind;
-    kindCounts[kind] = (kindCounts[kind] ?? 0) + 1;
+    counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
   }
+  const kindCounts: Record<string, number> = { ...counts };
   const tipHash = entries.length === 0 ? '' : entries[entries.length - 1]!.hash;
   return { status: 'ok', entryCount: entries.length, tipHash, kindCounts };
 }
