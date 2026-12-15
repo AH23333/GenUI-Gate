@@ -52,6 +52,18 @@ export const LEDGER_TOOL_DESCRIPTION =
 
 type JsonObject = Record<string, unknown>;
 
+/**
+ * Real UTF-8 byte length (the CLI measures file size on disk; a JS string's
+ * `.length` counts UTF-16 code units — 16 MiB of CJK code units is 48 MiB of
+ * real bytes, 3x over the limit, probe-verified). TextEncoder keeps the core
+ * pure (no node:crypto) while measuring the same unit the CLI does.
+ */
+const utf8 = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return utf8.encode(text).length;
+}
+
 /** Injected dependencies for the MCP server core (pure, no I/O). */
 export interface McpServerDeps {
   serverName: string;
@@ -200,8 +212,9 @@ function handleAuditCall(
   if (typeof spec !== 'string') {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.spec must be a string containing the A2UI spec text');
   }
-  if (spec.length > deps.maxSpecBytes) {
-    return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${spec.length} bytes, over the ${deps.maxSpecBytes} byte limit`);
+  const specBytes = utf8ByteLength(spec);
+  if (specBytes > deps.maxSpecBytes) {
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
   }
   const rawPolicy: unknown = argsObj?.['policy'];
   let policy: PolicyPackName | undefined;
@@ -243,8 +256,9 @@ function handleLedgerCall(
   if (typeof entries !== 'string') {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.entries must be a string containing the ledger entries JSON');
   }
-  if (entries.length > deps.maxSpecBytes) {
-    return errorResponse(id, INVALID_PARAMS, `Invalid params: entries is ${entries.length} bytes, over the ${deps.maxSpecBytes} byte limit`);
+  const entriesBytes = utf8ByteLength(entries);
+  if (entriesBytes > deps.maxSpecBytes) {
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: entries is ${entriesBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
   }
   const rawExpectedTip: unknown = argsObj?.['expectedTipHash'];
   let expectedTipHash: string | undefined;

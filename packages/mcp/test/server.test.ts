@@ -336,6 +336,22 @@ describe('handleMcpLine: tools/call', () => {
     expect(over.error.code).toBe(-32602);
     expect(over.error.message).toContain('byte limit');
 
+    // Real UTF-8 bytes, not UTF-16 code units (KAN-068): 3 CJK code units =
+    // 9 real bytes → rejected by the 8-byte limit even though .length is 3.
+    const cjkOver = expectError(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: '中中中' } },
+        },
+        tightDeps,
+      ),
+    );
+    expect(cjkOver.error.code).toBe(-32602);
+    expect(cjkOver.error.message).toContain('is 9 bytes');
+
     const exactly = callResult(
       send(
         {
