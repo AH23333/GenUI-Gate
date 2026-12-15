@@ -83,6 +83,16 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip2).toHaveBeenNthCalledWith(2, 'invalid-node', 'garbage');
   });
 
+  it('KAN-069：原型链类型名（__proto__/constructor/toString）→ catalog-missing 跳过，宿主不崩溃', () => {
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    for (const type of ['__proto__', 'constructor', 'toString']) {
+      const { container } = render(<IrView node={n('x', type)} catalog={catalog} onSkip={onSkip} />);
+      expect(container.textContent).toBe('');
+      expect(onSkip).toHaveBeenCalledWith('catalog-missing', expect.objectContaining({ id: 'x', type }));
+      cleanup();
+    }
+  });
+
   it('IrNodesView 脱离 provider 渲染为空（不崩溃）', () => {
     const nodes: IRNode[] = [n('l1', 'Label', { text: 'x' })];
     const { container } = render(<IrNodesView nodes={nodes} />);
