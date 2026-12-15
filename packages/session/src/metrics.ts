@@ -398,9 +398,13 @@ export class SessionMetrics {
       zones: zoneReports,
       global: this.report(GLOBAL_ZONE, global),
       eventLog: [...this.log],
-      perf: [...this.perf.keys()].sort().map((label) => {
+      // samples=0 的 label 不进报告：meanMs = 0/0 = NaN 会破坏 PerfStat.meanMs: number
+      // 契约（JSON 序列化静默变 null，KAN-067）；「stats 只覆盖被采样记录的样本」——
+      // 无样本即无条目，calls 状态保留（达到采样间隔后条目自然出现）
+      perf: [...this.perf.keys()].sort().flatMap((label) => {
         const p = this.perf.get(label)!;
-        return { label, samples: p.samples, minMs: p.minMs, maxMs: p.maxMs, meanMs: p.sumMs / p.samples };
+        if (p.samples === 0) return [];
+        return [{ label, samples: p.samples, minMs: p.minMs, maxMs: p.maxMs, meanMs: p.sumMs / p.samples }];
       }),
     };
   }

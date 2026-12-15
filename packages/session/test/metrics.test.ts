@@ -516,6 +516,27 @@ describe('perf 采样（确定性 every-Nth，无随机）', () => {
     expect(metrics.snapshot().perf[0]!.meanMs).toBe(7);
     expect(metrics.snapshot().perf[1]!.maxMs).toBe(9);
   });
+
+  it('samples=0（未达采样间隔）的 label 不进 perf 报告——meanMs 恒为有限数（KAN-067）', () => {
+    // 修复前：snapshot().perf 含 samples=0 条目，meanMs = 0/0 = NaN——
+    // JSON 序列化静默变 null，破坏 PerfStat.meanMs: number 契约
+    const metrics = new SessionMetrics({ perfSampleEvery: 10 });
+    metrics.notePerfSample('gate.total', 5);
+    metrics.notePerfSample('host.render', 3);
+    const snapshot = metrics.snapshot();
+    expect(snapshot.perf).toEqual([]);
+    // calls 状态保留：达到采样间隔后条目出现且统计正确
+    for (let i = 0; i < 9; i += 1) {
+      metrics.notePerfSample('gate.total', 10);
+    }
+    const stat = metrics.snapshot().perf[0]!;
+    expect(stat.label).toBe('gate.total');
+    expect(stat.samples).toBe(1);
+    expect(stat.meanMs).toBe(10);
+    // JSON round-trip：meanMs 恒为 JSON number（NaN 序列化陷阱已消除）
+    const roundTrip = JSON.parse(JSON.stringify(metrics.snapshot())) as { perf: Array<{ meanMs: number }> };
+    expect(typeof roundTrip.perf[0]!.meanMs).toBe('number');
+  });
 });
 
 describe('zone 校验与快照形状', () => {
