@@ -50,7 +50,7 @@ jobs:
         run: |
           mkdir -p _site/playground _site/assets
           cp site/*.html _site/
-          cp site/assets/*.png _site/assets/
+          cp site/assets/*.png site/assets/*.svg _site/assets/
           cp site/assets/site.css site/assets/site.js _site/assets/
           cp -r packages/playground/dist/. _site/playground/
 
