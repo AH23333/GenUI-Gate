@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>genui-audit — the CLI — GenUI Gate</title>
+<meta name="description" content="genui-audit: offline deterministic audit for A2UI specs. Text/JSON reports, single-file HTML report, CI annotations, shadow-mode policy packs, MCP server. Exit codes are a contract: 0 pass, 1 usage error, 2 blocked.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='4' width='40' height='40' rx='11' fill='%230d131a' stroke='%233fb950' stroke-width='3'/%3E%3Cpath d='M24 13v10.5M15.5 27.5h17' stroke='%2339c5cf' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='33.5' r='3.4' fill='%233fb950'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="40" height="40" rx="11" stroke="url(#g1)" stroke-width="3.4"/>
+        <path d="M24 13v10.5" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M15.5 27.5h17" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <circle cx="24" cy="33.5" r="3.4" fill="#3fb950"/>
+        <defs>
+          <linearGradient id="g1" x1="6" y1="42" x2="42" y2="6">
+            <stop stop-color="#3fb950"/><stop offset="1" stop-color="#39c5cf"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      GenUI Gate
+    </a>
+    <div class="nav-links">
+      <a href="cli.html" aria-current="page">CLI</a>
+      <a href="runtime.html">Runtime</a>
+      <a href="gqf.html">GQF</a>
+    </div>
+    <div class="nav-cta">
+      <a class="btn" href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+      <a class="btn primary" href="playground/">Playground</a>
+    </div>
+  </div>
+</nav>
+
+<header class="page-hero">
+  <div class="hero-grid-bg"></div>
+  <div class="orb c"></div>
+  <div class="wrap">
+    <p class="eyebrow rise" style="--d:0s">The CLI · <code style="font-size:12.5px">genui-audit</code></p>
+    <h1 class="rise" style="--d:.08s">Every gate guarantee,<br>one command</h1>
+    <p class="lead rise" style="--d:.16s">Audit an A2UI spec <b>offline</b>: text or JSON report, a single self-contained
+    HTML report (<code>--html</code>), CI annotations (<code>--github</code>), and optional policy packs
+    (<code>--policy security | a11y | dark-pattern | your.json</code>). Same engine as the playground —
+    deterministic bytes in, deterministic verdicts out.</p>
+    <p class="install-line rise" style="--d:.24s; margin-top:26px"><span class="p">$</span> npm i -g genui-audit</p>
+  </div>
+</header>
+
+<section style="padding-top:28px">
+  <div class="wrap">
+    <div class="terminal reveal">
+      <div class="term-bar">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span>
+        <span class="term-title">genui-audit — real output, abridged</span>
+      </div>
+<pre><span class="tl" style="--i:0"><span class="p">$</span> genui-audit --policy dark-pattern promo.json</span>
+<span class="tl" style="--i:1">GenUI Gate audit report</span>
+<span class="tl" style="--i:2">=======================</span>
+<span class="tl" style="--i:3"></span>
+<span class="tl" style="--i:4">Input: 4812 bytes (sha256 9c41e0aa…)</span>
+<span class="tl" style="--i:5">Policy: 3 rules (policyHash 6f2c…)</span>
+<span class="tl" style="--i:6"></span>
+<span class="tl" style="--i:7">Surfaces: 1 (1 live), components: 18, nodes: 22</span>
+<span class="tl" style="--i:8">Adapter issues: 0</span>
+<span class="tl" style="--i:9"></span>
+<span class="tl" style="--i:10">Surface <span class="k">"flash-sale-invitation"</span></span>
+<span class="tl" style="--i:11">  Components: 18, nodes: 22, max depth: 6</span>
+<span class="tl" style="--i:12">  IR hash: 5ab30c77e1d4…</span>
+<span class="tl" style="--i:13">  Verdict: <span class="ok">pass</span></span>
+<span class="tl" style="--i:14">  Rule: dark-urgency (warn/requireApproval <span class="dim">[shadow -> requireApproval]</span>) x1</span>
+<span class="tl" style="--i:15">    /invitation/body/1: UI text applies time pressure (fake urgency: …)</span>
+<span class="tl" style="--i:16"></span>
+<span class="tl" style="--i:17">Overall: <span class="ok">PASS</span></span>
+<span class="tl" style="--i:18"></span>
+<span class="tl" style="--i:19"><span class="p">$</span> echo $?</span>
+<span class="tl" style="--i:20">0</span>
+<span class="tl" style="--i:21"></span>
+<span class="tl" style="--i:22"><span class="p">$</span> genui-audit too-deep.json</span>
+<span class="tl" style="--i:23">  <span class="dim">…</span></span>
+<span class="tl" style="--i:24">  Rule: limits.tree-depth (critical/block) x1</span>
+<span class="tl" style="--i:25">    depth 33 exceeds limit 32</span>
+<span class="tl" style="--i:26">Overall: <span class="bad">BLOCK</span> (1 surface(s) blocked)</span>
+<span class="tl" style="--i:27"></span>
+<span class="tl" style="--i:28"><span class="p">$</span> echo $?</span>
+<span class="tl" style="--i:29">2<span class="dim">  — the pipeline stops here</span></span>
+<span class="tl" style="--i:30"><span class="p">$</span> <span class="cursor" aria-hidden="true"></span></span></pre>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">The contract</p>
+    <h2 class="reveal" style="--d:.05s">Exit codes your CI can trust</h2>
+    <p class="lead reveal" style="--d:.1s">No heuristics, no flaky thresholds: the exit code is derived from the
+    deterministic verdict — wire it straight into a pipeline step and a blocked spec can never reach production.</p>
+    <div class="exits">
+      <div class="exit reveal" style="--d:.05s"><span class="code e0">0</span><span class="what"><b>Pass</b>every surface passed; shadow hits recorded, nothing enforced</span></div>
+      <div class="exit reveal" style="--d:.12s"><span class="code e1">1</span><span class="what"><b>Usage error</b>bad flags, unreadable file, invalid policy — fail loud, fail early</span></div>
+      <div class="exit reveal" style="--d:.19s"><span class="code e2">2</span><span class="what"><b>Blocked</b>a critical rule or hard cap fired — the pipeline stops here</span></div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">What's inside</p>
+    <h2 class="reveal" style="--d:.05s">One binary, six guarantees</h2>
+    <div class="feat-grid">
+      <div class="feat reveal" style="--d:.05s">
+        <div class="ico">⌘</div>
+        <h3>Protocol-agnostic, A2UI first</h3>
+        <p>A2UI v0.9.x and v1.0 wire formats — single messages, arrays, JSONL, example wrappers.
+        17 adapter issue codes with precise locations.</p>
+      </div>
+      <div class="feat reveal" style="--d:.1s">
+        <div class="ico">🛡</div>
+        <h3>DoS hard caps, fail-closed</h3>
+        <p>Tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — plus a tree-expansion
+        budget against billion-laughs shared-reference bombs.</p>
+      </div>
+      <div class="feat reveal" style="--d:.15s">
+        <div class="ico">🧬</div>
+        <h3>Deterministic identity</h3>
+        <p>Strict JCS canonical JSON + sha256 in pure TypeScript. Same input, same IR hash, every
+        platform — locked by cross-platform goldens in CI.</p>
+      </div>
+      <div class="feat reveal" style="--d:.2s">
+        <div class="ico">🌑</div>
+        <h3>Shadow-mode policies</h3>
+        <p>Baseline a11y, security and dark-pattern packs — or your own JSON policy document.
+        Hits carry <code>shadow: true</code> and never block until promoted.</p>
+      </div>
+      <div class="feat reveal" style="--d:.25s">
+        <div class="ico">📄</div>
+        <h3>Single-file HTML report</h3>
+        <p>Inline styles, zero scripts, zero external resources, deterministic bytes — attach it to an
+        issue or host it anywhere; it renders identically offline.</p>
+      </div>
+      <div class="feat reveal" style="--d:.3s">
+        <div class="ico">🤖</div>
+        <h3>MCP server</h3>
+        <p><code>genui-audit-mcp</code> exposes the same audit to any MCP client. A blocked verdict is
+        an in-band <em>result</em> the agent reads and self-fixes — never a protocol error.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">Policy packs</p>
+    <h2 class="reveal" style="--d:.05s">Measure in shadow. Promote to enforce.</h2>
+    <p class="lead reveal" style="--d:.1s">Three baseline packs ship in the box, all shadow-mode by default —
+    every hit is recorded with rule ID, node path and reason, and <b>nothing blocks until you promote it</b>.
+    Bring your own rules as a JSON policy document: <code>--policy my-policy.json</code>.</p>
+    <div class="levels">
+      <div class="level reveal" style="--d:.05s">
+        <div class="lv c">security</div>
+        <h3>Prompt injection &amp; cloaked text</h3>
+        <p>Agent-authored UI is untrusted input. Flag it before it renders.</p>
+        <ul>
+          <li><code>sec-prompt-injection-text</code></li>
+          <li><code>sec-prompt-injection-action</code></li>
+          <li><code>sec-hidden-text</code></li>
+        </ul>
+      </div>
+      <div class="level reveal" style="--d:.12s">
+        <div class="lv g">a11y</div>
+        <h3>Accessibility baseline</h3>
+        <p>The structural checks every generated surface owes its users.</p>
+        <ul>
+          <li><code>a11y-heading-order</code></li>
+          <li><code>a11y-landmark</code> · <code>a11y-focus-order</code></li>
+          <li><code>a11y-image-alt</code> · <code>a11y-interactive-name</code> · <code>a11y-field-label</code></li>
+        </ul>
+      </div>
+      <div class="level reveal" style="--d:.19s">
+        <div class="lv w">dark-pattern</div>
+        <h3>DSA/FTC-named patterns</h3>
+        <p>Deceptive copy detection, severity calibrated to the law's own taxonomy.</p>
+        <ul>
+          <li><code>dark-urgency</code> · <code>dark-scarcity</code></li>
+          <li><code>dark-confirmshaming</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding:76px 0">
+  <div class="wrap">
+    <p class="eyebrow reveal">Bench it yourself</p>
+    <h2 class="reveal" style="--d:.05s">GenUI-Bench — deterministic, seeded, reproducible</h2>
+    <p class="lead reveal" style="--d:.1s"><code>@genui/bench</code> runs a seeded repair-track benchmark over a
+    pinned corpus: expected verdicts and rule IDs are part of the fixture, so a passing run means the same
+    scores on every machine, every time. The gate itself holds a <b>0.81 ms p99</b> on a 500-node tree
+    against a 5 ms budget.</p>
+    <div class="cta-row reveal" style="--d:.15s">
+      <a class="btn primary big" href="https://github.com/AH23333/GenUI-Gate">Read the source&nbsp;&nbsp;→</a>
+      <a class="btn big" href="playground/">Try it in the playground</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <span><b style="color:var(--muted)">GenUI Gate</b> — Apache-2.0</span>
+    <a href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+    <a href="https://www.npmjs.com/package/genui-audit">npm</a>
+    <a href="playground/">Playground</a>
+    <span class="sp">no telemetry · no accounts · deterministic by construction</span>
+  </div>
+</footer>
+
+</body>
+</html>

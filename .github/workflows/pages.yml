@@ -44,12 +44,14 @@ jobs:
         run: pnpm --filter @genui/playground build
 
       - name: Assemble site
-        # Landing page at the root (site/index.html + committed promo assets),
-        # the playground at /playground/ - the landing links to it relatively.
+        # Multi-page site at the root (site/*.html + shared css/js + committed
+        # promo assets), the playground at /playground/ - pages link to it
+        # relatively. hero.html is a design source, not a served page.
         run: |
           mkdir -p _site/playground _site/assets
-          cp site/index.html _site/index.html
+          cp site/*.html _site/
           cp site/assets/*.png _site/assets/
+          cp site/assets/site.css site/assets/site.js _site/assets/
           cp -r packages/playground/dist/. _site/playground/
 
       - name: Check Pages enablement

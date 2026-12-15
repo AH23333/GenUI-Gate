@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GQF — the Generated UI Quality Framework — GenUI Gate</title>
+<meta name="description" content="GQF: an open conformance standard for GenUI governance. 28 requirements across determinism, verdict vocabulary, input containment, arbitration, failure behavior, evidence and privacy — each with a machine-verifiable test method.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='4' width='40' height='40' rx='11' fill='%230d131a' stroke='%233fb950' stroke-width='3'/%3E%3Cpath d='M24 13v10.5M15.5 27.5h17' stroke='%2339c5cf' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='33.5' r='3.4' fill='%233fb950'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="40" height="40" rx="11" stroke="url(#g1)" stroke-width="3.4"/>
+        <path d="M24 13v10.5" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M15.5 27.5h17" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <circle cx="24" cy="33.5" r="3.4" fill="#3fb950"/>
+        <defs>
+          <linearGradient id="g1" x1="6" y1="42" x2="42" y2="6">
+            <stop stop-color="#3fb950"/><stop offset="1" stop-color="#39c5cf"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      GenUI Gate
+    </a>
+    <div class="nav-links">
+      <a href="cli.html">CLI</a>
+      <a href="runtime.html">Runtime</a>
+      <a href="gqf.html" aria-current="page">GQF</a>
+    </div>
+    <div class="nav-cta">
+      <a class="btn" href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+      <a class="btn primary" href="playground/">Playground</a>
+    </div>
+  </div>
+</nav>
+
+<header class="page-hero">
+  <div class="hero-grid-bg"></div>
+  <div class="orb c"></div>
+  <div class="wrap">
+    <p class="eyebrow rise" style="--d:0s">The standard · GQF</p>
+    <h1 class="rise" style="--d:.08s">The Generated UI<br>Quality Framework</h1>
+    <p class="lead rise" style="--d:.16s">The guarantees behind GenUI Gate are written down as an open conformance
+    standard: <b>28 requirements</b> across determinism, verdict vocabulary, input containment, arbitration,
+    failure behavior, evidence and privacy — and every one of them carries a
+    <b>machine-verifiable test method</b>. Conformance is a passing test run, not a self-assertion.</p>
+  </div>
+</header>
+
+<section style="padding-top:30px">
+  <div class="wrap">
+    <p class="eyebrow reveal">Three levels</p>
+    <h2 class="reveal" style="--d:.05s">Safe. Governed. Accountable.</h2>
+    <p class="lead reveal" style="--d:.1s">Each level raises the bar a host must clear — and each is verified
+    by running tests, not by trusting a badge.</p>
+    <div class="levels">
+      <div class="level reveal" style="--d:.05s">
+        <div class="lv g">GQF-A</div>
+        <h3>Safe</h3>
+        <p>The floor every host needs before it renders anything an agent produced.</p>
+        <ul>
+          <li>Deterministic verdicts, everywhere</li>
+          <li>Input containment — DoS hard caps</li>
+          <li>Fail-closed failure behavior</li>
+        </ul>
+      </div>
+      <div class="level reveal" style="--d:.12s">
+        <div class="lv c">GQF-AA</div>
+        <h3>Governed</h3>
+        <p>The gate is accountable for what it let through, and what it did to the session.</p>
+        <ul>
+          <li>Arbitration — humans decide gray areas</li>
+          <li>Idempotent, replayable processing</li>
+          <li>Evidence trails on every verdict</li>
+        </ul>
+      </div>
+      <div class="level reveal" style="--d:.19s">
+        <div class="lv w">GQF-AAA</div>
+        <h3>Accountable</h3>
+        <p>What happened is provable after the fact — without surveilling the user.</p>
+        <ul>
+          <li>Signed verdict attestations</li>
+          <li>Rollback guarantees that hold</li>
+          <li>Observability with privacy</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">The requirements</p>
+    <h2 class="reveal" style="--d:.05s">Seven domains, zero hand-waving</h2>
+    <div class="feat-grid">
+      <div class="feat reveal" style="--d:.05s">
+        <div class="ico">🧬</div>
+        <h3>Determinism &amp; verdict vocabulary</h3>
+        <p>Same input, same verdict, same IR hash — on any platform. A closed vocabulary:
+        <code>pass</code> or <code>block</code>, with reasons. No maybe, no score-fishing.</p>
+      </div>
+      <div class="feat reveal" style="--d:.1s">
+        <div class="ico">🛡</div>
+        <h3>Input containment</h3>
+        <p>Depth, node count, fan-out, prop size and expansion budgets — hostile inputs are
+        contained before they can burn host resources.</p>
+      </div>
+      <div class="feat reveal" style="--d:.15s">
+        <div class="ico">⚖️</div>
+        <h3>Arbitration</h3>
+        <p>Gray areas — is this deadline real? is this stock count true? — are escalated to a
+        human, never silently decided by the gate.</p>
+      </div>
+      <div class="feat reveal" style="--d:.2s">
+        <div class="ico">🧱</div>
+        <h3>Failure behavior</h3>
+        <p>When the gate itself fails — bad policy, unreadable input, internal error — it fails
+        closed: nothing renders, and the failure is loud.</p>
+      </div>
+      <div class="feat reveal" style="--d:.25s">
+        <div class="ico">🔍</div>
+        <h3>Evidence</h3>
+        <p>Every verdict carries its proof: rule ID, node path, reason, hashes. An auditor can
+        re-derive the decision from the artifacts alone.</p>
+      </div>
+      <div class="feat reveal" style="--d:.3s">
+        <div class="ico">🔒</div>
+        <h3>Privacy</h3>
+        <p>Zero network egress, zero telemetry, zero accounts. Governance that doesn't turn
+        into surveillance.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">How conformance is checked</p>
+    <h2 class="reveal" style="--d:.05s">A test run, not a promise</h2>
+    <div class="split" style="align-items:start">
+      <div>
+        <p class="lead reveal" style="--d:.05s">Every requirement maps to a test with a
+        <b>machine-verifiable method</b>: a fixed input, an expected verdict, a digest-pinned golden.
+        GenUI Gate's own conformance run is part of CI — <b>1089 tests</b>, including property tests and
+        cross-platform goldens, over the 53 official A2UI fixtures.</p>
+        <ul class="checklist">
+          <li class="reveal" style="--d:.1s"><span class="tick">✓</span><span><b>Golden-based</b> — official corpus digests are pinned; a rendering or parsing drift breaks the build.</span></li>
+          <li class="reveal" style="--d:.16s"><span class="tick">✓</span><span><b>Cross-platform</b> — canonical JSON and hashing verified byte-identical across operating systems.</span></li>
+          <li class="reveal" style="--d:.22s"><span class="tick">✓</span><span><b>Property-tested</b> — randomized hostile inputs probe the limits engine, not just known shapes.</span></li>
+        </ul>
+      </div>
+      <div class="terminal reveal" style="--d:.12s">
+        <div class="term-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span>
+          <span class="term-title">conformance run — CI</span>
+        </div>
+<pre><span class="tl" style="--i:0"><span class="p">$</span> pnpm test</span>
+<span class="tl" style="--i:1"><span class="dim">packages/ir · gate · policy · audit · session …</span></span>
+<span class="tl" style="--i:2">  ✓ canonical JSON is byte-identical across platforms</span>
+<span class="tl" style="--i:3">  ✓ 53 official A2UI fixtures match digest-pinned goldens</span>
+<span class="tl" style="--i:4">  ✓ property: no input escapes the limits engine</span>
+<span class="tl" style="--i:5">  ✓ blocked specs never reach the render boundary</span>
+<span class="tl" style="--i:6">  <span class="dim">…</span></span>
+<span class="tl" style="--i:7"></span>
+<span class="tl" style="--i:8">Test Files  <span class="ok">71 passed</span> <span class="dim">(71)</span></span>
+<span class="tl" style="--i:9">     Tests  <span class="ok">1089 passed</span> <span class="dim">(1089)</span></span>
+<span class="tl" style="--i:10">  Duration  12.4s</span>
+<span class="tl" style="--i:11"><span class="p">$</span> <span class="cursor" aria-hidden="true"></span></span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding:76px 0">
+  <div class="wrap">
+    <p class="eyebrow reveal">Adopt it</p>
+    <h2 class="reveal" style="--d:.05s">Govern your agents with requirements, not vibes</h2>
+    <p class="lead reveal" style="--d:.1s">GQF lives in the GenUI Gate monorepo, next to the implementation that
+    conforms to it — the standard and the code review each other. Fork the framework, run the tests
+    against your own host, and claim only what passes.</p>
+    <div class="cta-row reveal" style="--d:.15s">
+      <a class="btn primary big" href="https://github.com/AH23333/GenUI-Gate">Read the framework&nbsp;&nbsp;→</a>
+      <a class="btn big" href="playground/">See it in the playground</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <span><b style="color:var(--muted)">GenUI Gate</b> — Apache-2.0</span>
+    <a href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+    <a href="https://www.npmjs.com/package/genui-audit">npm</a>
+    <a href="playground/">Playground</a>
+    <span class="sp">no telemetry · no accounts · deterministic by construction</span>
+  </div>
+</footer>
+
+</body>
+</html>

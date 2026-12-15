@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The runtime gate — GenUI Gate</title>
+<meta name="description" content="GenUI Gate runtime: agent proposals render inside an inert boundary until a human confirms. Backpressure queue, hash-chained transactions, time-travel debugging, one-click rollback. Zero network egress.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='4' width='40' height='40' rx='11' fill='%230d131a' stroke='%233fb950' stroke-width='3'/%3E%3Cpath d='M24 13v10.5M15.5 27.5h17' stroke='%2339c5cf' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='33.5' r='3.4' fill='%233fb950'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="40" height="40" rx="11" stroke="url(#g1)" stroke-width="3.4"/>
+        <path d="M24 13v10.5" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M15.5 27.5h17" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <circle cx="24" cy="33.5" r="3.4" fill="#3fb950"/>
+        <defs>
+          <linearGradient id="g1" x1="6" y1="42" x2="42" y2="6">
+            <stop stop-color="#3fb950"/><stop offset="1" stop-color="#39c5cf"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      GenUI Gate
+    </a>
+    <div class="nav-links">
+      <a href="cli.html">CLI</a>
+      <a href="runtime.html" aria-current="page">Runtime</a>
+      <a href="gqf.html">GQF</a>
+    </div>
+    <div class="nav-cta">
+      <a class="btn" href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+      <a class="btn primary" href="playground/">Playground</a>
+    </div>
+  </div>
+</nav>
+
+<header class="page-hero">
+  <div class="hero-grid-bg"></div>
+  <div class="orb g"></div>
+  <div class="wrap">
+    <p class="eyebrow rise" style="--d:0s">The runtime gate</p>
+    <h1 class="rise" style="--d:.08s">Preview inert.<br>Confirm outside.<br>Roll back anytime.</h1>
+    <p class="lead rise" style="--d:.16s">The CLI guards pipelines. The runtime guards <b>live hosts</b>: an agent's
+    proposal renders inside an <code>inert</code> boundary — visible, not interactive — until a human confirms it.
+    Rejected and reverted proposals never touched the live tree.</p>
+  </div>
+</header>
+
+<section style="padding-top:30px">
+  <div class="wrap">
+    <p class="eyebrow reveal">The pipeline</p>
+    <h2 class="reveal" style="--d:.05s">One road to the live tree — and it goes through a human</h2>
+    <div class="pipe reveal" style="--d:.1s">
+      <div class="node">frame<span class="sub">A2UI stream in</span></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node">queue<span class="sub">@genui/session · backpressure</span></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node hi">gate<span class="sub">audit + limits + policy</span></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node">inert<span class="sub">@genui/gate-react boundary</span></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node">confirm<span class="sub">human, outside the boundary</span></div>
+      <span class="arr" aria-hidden="true">→</span>
+      <div class="node ok">applied<span class="sub">live tree</span></div>
+    </div>
+    <p class="pipe-note reveal" style="--d:.15s">Exits: <b>blocked</b> at the gate → discarded, never rendered ·
+    <b>rejected</b> before confirm → dropped with the reason attached · <b>reverted</b> after apply →
+    rolled back through <code>@genui/tx</code>. The live tree is only ever touched by confirmed proposals.</p>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap split">
+    <div>
+      <p class="eyebrow reveal">Pending-inert rendering</p>
+      <h2 class="reveal" style="--d:.05s">Review it before it goes live</h2>
+      <p class="lead reveal" style="--d:.1s">Enforced by the browser's <b>native <code>inert</code> semantics</b> —
+      Playwright-verified: no click, no focus, no tab stop inside the boundary until confirmation flips it.</p>
+      <ul class="checklist">
+        <li class="reveal" style="--d:.1s"><span class="tick">✓</span><span><b>Visible but not interactive</b> — the proposal is fully rendered, so the reviewer sees exactly what would ship.</span></li>
+        <li class="reveal" style="--d:.16s"><span class="tick">✓</span><span><b>Blocked verdicts never get here</b> — the gate runs first; a DoS-shaped proposal is discarded before rendering.</span></li>
+        <li class="reveal" style="--d:.22s"><span class="tick">✓</span><span><b>Confirm or reject with reasons</b> — the decision, the proposal and the verdict land in the evidence ledger together.</span></li>
+      </ul>
+    </div>
+    <div class="img-card reveal" style="--d:.12s">
+      <img src="assets/demo-pending-inert.png" alt="GenUI Gate closed-loop demo: a proposal previewed inside an inert boundary with a Pending review badge, confirm and revert controls, and a local devtools metrics panel" loading="lazy">
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap split">
+    <div class="img-card reveal" style="--d:0s">
+      <img src="assets/demo-applied.png" alt="The same demo after confirmation: the proposal is applied to the live tree, the metrics panel records the interaction class and rollback accounting" loading="lazy">
+    </div>
+    <div>
+      <p class="eyebrow reveal">Applied — and still reversible</p>
+      <h2 class="reveal" style="--d:.05s">Applied is not the end of the story</h2>
+      <p class="lead reveal" style="--d:.1s">Confirmation applies the proposal through <code>@genui/tx</code> — a
+      hash-chained <b>agent action transaction</b> with a forensic ledger. Every applied change stays
+      revertable, and the revert is itself ledgered.</p>
+      <ul class="checklist">
+        <li class="reveal" style="--d:.1s"><span class="tick">✓</span><span><b>Stage → commit → rollback</b> — works for any agent action, not just rendering.</span></li>
+        <li class="reveal" style="--d:.16s"><span class="tick">✓</span><span><b>Tamper-evident history</b> — proposals chain by hash; editing yesterday's ledger entry breaks the chain visibly.</span></li>
+        <li class="reveal" style="--d:.22s"><span class="tick">✓</span><span><b>Local metrics only</b> — interaction classes, rollback accounting, false-green risk. Nothing leaves the host.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">The moving parts</p>
+    <h2 class="reveal" style="--d:.05s">Four packages, one closed loop</h2>
+    <div class="feat-grid">
+      <div class="feat reveal" style="--d:.05s">
+        <div class="ico">⏳</div>
+        <h3><code>@genui/session</code></h3>
+        <p>Backpressure queue + proposal state machine: an agent that emits faster than the host reviews
+        gets queued, never dropped silently.</p>
+      </div>
+      <div class="feat reveal" style="--d:.1s">
+        <div class="ico">🪟</div>
+        <h3><code>@genui/gate-react</code></h3>
+        <p>The pending-inert rendering layer: the host mounts proposals behind a native inert boundary
+        with confirm/reject controls on the outside.</p>
+      </div>
+      <div class="feat reveal" style="--d:.15s">
+        <div class="ico">⛓</div>
+        <h3><code>@genui/tx</code></h3>
+        <p>Hash-chained agent action transactions — stage, commit, rollback — with a forensic ledger
+        of who confirmed what, and when.</p>
+      </div>
+      <div class="feat reveal" style="--d:.2s">
+        <div class="ico">🕐</div>
+        <h3><code>@genui/timetravel</code></h3>
+        <p>A time-travel debugger core over commit snapshots: step back to any prior state of the
+        session and inspect what the agent did.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding:76px 0">
+  <div class="wrap">
+    <p class="eyebrow reveal">Evidence &amp; privacy</p>
+    <h2 class="reveal" style="--d:.05s">Provable after the fact. Silent about your users.</h2>
+    <p class="lead reveal" style="--d:.1s">Every verdict can leave an <b>ed25519-signed attestation</b>
+    (<code>@genui/attest</code>); every confirmed proposal is chained into tamper-evident history; and the
+    runtime has <b>zero network egress</b> — metrics stay local, no accounts, no telemetry.</p>
+    <div class="cta-row reveal" style="--d:.15s">
+      <a class="btn primary big" href="https://github.com/AH23333/GenUI-Gate">Read the source&nbsp;&nbsp;→</a>
+      <a class="btn big" href="playground/">Try the playground</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <span><b style="color:var(--muted)">GenUI Gate</b> — Apache-2.0</span>
+    <a href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+    <a href="https://www.npmjs.com/package/genui-audit">npm</a>
+    <a href="playground/">Playground</a>
+    <span class="sp">no telemetry · no accounts · deterministic by construction</span>
+  </div>
+</footer>
+
+</body>
+</html>

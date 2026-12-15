@@ -5,233 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GenUI Gate — the quality gate for agent-generated UI</title>
 <meta name="description" content="Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit, DoS-proof limits, shadow-mode policies, runtime gate with inert preview and rollback. Apache-2.0, zero telemetry.">
-<style>
-  :root {
-    --bg: #0b0f14;
-    --panel: #0d131a;
-    --panel-2: #10161e;
-    --border: #1f2933;
-    --border-soft: #18202a;
-    --fg: #e6edf3;
-    --muted: #8b98a5;
-    --muted-2: #6e7b87;
-    --green: #3fb950;
-    --cyan: #39c5cf;
-    --red: #f85149;
-    --amber: #d29922;
-    --mono: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { scroll-behavior: smooth; }
-  body { background: var(--bg); color: var(--fg); font-family: var(--sans); line-height: 1.6; overflow-x: hidden; }
-  a { color: var(--cyan); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 28px; }
-  section { padding: 88px 0; }
-  .eyebrow {
-    font-family: var(--mono); font-size: 12.5px; font-weight: 600; letter-spacing: 2.2px;
-    text-transform: uppercase; color: var(--cyan); margin-bottom: 14px;
-  }
-  h2 { font-size: 33px; line-height: 1.2; letter-spacing: -0.6px; font-weight: 720; margin-bottom: 14px; }
-  .lead { color: var(--muted); font-size: 17.5px; max-width: 720px; }
-  .lead strong, .lead b { color: #cdd6de; font-weight: 600; }
-  code {
-    font-family: var(--mono); font-size: 0.92em;
-    background: rgba(57, 197, 207, 0.08); border: 1px solid rgba(57, 197, 207, 0.16);
-    border-radius: 5px; padding: 1.5px 6px; color: var(--cyan); white-space: nowrap;
-  }
-  .grad-text {
-    background: linear-gradient(92deg, var(--green) 15%, var(--cyan) 85%);
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-  }
-
-  /* nav */
-  nav {
-    position: sticky; top: 0; z-index: 50;
-    background: rgba(11, 15, 20, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border-soft);
-  }
-  .nav-inner { display: flex; align-items: center; gap: 22px; height: 60px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; color: var(--fg); }
-  .brand:hover { text-decoration: none; }
-  .brand svg { width: 26px; height: 26px; }
-  .nav-links { display: flex; gap: 20px; margin-left: 14px; font-size: 14.5px; color: var(--muted); }
-  .nav-links a { color: var(--muted); }
-  .nav-links a:hover { color: var(--fg); }
-  .nav-cta { margin-left: auto; display: flex; gap: 10px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-size: 14.5px; font-weight: 600; padding: 8px 17px; border-radius: 8px;
-    border: 1px solid var(--border); color: var(--fg); background: var(--panel-2);
-    transition: border-color .15s, background .15s;
-  }
-  .btn:hover { text-decoration: none; border-color: #2c3945; background: #141b24; }
-  .btn.primary {
-    background: linear-gradient(92deg, #2ea043, #1f9eb0); border-color: transparent; color: #fff;
-  }
-  .btn.primary:hover { filter: brightness(1.1); }
-
-  /* hero */
-  .hero { position: relative; padding: 92px 0 80px; }
-  .hero::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background:
-      radial-gradient(760px 440px at 74% 8%, rgba(57, 197, 207, 0.10), transparent 65%),
-      radial-gradient(700px 430px at 12% 92%, rgba(63, 185, 80, 0.09), transparent 65%);
-  }
-  .hero-grid { position: relative; display: grid; grid-template-columns: 1.12fr 1fr; gap: 52px; align-items: center; }
-  .chip {
-    display: inline-flex; align-items: center; gap: 8px;
-    font-family: var(--mono); font-size: 12.5px; color: var(--muted);
-    border: 1px solid var(--border); background: var(--panel);
-    padding: 6px 13px; border-radius: 999px; margin-bottom: 24px;
-  }
-  .chip .dot-g { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(63,185,80,.8); }
-  .hero h1 { font-size: 51px; line-height: 1.08; letter-spacing: -1.3px; font-weight: 750; margin-bottom: 20px; }
-  .hero .sub { color: var(--muted); font-size: 18.5px; max-width: 540px; margin-bottom: 30px; }
-  .hero .sub b { color: #d7dee6; font-weight: 600; }
-  .cta-row { display: flex; flex-wrap: wrap; gap: 13px; margin-bottom: 22px; }
-  .btn.big { font-size: 16px; padding: 12px 24px; border-radius: 10px; }
-  .install-line { font-family: var(--mono); font-size: 14px; color: var(--muted-2); }
-  .install-line .p { color: var(--green); font-weight: 700; }
-
-  /* terminal card (shared) */
-  .terminal {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 13px; overflow: hidden;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
-  }
-  .term-bar {
-    display: flex; align-items: center; gap: 7px; padding: 11px 15px;
-    background: var(--panel-2); border-bottom: 1px solid var(--border-soft);
-  }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #212a34; }
-  .dot.r { background: #e5534b; } .dot.y { background: var(--amber); } .dot.gn { background: #2ea043; }
-  .term-title { margin-left: 7px; font-size: 12.5px; color: var(--muted-2); font-family: var(--mono); }
-  .terminal pre {
-    font-family: var(--mono); font-size: 13.2px; line-height: 1.62;
-    padding: 19px 22px; color: var(--muted); overflow-x: auto; white-space: pre;
-  }
-  .terminal pre .p { color: var(--fg); }
-  .terminal pre .ok { color: var(--green); font-weight: 700; }
-  .terminal pre .bad { color: var(--red); font-weight: 700; }
-  .terminal pre .dim { color: var(--muted-2); }
-  .terminal pre .k { color: var(--cyan); }
-
-  /* stats strip */
-  .stats { border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); padding: 40px 0; background: linear-gradient(180deg, rgba(57,197,207,0.025), transparent); }
-  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; text-align: center; }
-  .stat .n { font-family: var(--mono); font-size: 31px; font-weight: 700; letter-spacing: -0.5px; }
-  .stat .n em { font-style: normal; color: var(--green); }
-  .stat .l { color: var(--muted-2); font-size: 13.5px; margin-top: 5px; }
-
-  /* screenshots */
-  .shot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin-top: 40px; }
-  .shot {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 13px; overflow: hidden;
-    transition: border-color .15s, transform .15s;
-  }
-  .shot:hover { border-color: #2c3945; transform: translateY(-2px); }
-  .shot img { display: block; width: 100%; height: auto; }
-  .shot .cap { padding: 15px 18px 17px; }
-  .shot .cap b { font-size: 15px; display: block; margin-bottom: 3px; }
-  .shot .cap span { color: var(--muted-2); font-size: 13.5px; }
-  .tag {
-    display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 700;
-    padding: 2px 9px; border-radius: 999px; margin-left: 8px; vertical-align: 2px;
-  }
-  .tag.ok { color: var(--green); border: 1px solid rgba(63,185,80,.4); }
-  .tag.bad { color: var(--red); border: 1px solid rgba(248,81,73,.4); }
-  .tag.warn { color: var(--amber); border: 1px solid rgba(210,153,34,.4); }
-
-  /* features */
-  .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 42px; }
-  .feat {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 13px;
-    padding: 24px 24px 26px; position: relative; overflow: hidden;
-  }
-  .feat::before {
-    content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(57,197,207,.35), transparent);
-  }
-  .feat .ico {
-    width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
-    background: rgba(57, 197, 207, 0.09); border: 1px solid rgba(57, 197, 207, 0.18);
-    font-size: 18px; margin-bottom: 15px;
-  }
-  .feat h3 { font-size: 16.5px; font-weight: 650; margin-bottom: 8px; }
-  .feat p { color: var(--muted); font-size: 14px; }
-  .feat p code { font-size: 12px; }
-
-  /* split section (runtime gate) */
-  .split { display: grid; grid-template-columns: 1fr 1.18fr; gap: 48px; align-items: center; }
-  .split .img-card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 13px; overflow: hidden;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.4);
-  }
-  .split .img-card img { display: block; width: 100%; height: auto; }
-  .checklist { list-style: none; margin-top: 22px; display: grid; gap: 12px; }
-  .checklist li { display: flex; gap: 11px; color: var(--muted); font-size: 15.5px; }
-  .checklist li b { color: var(--fg); font-weight: 600; }
-  .checklist .tick { color: var(--green); font-weight: 800; flex: none; }
-
-  /* playground band */
-  .band {
-    border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft);
-    background:
-      radial-gradient(700px 340px at 50% -60px, rgba(63, 185, 80, 0.10), transparent 70%),
-      linear-gradient(180deg, rgba(63,185,80,0.03), transparent);
-    text-align: center;
-  }
-  .band h2 { font-size: 31px; }
-  .band .lead { margin: 0 auto; }
-  .band .cta-row { justify-content: center; margin-top: 28px; margin-bottom: 0; }
-
-  /* gqf */
-  .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 40px; }
-  .level {
-    border: 1px solid var(--border); border-radius: 13px; padding: 22px;
-    background: linear-gradient(180deg, rgba(57,197,207,0.04), transparent 55%);
-  }
-  .level .lv { font-family: var(--mono); font-size: 20px; font-weight: 800; letter-spacing: 1px; }
-  .level .lv.g { color: var(--green); } .level .lv.c { color: var(--cyan); } .level .lv.w { color: var(--amber); }
-  .level h3 { font-size: 16px; margin: 6px 0 7px; }
-  .level p { color: var(--muted); font-size: 13.8px; }
-
-  /* packages */
-  .pkg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 26px; margin-top: 36px; }
-  .pkg {
-    display: flex; align-items: baseline; gap: 12px; padding: 11px 15px;
-    border: 1px solid var(--border-soft); border-radius: 9px; background: var(--panel);
-    font-size: 14px;
-  }
-  .pkg .n { font-family: var(--mono); font-size: 13px; color: var(--cyan); white-space: nowrap; }
-  .pkg .d { color: var(--muted-2); font-size: 13.2px; }
-
-  footer { border-top: 1px solid var(--border-soft); padding: 42px 0 56px; color: var(--muted-2); font-size: 14px; }
-  .foot { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
-  .foot .sp { margin-left: auto; font-family: var(--mono); font-size: 12.5px; }
-
-  @media (max-width: 960px) {
-    .hero-grid { grid-template-columns: 1fr; gap: 38px; }
-    .hero h1 { font-size: 40px; }
-    .feat-grid { grid-template-columns: 1fr 1fr; }
-    .shot-grid, .split { grid-template-columns: 1fr; }
-    .stat-grid { grid-template-columns: 1fr 1fr; gap: 30px; }
-    .levels { grid-template-columns: 1fr; }
-    .nav-links { display: none; }
-  }
-  @media (max-width: 620px) {
-    .feat-grid, .pkg-grid { grid-template-columns: 1fr; }
-    section { padding: 64px 0; }
-  }
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='4' y='4' width='40' height='40' rx='11' fill='%230d131a' stroke='%233fb950' stroke-width='3'/%3E%3Cpath d='M24 13v10.5M15.5 27.5h17' stroke='%2339c5cf' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='33.5' r='3.4' fill='%233fb950'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
 </head>
 <body>
 
 <nav>
   <div class="wrap nav-inner">
-    <a class="brand" href="#top">
+    <a class="brand" href="index.html" aria-current="page">
       <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <rect x="4" y="4" width="40" height="40" rx="11" stroke="url(#g1)" stroke-width="3.4"/>
         <path d="M24 13v10.5" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
@@ -246,10 +28,9 @@
       GenUI Gate
     </a>
     <div class="nav-links">
-      <a href="#see-it">See it work</a>
-      <a href="#cli">CLI</a>
-      <a href="#runtime-gate">Runtime gate</a>
-      <a href="#gqf">GQF</a>
+      <a href="cli.html">CLI</a>
+      <a href="runtime.html">Runtime</a>
+      <a href="gqf.html">GQF</a>
     </div>
     <div class="nav-cta">
       <a class="btn" href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
@@ -259,69 +40,73 @@
 </nav>
 
 <header class="hero" id="top">
+  <div class="hero-grid-bg"></div>
+  <div class="orb c"></div>
+  <div class="orb g"></div>
   <div class="wrap hero-grid">
     <div>
-      <span class="chip"><span class="dot-g"></span>M1 · deterministic by construction · Apache-2.0</span>
-      <h1>The quality gate for <span class="grad-text">agent-generated UI</span></h1>
-      <p class="sub">Agents emit UI declarations that hosts render directly. GenUI Gate answers —
+      <span class="chip rise" style="--d:0s"><span class="dot-g"></span>M1 · deterministic by construction · Apache-2.0</span>
+      <h1 class="rise" style="--d:.08s">The quality gate for <span class="grad-text">agent-generated UI</span></h1>
+      <p class="sub rise" style="--d:.16s">Agents emit UI declarations that hosts render directly. GenUI Gate answers —
       <b>before anything renders</b> — is this structure sound, how big is it, can it hurt the host,
       is it accessible? Deterministic audit, DoS-proof limits, shadow-mode policies, and a runtime
       gate with inert preview + rollback. <b>ESLint + Lighthouse for agent UI.</b></p>
-      <div class="cta-row">
+      <div class="cta-row rise" style="--d:.24s">
         <a class="btn primary big" href="playground/">Open the playground&nbsp;&nbsp;→</a>
         <a class="btn big" href="https://github.com/AH23333/GenUI-Gate">View source</a>
       </div>
-      <p class="install-line"><span class="p">$</span> npm i -g genui-audit&nbsp;&nbsp;<span style="color:var(--muted-2)"># same engine as the playground, in your terminal</span></p>
+      <p class="install-line rise" style="--d:.32s"><span class="p">$</span> npm i -g genui-audit&nbsp;&nbsp;<span style="color:var(--muted-2)"># same engine as the playground, in your terminal</span></p>
     </div>
-    <div class="terminal">
+    <div class="terminal rise" style="--d:.2s">
       <div class="term-bar">
         <span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span>
         <span class="term-title">genui-audit — zsh</span>
       </div>
-<pre><span class="p">$</span> genui-audit --policy security spec.json
-<span class="dim">Input: 5705 bytes (sha256 7b662fb0…)</span>
-Surface <span class="k">"gallery-invitation-builder"</span>
-  Components: 20, nodes: 20, max depth: 7
-  IR hash: 2efbebdc3dd09762…
-  Verdict: <span class="ok">pass</span>
-  Rule: sec-prompt-injection-text <span class="dim">×1 [shadow]</span>
-
-Overall: <span class="ok">PASS</span>
-<span class="p">$</span> <span class="dim">echo $?</span>  <span class="dim">→ 0</span>
-
-<span class="p">$</span> genui-audit too-deep.json
-Surface <span class="k">"too-deep"</span> <span class="bad">[blocked]</span>
-  Rule: limits.tree-depth (critical/block) ×1
-    depth 33 exceeds limit 32
-Overall: <span class="bad">BLOCK</span>  <span class="dim">exit 2 — the pipeline stops here</span></pre>
+<pre><span class="tl" style="--i:0"><span class="p">$</span> genui-audit --policy security spec.json</span>
+<span class="tl" style="--i:1"><span class="dim">Input: 5705 bytes (sha256 7b662fb0…)</span></span>
+<span class="tl" style="--i:2">Surface <span class="k">"gallery-invitation-builder"</span></span>
+<span class="tl" style="--i:3">  Components: 20, nodes: 20, max depth: 7</span>
+<span class="tl" style="--i:4">  IR hash: 2efbebdc3dd09762…</span>
+<span class="tl" style="--i:5">  Verdict: <span class="ok">pass</span></span>
+<span class="tl" style="--i:6">  Rule: sec-prompt-injection-text <span class="dim">×1 [shadow]</span></span>
+<span class="tl" style="--i:7"></span>
+<span class="tl" style="--i:8">Overall: <span class="ok">PASS</span></span>
+<span class="tl" style="--i:9"><span class="p">$</span> <span class="dim">echo $?</span>  <span class="dim">→ 0</span></span>
+<span class="tl" style="--i:10"></span>
+<span class="tl" style="--i:11"><span class="p">$</span> genui-audit too-deep.json</span>
+<span class="tl" style="--i:12">Surface <span class="k">"too-deep"</span> <span class="bad">[blocked]</span></span>
+<span class="tl" style="--i:13">  Rule: limits.tree-depth (critical/block) ×1</span>
+<span class="tl" style="--i:14">    depth 33 exceeds limit 32</span>
+<span class="tl" style="--i:15">Overall: <span class="bad">BLOCK</span>  <span class="dim">exit 2 — the pipeline stops here</span></span>
+<span class="tl" style="--i:16"><span class="p">$</span> <span class="cursor" aria-hidden="true"></span></span></pre>
     </div>
   </div>
 </header>
 
 <div class="stats">
   <div class="wrap stat-grid">
-    <div class="stat"><div class="n"><em>0.81</em> ms</div><div class="l">gate() p99 on a 500-node tree (5 ms budget)</div></div>
-    <div class="stat"><div class="n"><em>53</em></div><div class="l">official A2UI fixtures as digest-pinned goldens</div></div>
-    <div class="stat"><div class="n"><em>1089</em></div><div class="l">tests, incl. property tests + cross-platform goldens</div></div>
-    <div class="stat"><div class="n"><em>0</em></div><div class="l">runtime dependencies in the core pipeline</div></div>
+    <div class="stat reveal" style="--d:0s"><div class="n"><em>0.81</em> ms</div><div class="l">gate() p99 on a 500-node tree (5 ms budget)</div></div>
+    <div class="stat reveal" style="--d:.08s"><div class="n"><em>53</em></div><div class="l">official A2UI fixtures as digest-pinned goldens</div></div>
+    <div class="stat reveal" style="--d:.16s"><div class="n"><em>1089</em></div><div class="l">tests, incl. property tests + cross-platform goldens</div></div>
+    <div class="stat reveal" style="--d:.24s"><div class="n"><em>0</em></div><div class="l">runtime dependencies in the core pipeline</div></div>
   </div>
 </div>
 
 <section id="see-it">
   <div class="wrap">
-    <p class="eyebrow">See it work</p>
-    <h2>Measure first. Block what can hurt.<br>Never silently.</h2>
-    <p class="lead">Every violation carries an explainable trace — <code>ruleId</code>, node path, reason.
+    <p class="eyebrow reveal">See it work</p>
+    <h2 class="reveal" style="--d:.05s">Measure first. Block what can hurt.<br>Never silently.</h2>
+    <p class="lead reveal" style="--d:.1s">Every violation carries an explainable trace — <code>ruleId</code>, node path, reason.
     Policy packs run in <b>shadow mode</b>: hits are recorded, never block, until you promote them to enforce.</p>
     <div class="shot-grid">
-      <div class="shot">
+      <div class="shot reveal" style="--d:.1s">
         <img src="assets/playground-dark-pattern.png" alt="GenUI Gate playground auditing a dark-pattern spec: the fake-urgency rule hits in shadow mode, verdict stays PASS" loading="lazy">
         <div class="cap">
           <b>Dark-pattern detection <span class="tag warn">shadow</span></b>
           <span>"Hurry! Last chance to order today!" — fake urgency flagged (DSA/FTC-named patterns), measured without blocking.</span>
         </div>
       </div>
-      <div class="shot">
+      <div class="shot reveal" style="--d:.18s">
         <img src="assets/playground-blocked.png" alt="GenUI Gate playground blocking a 33-level deep component chain: limits.tree-depth critical violation, overall verdict BLOCK" loading="lazy">
         <div class="cap">
           <b>DoS hard caps <span class="tag bad">blocked</span></b>
@@ -332,134 +117,68 @@ Overall: <span class="bad">BLOCK</span>  <span class="dim">exit 2 — the pipeli
   </div>
 </section>
 
-<section id="cli" style="padding-top:0">
+<section id="pillars" style="padding-top:0">
   <div class="wrap">
-    <p class="eyebrow">The CLI</p>
-    <h2>One binary, every gate guarantee</h2>
-    <p class="lead"><code>genui-audit</code> audits an A2UI spec offline: text or JSON report, a single
-    self-contained HTML report (<code>--html</code>), CI annotations (<code>--github</code>), and
-    optional policy packs (<code>--policy security | a11y | dark-pattern | your.json</code>).
-    Exit codes are a contract: <b>0</b> passed · <b>1</b> usage error · <b>2</b> blocked.</p>
+    <p class="eyebrow reveal">Three layers, one gate</p>
+    <h2 class="reveal" style="--d:.05s">Audit it. Contain it. Prove it.</h2>
+    <p class="lead reveal" style="--d:.1s">One deterministic engine, three surfaces: a CLI for pipelines and agents,
+    a runtime for live hosts, and an open conformance standard that makes the guarantees checkable.</p>
     <div class="feat-grid">
-      <div class="feat">
+      <div class="feat reveal" style="--d:.05s">
         <div class="ico">⌘</div>
-        <h3>Protocol-agnostic, A2UI first</h3>
-        <p>A2UI v0.9.x and v1.0 wire formats — single messages, arrays, JSONL, example wrappers.
-        17 adapter issue codes with precise locations.</p>
+        <h3>The CLI</h3>
+        <p><code>genui-audit</code> audits an A2UI spec offline — text or JSON report, single-file HTML,
+        CI annotations, shadow-mode policy packs. Exit codes are a contract. MCP server included.</p>
+        <a class="more" href="cli.html">CLI deep dive <span class="ar">→</span></a>
       </div>
-      <div class="feat">
+      <div class="feat reveal" style="--d:.12s">
         <div class="ico">🛡</div>
-        <h3>DoS hard caps, fail-closed</h3>
-        <p>Tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — plus a tree-expansion
-        budget against billion-laughs shared-reference bombs.</p>
+        <h3>The runtime gate</h3>
+        <p>Proposals render inside an <code>inert</code> boundary until a human confirms. Hash-chained
+        transactions, tamper-evident history, time-travel debugging, one-click rollback.</p>
+        <a class="more" href="runtime.html">Runtime deep dive <span class="ar">→</span></a>
       </div>
-      <div class="feat">
-        <div class="ico">🧬</div>
-        <h3>Deterministic identity</h3>
-        <p>Strict JCS canonical JSON + sha256 in pure TypeScript. Same input, same IR hash, every
-        platform — locked by cross-platform goldens in CI.</p>
+      <div class="feat reveal" style="--d:.19s">
+        <div class="ico">📐</div>
+        <h3>The standard</h3>
+        <p><b>GQF</b> — the Generated UI Quality Framework: 28 requirements across determinism,
+        containment, arbitration and evidence, each with a machine-verifiable test method.</p>
+        <a class="more" href="gqf.html">Read the standard <span class="ar">→</span></a>
       </div>
-      <div class="feat">
-        <div class="ico">🌑</div>
-        <h3>Shadow-mode policies</h3>
-        <p>Baseline a11y, security (prompt injection, cloaked text) and dark-pattern packs — or your
-        own JSON policy document. Hits carry <code>shadow: true</code> and never block until promoted.</p>
-      </div>
-      <div class="feat">
-        <div class="ico">📄</div>
-        <h3>Single-file HTML report</h3>
-        <p>Inline styles, zero scripts, zero external resources, deterministic bytes — attach it to an
-        issue or host it anywhere; it renders identically offline.</p>
-      </div>
-      <div class="feat">
-        <div class="ico">🤖</div>
-        <h3>MCP server</h3>
-        <p><code>genui-audit-mcp</code> exposes the same audit to any MCP client. A blocked verdict is
-        an in-band <em>result</em> the agent reads and self-fixes — never a protocol error.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="runtime-gate" style="padding-top:0">
-  <div class="wrap split">
-    <div>
-      <p class="eyebrow">The runtime gate</p>
-      <h2>Preview inert.<br>Confirm outside.<br>Roll back anytime.</h2>
-      <p class="lead">Inside a live host, proposals render inside an <b><code>inert</code> boundary</b> —
-      visible but not interactive — until a human confirms. Rejected or reverted proposals never touched
-      the live tree.</p>
-      <ul class="checklist">
-        <li><span class="tick">✓</span><span><b>Pending-inert rendering</b> — "review before it goes live", enforced by the browser's native inert semantics (Playwright-verified).</span></li>
-        <li><span class="tick">✓</span><span><b>Tamper-evident history</b> — hash-chained proposals and a time-travel debugger core over commit snapshots.</span></li>
-        <li><span class="tick">✓</span><span><b>Agent action transactions</b> — <code>@genui/tx</code>: stage → commit → rollback for any agent action, with a forensic ledger.</span></li>
-        <li><span class="tick">✓</span><span><b>Zero network egress</b> — local metrics only: interaction classes, rollback accounting, false-green risk.</span></li>
-      </ul>
-    </div>
-    <div class="img-card">
-      <img src="assets/demo-pending-inert.png" alt="GenUI Gate closed-loop demo: a proposal previewed inside an inert boundary with a Pending review badge, confirm and revert controls, and a local devtools metrics panel" loading="lazy">
     </div>
   </div>
 </section>
 
 <section class="band" style="padding:76px 0">
   <div class="wrap">
-    <p class="eyebrow">Zero install</p>
-    <h2>Try it in your browser right now</h2>
-    <p class="lead">The playground runs the exact same audit pipeline as the CLI — entirely client-side.
+    <p class="eyebrow reveal">Zero install</p>
+    <h2 class="reveal" style="--d:.05s">Try it in your browser right now</h2>
+    <p class="lead reveal" style="--d:.1s">The playground runs the exact same audit pipeline as the CLI — entirely client-side.
     Paste an A2UI spec, pick a policy pack, get the report. Zero network after page load; the same input
     always produces the same report, on any machine. One click exports the byte-identical HTML report.</p>
-    <div class="cta-row">
+    <div class="cta-row reveal" style="--d:.15s">
       <a class="btn primary big" href="playground/">Open the playground&nbsp;&nbsp;→</a>
     </div>
   </div>
 </section>
 
-<section id="gqf" style="padding-top:0">
+<section id="packages" style="padding-top:0">
   <div class="wrap">
-    <p class="eyebrow">The standard</p>
-    <h2>GQF — an open conformance standard for GenUI governance</h2>
-    <p class="lead">The guarantees above are written down as the <b>Generated UI Quality Framework</b>:
-    28 requirements across determinism, verdict vocabulary, input containment, arbitration, failure
-    behavior, evidence and privacy — each with a <b>machine-verifiable</b> test method. Conformance is a
-    passing test run, not a self-assertion.</p>
-    <div class="levels">
-      <div class="level">
-        <div class="lv g">GQF-A</div>
-        <h3>Safe</h3>
-        <p>Deterministic verdicts, input containment, fail-closed behavior — the floor every host needs.</p>
-      </div>
-      <div class="level">
-        <div class="lv c">GQF-AA</div>
-        <h3>Governed</h3>
-        <p>Arbitration, idempotency, evidence trails — the gate is accountable for what it let through.</p>
-      </div>
-      <div class="level">
-        <div class="lv w">GQF-AAA</div>
-        <h3>Accountable</h3>
-        <p>Signed attestations, rollback guarantees, observability with privacy — provable after the fact.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section style="padding-top:0">
-  <div class="wrap">
-    <p class="eyebrow">The packages</p>
-    <h2>Monorepo, one philosophy</h2>
+    <p class="eyebrow reveal">The packages</p>
+    <h2 class="reveal" style="--d:.05s">Monorepo, one philosophy</h2>
     <div class="pkg-grid">
-      <div class="pkg"><span class="n">genui-audit</span><span class="d">the CLI — published on npm</span></div>
-      <div class="pkg"><span class="n">genui-audit-mcp</span><span class="d">MCP server (JSON-RPC over stdio, zero-dep)</span></div>
-      <div class="pkg"><span class="n">@genui/ir</span><span class="d">IR model, canonical JSON, pure-TS sha256</span></div>
-      <div class="pkg"><span class="n">@genui/gate</span><span class="d">limits → schema/whitelist → budget → policy → fix</span></div>
-      <div class="pkg"><span class="n">@genui/policy</span><span class="d">policy compilation + baseline packs (shadow)</span></div>
-      <div class="pkg"><span class="n">@genui/session</span><span class="d">backpressure queue + proposal state machine</span></div>
-      <div class="pkg"><span class="n">@genui/gate-react</span><span class="d">pending-inert rendering layer</span></div>
-      <div class="pkg"><span class="n">@genui/timetravel</span><span class="d">time-travel debugger core</span></div>
-      <div class="pkg"><span class="n">@genui/tx</span><span class="d">hash-chained agent action transactions</span></div>
-      <div class="pkg"><span class="n">@genui/adapter-a2ui</span><span class="d">A2UI streams → IR (official corpus goldens)</span></div>
-      <div class="pkg"><span class="n">@genui/attest</span><span class="d">ed25519-signed verdict attestations</span></div>
-      <div class="pkg"><span class="n">@genui/bench</span><span class="d">GenUI-Bench: deterministic repair-track benchmark</span></div>
+      <div class="pkg reveal" style="--d:0s"><span class="n">genui-audit</span><span class="d">the CLI — published on npm</span></div>
+      <div class="pkg reveal" style="--d:.03s"><span class="n">genui-audit-mcp</span><span class="d">MCP server (JSON-RPC over stdio, zero-dep)</span></div>
+      <div class="pkg reveal" style="--d:.06s"><span class="n">@genui/ir</span><span class="d">IR model, canonical JSON, pure-TS sha256</span></div>
+      <div class="pkg reveal" style="--d:.09s"><span class="n">@genui/gate</span><span class="d">limits → schema/whitelist → budget → policy → fix</span></div>
+      <div class="pkg reveal" style="--d:.12s"><span class="n">@genui/policy</span><span class="d">policy compilation + baseline packs (shadow)</span></div>
+      <div class="pkg reveal" style="--d:.15s"><span class="n">@genui/session</span><span class="d">backpressure queue + proposal state machine</span></div>
+      <div class="pkg reveal" style="--d:.18s"><span class="n">@genui/gate-react</span><span class="d">pending-inert rendering layer</span></div>
+      <div class="pkg reveal" style="--d:.21s"><span class="n">@genui/timetravel</span><span class="d">time-travel debugger core</span></div>
+      <div class="pkg reveal" style="--d:.24s"><span class="n">@genui/tx</span><span class="d">hash-chained agent action transactions</span></div>
+      <div class="pkg reveal" style="--d:.27s"><span class="n">@genui/adapter-a2ui</span><span class="d">A2UI streams → IR (official corpus goldens)</span></div>
+      <div class="pkg reveal" style="--d:.3s"><span class="n">@genui/attest</span><span class="d">ed25519-signed verdict attestations</span></div>
+      <div class="pkg reveal" style="--d:.33s"><span class="n">@genui/bench</span><span class="d">GenUI-Bench: deterministic repair-track benchmark</span></div>
     </div>
   </div>
 </section>
