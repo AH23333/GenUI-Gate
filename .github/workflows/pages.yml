@@ -9,7 +9,7 @@ on:
       - "pnpm-lock.yaml"
   workflow_dispatch:
 
-# Avoid overlapping deployments; the in-flight run wins.
+# Avoid overlapping deployments; the newest run wins, in-flight ones are cancelled.
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -44,8 +44,13 @@ jobs:
 
       - name: Check Pages enablement
         id: pages-check
+        # Authenticated on purpose: the anonymous api.github.com bucket (60 req/h
+        # per IP) is chronically exhausted - GitHub-hosted runners share egress
+        # IPs across all of Actions. A rate-limited 403 would read as
+        # "not enabled" and silently skip an enabled deployment. The job's
+        # GITHUB_TOKEN (pages: write implies read) gets the installation bucket.
         run: |
-          status=$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages")
+          status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages")
           echo "status=${status}" >> "$GITHUB_OUTPUT"
           if [ "$status" = "200" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
