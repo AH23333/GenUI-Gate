@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
     paths:
+      - "site/**"
       - "packages/playground/**"
       - ".github/workflows/pages.yml"
       - "pnpm-lock.yaml"
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: playground (GitHub Pages)
+    name: site + playground (GitHub Pages)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -41,6 +42,15 @@ jobs:
 
       - name: Build playground
         run: pnpm --filter @genui/playground build
+
+      - name: Assemble site
+        # Landing page at the root (site/index.html + committed promo assets),
+        # the playground at /playground/ - the landing links to it relatively.
+        run: |
+          mkdir -p _site/playground _site/assets
+          cp site/index.html _site/index.html
+          cp site/assets/*.png _site/assets/
+          cp -r packages/playground/dist/. _site/playground/
 
       - name: Check Pages enablement
         id: pages-check
@@ -68,7 +78,7 @@ jobs:
         if: steps.pages-check.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: packages/playground/dist
+          path: _site
 
       - name: Deploy to GitHub Pages
         if: steps.pages-check.outputs.enabled == 'true'

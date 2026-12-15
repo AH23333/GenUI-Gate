@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GenUI Gate hero</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #0b0f14;
+    color: #e6edf3;
+    position: relative;
+  }
+  .bg-glow {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(720px 420px at 78% 18%, rgba(57, 197, 207, 0.13), transparent 65%),
+      radial-gradient(640px 400px at 18% 88%, rgba(63, 185, 80, 0.11), transparent 65%);
+  }
+  .bg-grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(139, 152, 165, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(139, 152, 165, 0.055) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(900px 560px at 50% 45%, #000 30%, transparent 78%);
+  }
+  .wrap {
+    position: relative; width: 1280px; height: 640px;
+    display: flex; align-items: center; gap: 44px;
+    padding: 0 72px;
+  }
+  .left { flex: 1.06; }
+  .brand { display: flex; align-items: center; gap: 13px; margin-bottom: 26px; }
+  .mark { width: 42px; height: 42px; flex: none; }
+  .brand-name { font-size: 23px; font-weight: 650; letter-spacing: 0.2px; }
+  .brand-name span { color: #8b98a5; font-weight: 450; }
+  h1 {
+    font-size: 55px; line-height: 1.1; font-weight: 750; letter-spacing: -1.2px;
+    margin-bottom: 20px;
+  }
+  h1 .grad {
+    background: linear-gradient(92deg, #3fb950 12%, #39c5cf 88%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub {
+    font-size: 20.5px; line-height: 1.5; color: #a9b4bf; max-width: 560px;
+    margin-bottom: 30px; font-weight: 380;
+  }
+  .sub strong { color: #d7dee6; font-weight: 560; }
+  .badges { display: flex; flex-wrap: wrap; gap: 10px; }
+  .badge {
+    font-size: 14.5px; font-weight: 560; letter-spacing: 0.2px;
+    padding: 7px 15px; border-radius: 999px;
+    border: 1px solid #26303b; background: #10161e; color: #b8c2cd;
+  }
+  .badge.g { color: #3fb950; border-color: rgba(63, 185, 80, 0.38); }
+  .badge.c { color: #39c5cf; border-color: rgba(57, 197, 207, 0.36); }
+  .terminal {
+    flex: 1; background: #0d131a; border: 1px solid #1f2933; border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(57, 197, 207, 0.05);
+    overflow: hidden;
+  }
+  .term-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px; background: #10161e; border-bottom: 1px solid #1a222c;
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #212a34; }
+  .dot.r { background: #e5534b; } .dot.y { background: #d29922; } .dot.gn { background: #2ea043; }
+  .term-title { margin-left: 8px; font-size: 13.5px; color: #6e7b87; font-weight: 500; }
+  pre {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+    font-size: 16px; line-height: 1.62; padding: 22px 26px 26px; color: #9aa7b3;
+    white-space: pre;
+  }
+  .p { color: #e6edf3; } .ok { color: #3fb950; font-weight: 700; }
+  .dim { color: #5c6873; } .k { color: #39c5cf; }
+  .cursor { display: inline-block; width: 9px; height: 18px; background: #39c5cf; vertical-align: -3px; }
+</style>
+</head>
+<body>
+<div class="bg-glow"></div>
+<div class="bg-grid"></div>
+<div class="wrap">
+  <div class="left">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="40" height="40" rx="11" stroke="url(#g1)" stroke-width="3.4"/>
+        <path d="M24 13v10.5" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M15.5 27.5h17" stroke="url(#g1)" stroke-width="3.4" stroke-linecap="round"/>
+        <circle cx="24" cy="33.5" r="3.4" fill="#3fb950"/>
+        <defs>
+          <linearGradient id="g1" x1="6" y1="42" x2="42" y2="6">
+            <stop stop-color="#3fb950"/><stop offset="1" stop-color="#39c5cf"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div class="brand-name">GenUI&nbsp;Gate <span>/ genui-audit</span></div>
+    </div>
+    <h1>The quality gate for <span class="grad">agent-generated&nbsp;UI</span></h1>
+    <p class="sub">Deterministic audit, DoS-proof limits, shadow-mode policies and a
+    runtime gate for A2UI — <strong>ESLint + Lighthouse for agent UI</strong>, plus
+    preview-inert-confirm rollback before anything goes live.</p>
+    <div class="badges">
+      <span class="badge g">npm genui-audit</span>
+      <span class="badge">Apache-2.0</span>
+      <span class="badge">zero telemetry</span>
+      <span class="badge c">deterministic by construction</span>
+    </div>
+  </div>
+  <div class="terminal">
+    <div class="term-bar">
+      <span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span>
+      <span class="term-title">genui-audit — zsh</span>
+    </div>
+<pre><span class="p">$</span> genui-audit --policy security spec.json
+<span class="dim">Input: 5705 bytes · sha256 7b662f…</span>
+Surface <span class="k">"gallery-invitation-builder"</span>
+  Components: 20 · nodes: 20 · max depth: 7
+  IR hash: 2efbebdc…  <span class="dim">same input, same hash — every platform</span>
+  Rule: sec-prompt-injection-text  <span class="dim">×1 [shadow]</span>
+  Verdict: <span class="ok">pass</span>
+
+Overall: <span class="ok">PASS</span>
+<span class="p">$</span> <span class="cursor"></span></pre>
+  </div>
+</div>
+</body>
+</html>

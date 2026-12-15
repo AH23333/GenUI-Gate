@@ -9,9 +9,7 @@ Agents increasingly emit UI declarations (A2UI and friends) that hosts render di
 
 > Status: M1 (embeddable runtime gate). Internal design docs are Chinese for now; English docs land with the 0.x releases.
 
-<!-- Demo GIF lands here once recorded:
-![genui-audit demo](docs/demo.gif)
--->
+![GenUI Gate](site/assets/hero.png)
 
 ## The CLI in 30 seconds
 
@@ -122,7 +120,9 @@ Want to see it without installing anything? The repository ships a static in-bro
 pnpm playground   # http://localhost:4175
 ```
 
-Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. One click exports it as a single self-contained HTML file — byte-identical to `genui-audit --html`. The page is also CI-built and (once GitHub Pages is enabled) auto-deployed from `packages/playground`.
+Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. One click exports it as a single self-contained HTML file — byte-identical to `genui-audit --html`. The page is also CI-built and (once GitHub Pages is enabled) auto-deployed from `packages/playground`, behind a project landing page (`site/`).
+
+![GenUI Gate playground: a fake-urgency dark pattern hit recorded in shadow mode, verdict stays PASS](site/assets/playground-dark-pattern.png)
 
 ## What it checks
 
@@ -146,6 +146,8 @@ The CLI audits a spec offline; the runtime gate does the same job inside a host 
 - **`@genui/timetravel`** — the time-travel debugger core: a tamper-evident commit timeline over session snapshots (per-entry hash re-verification), arbitrary two-point tree diffs, and step-by-step forward/backward replay. Pure functions, JSON-serializable output — ready for MCP tools and devtools panels.
 - **`@genui/gate-react`** — pending-inert rendering: proposals render inside an `inert` boundary ("review before it goes live"), `GateSurface` composes applied / staged / denied states, confirmation happens outside the inert zone. Controller is React-free and testable headlessly.
 - **`@genui/demo-app`** — a closed-loop demo: propose → gate → inert preview → confirm → revert, with a local devtools panel (`pnpm demo` → http://localhost:4173). Zero telemetry, verified.
+
+![GenUI Gate closed-loop demo: a proposal previewed inside an inert boundary before it goes live](site/assets/demo-pending-inert.png)
 
 Runtime packages currently run from the repo; they ship to npm once the API stabilizes.
 
@@ -199,6 +201,7 @@ packages/
    e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
    playground/       @genui/playground static in-browser audit page (zero network, esbuild bundle; pnpm playground)
 scripts/            bench-gate / bench-session (A6 budget benches)
+site/               landing page + promo assets (GitHub Pages; assets regenerable via packages/e2e/scripts/shoot-assets.mjs)
 docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
 ```
 
