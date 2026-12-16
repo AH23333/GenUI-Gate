@@ -1,0 +1,350 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { generateAttestationKeyPair } from '../../attest/src/index';
+import { buildAuditBundle } from '../../audit/src/attest';
+import { runAudit } from '../../audit/src/analyze';
+import type { AuditReport } from '../../audit/src/types';
+import { evaluatePolicy } from '../../policy/src/index';
+import { inspectLedger } from '../../tx/src/index';
+import {
+  CATALOG_TOOL_NAME,
+  GANP_PROTOCOL_VERSIONS,
+  HELLO_TOOL_NAME,
+  MAX_SPEC_BYTES,
+  TOOL_NAME,
+  VERIFY_TOOL_NAME,
+  handleMcpLine,
+  type McpServerDeps,
+} from '../src/server';
+import { POLICY_PACKS, verifyWithPolicy } from '../src/wiring';
+import type { JsonRpcErrorResponse, JsonRpcResponse, JsonRpcSuccessResponse, McpToolsCallResult, McpToolsListResult } from '../src/types';
+
+/**
+ * GANP v0.1 reference-binding tests: genui_hello / genui_catalog / genui_verify
+ * against docs/ganp/GANP-v0.1.md — the conformance matrix of the MCP binding
+ * (fail-closed negotiation F1, capability gating F2, limits F3, in-band verify
+ * results B1, hash pinning E1, stateless repair-loop prerequisite R2).
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const PASSING_SPEC = readFileSync(
+  join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official', 'basic-v1', '00_simple-text.json'),
+  'utf8',
+);
+
+const keyPair = generateAttestationKeyPair();
+const otherKeyPair = generateAttestationKeyPair();
+
+const GATE_VERSION = 'test-gate-0.1';
+
+const signingRun = runAudit(PASSING_SPEC);
+const bundle = buildAuditBundle(signingRun, {
+  gateVersion: GATE_VERSION,
+  privateKeyPem: keyPair.privateKeyPem,
+});
+
+const compiledA11y = POLICY_PACKS['a11y'];
+const policyRun = runAudit(PASSING_SPEC, {
+  policy: (ir) => evaluatePolicy(compiledA11y, ir),
+  policyMeta: { policyHash: compiledA11y.policyHash, ruleCount: compiledA11y.rules.length },
+});
+const policyBundle = buildAuditBundle(policyRun, {
+  gateVersion: GATE_VERSION,
+  privateKeyPem: keyPair.privateKeyPem,
+  policyHash: compiledA11y.policyHash,
+});
+
+const deps: McpServerDeps = {
+  serverName: 'ganp-test-server',
+  serverVersion: '0.0.1-test',
+  maxSpecBytes: MAX_SPEC_BYTES,
+  auditSpec: (raw) => runAudit(raw).report,
+  inspectLedger,
+  verifyBundle: verifyWithPolicy,
+};
+
+function send(payload: unknown): JsonRpcResponse | undefined {
+  return handleMcpLine(JSON.stringify(payload), deps);
+}
+
+function expectOk(response: JsonRpcResponse | undefined): JsonRpcSuccessResponse {
+  if (response === undefined || 'error' in response) {
+    throw new Error(`expected a success response, got ${JSON.stringify(response)}`);
+  }
+  return response;
+}
+
+function expectError(response: JsonRpcResponse | undefined): JsonRpcErrorResponse {
+  if (response === undefined || !('error' in response)) {
+    throw new Error(`expected an error response, got ${JSON.stringify(response)}`);
+  }
+  return response;
+}
+
+function callTool(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const ok = expectOk(
+    send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  );
+  if (!('content' in ok.result)) {
+    throw new Error(`expected a tools/call result, got ${JSON.stringify(ok.result)}`);
+  }
+  const call = ok.result as McpToolsCallResult;
+  const text = call.content[0];
+  if (text === undefined || text.type !== 'text') {
+    throw new Error(`expected text content, got ${JSON.stringify(call.content)}`);
+  }
+  return JSON.parse(text.text) as Record<string, unknown>;
+}
+
+function callToolError(name: string, args: Record<string, unknown>): JsonRpcErrorResponse {
+  return expectError(
+    send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  );
+}
+
+describe('GANP hello (genui_hello)', () => {
+  it('negotiates 0.1 and returns capabilities and limits (GANP-A hello contract)', () => {
+    const payload = callTool(HELLO_TOOL_NAME, { protocolVersions: ['9.9', '0.1'] });
+    expect(payload).toEqual({
+      protocolVersion: '0.1',
+      gate: { name: 'ganp-test-server', version: '0.0.1-test' },
+      capabilities: {
+        catalog: false,
+        policies: ['a11y', 'security', 'dark-pattern'],
+        verify: true,
+        ledger: true,
+      },
+      limits: { maxSpecBytes: MAX_SPEC_BYTES, maxLedgerBytes: MAX_SPEC_BYTES },
+    });
+  });
+
+  it('is deterministic: identical calls yield identical responses (GANP-D1)', () => {
+    const first = send({ jsonrpc: '2.0', id: 'a', method: 'tools/call', params: { name: HELLO_TOOL_NAME, arguments: { protocolVersions: GANP_PROTOCOL_VERSIONS } } });
+    const second = send({ jsonrpc: '2.0', id: 'a', method: 'tools/call', params: { name: HELLO_TOOL_NAME, arguments: { protocolVersions: GANP_PROTOCOL_VERSIONS } } });
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  });
+
+  it('fails closed on an empty version intersection with unsupported-version (GANP-F1)', () => {
+    const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: ['9.9', '0.2'] });
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('unsupported-version');
+    expect(res.error.message).toContain('0.1');
+  });
+
+  it('rejects a missing, empty, or non-string protocolVersions array with -32602', () => {
+    for (const bad of [undefined, [], ['0.1', 1], [''], '0.1']) {
+      const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: bad });
+      expect(res.error.code).toBe(-32602);
+      expect(res.error.message).toContain('protocolVersions');
+    }
+  });
+
+  it('accepts an optional agent identity object', () => {
+    const payload = callTool(HELLO_TOOL_NAME, {
+      protocolVersions: ['0.1'],
+      agent: { name: 'test-agent', version: '1.2.3' },
+    });
+    expect(payload['protocolVersion']).toBe('0.1');
+  });
+
+  it('rejects a non-object agent with -32602', () => {
+    const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: ['0.1'], agent: 'test-agent' });
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('agent');
+  });
+});
+
+describe('GANP catalog (genui_catalog)', () => {
+  it('refuses the message per the declared catalog: false capability (GANP-F2)', () => {
+    const res = callToolError(CATALOG_TOOL_NAME, {});
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('unsupported-capability');
+    expect(res.error.message).toContain('catalog: false');
+  });
+
+  it('keeps the hello capability declaration and the refusal consistent', () => {
+    const payload = callTool(HELLO_TOOL_NAME, { protocolVersions: ['0.1'] });
+    const capabilities = payload['capabilities'] as Record<string, unknown>;
+    expect(capabilities['catalog']).toBe(false);
+    const res = callToolError(CATALOG_TOOL_NAME, {});
+    expect(res.error.message).toContain('unsupported-capability');
+  });
+});
+
+describe('GANP verify (genui_verify)', () => {
+  it('verifies a bundle signature-only: in-band ok, verdict not re-checked', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, { bundle, publicKey: keyPair.publicKeyPem });
+    expect(payload).toEqual({
+      ok: true,
+      verifiedCount: bundle.attestations.length,
+      gateVersion: GATE_VERSION,
+      inputSha256: null,
+      verdictChecked: false,
+    });
+    expect(bundle.attestations.length).toBeGreaterThan(0);
+  });
+
+  it('accepts the bundle as JSON text and matches the object form exactly', () => {
+    const asText = callTool(VERIFY_TOOL_NAME, {
+      bundle: JSON.stringify(bundle),
+      publicKey: keyPair.publicKeyPem,
+    });
+    const asObject = callTool(VERIFY_TOOL_NAME, { bundle, publicKey: keyPair.publicKeyPem });
+    expect(asText).toEqual(asObject);
+  });
+
+  it('reports non-JSON bundle text in-band as bad-format (GANP-B1)', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, { bundle: '{not json', publicKey: keyPair.publicKeyPem });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('bad-format');
+    expect(typeof payload['message']).toBe('string');
+  });
+
+  it('reports a wrong key in-band as bad-signature', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, { bundle, publicKey: otherKeyPair.publicKeyPem });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('bad-signature');
+  });
+
+  it('re-runs the audit with spec: verdict checked, input hash pinned (GANP-E1)', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: PASSING_SPEC,
+    });
+    expect(payload['ok']).toBe(true);
+    expect(payload['verdictChecked']).toBe(true);
+    expect(payload['inputSha256']).toBe(signingRun.report.inputSha256);
+    expect(signingRun.report.inputSha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('reports a different spec in-band as input-mismatch', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: `${PASSING_SPEC}\n`,
+    });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('input-mismatch');
+  });
+
+  it('verifies a policy-signed bundle with spec and the policy pack name', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle: policyBundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: PASSING_SPEC,
+      policy: 'a11y',
+    });
+    expect(payload['ok']).toBe(true);
+    expect(payload['verdictChecked']).toBe(true);
+    expect(payload['inputSha256']).toBe(policyRun.report.inputSha256);
+  });
+
+  it('fails closed on a policy-signed bundle with spec but no policy: policy-required', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle: policyBundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: PASSING_SPEC,
+    });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('policy-required');
+  });
+
+  it('reports a policy argument on an unsigned bundle as policy-mismatch', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: PASSING_SPEC,
+      policy: 'a11y',
+    });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('policy-mismatch');
+  });
+
+  it('rejects an oversize bundle text with -32602 before deep processing (GANP-F3)', () => {
+    const oversize = `{"pad":"${'x'.repeat(MAX_SPEC_BYTES)}"}`;
+    const res = callToolError(VERIFY_TOOL_NAME, { bundle: oversize, publicKey: keyPair.publicKeyPem });
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('over the');
+  });
+
+  it('rejects a missing publicKey, a bad policy name, and a non-object bundle with -32602', () => {
+    const missingKey = callToolError(VERIFY_TOOL_NAME, { bundle });
+    expect(missingKey.error.code).toBe(-32602);
+    expect(missingKey.error.message).toContain('publicKey');
+
+    const badPolicy = callToolError(VERIFY_TOOL_NAME, {
+      bundle,
+      publicKey: keyPair.publicKeyPem,
+      policy: 'not-a-pack',
+    });
+    expect(badPolicy.error.code).toBe(-32602);
+    expect(badPolicy.error.message).toContain('policy');
+
+    const badBundle = callToolError(VERIFY_TOOL_NAME, { bundle: 42, publicKey: keyPair.publicKeyPem });
+    expect(badBundle.error.code).toBe(-32602);
+    expect(badBundle.error.message).toContain('bundle');
+  });
+
+  it('maps an unparseable public key (caller problem, fail-loud in @genui/attest) to -32602', () => {
+    const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: 'not a pem' });
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('cannot verify');
+  });
+});
+
+describe('GANP statelessness (GANP-R2 prerequisite)', () => {
+  it('serves audit, verify, and hello in any order without a prior hello (not-negotiated never fires)', () => {
+    const verified = callTool(VERIFY_TOOL_NAME, { bundle, publicKey: keyPair.publicKeyPem });
+    expect(verified['ok']).toBe(true);
+
+    const ok = expectOk(
+      send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: TOOL_NAME, arguments: { spec: PASSING_SPEC } } }),
+    );
+    const call = ok.result as McpToolsCallResult;
+    const report = JSON.parse(call.content[0]!.text) as AuditReport;
+    expect(report.parseError).toBe(false);
+
+    const hello = callTool(HELLO_TOOL_NAME, { protocolVersions: ['0.1'] });
+    expect(hello['protocolVersion']).toBe('0.1');
+  });
+});
+
+describe('GANP tools/list binding surface', () => {
+  it('exposes the three new tools with JSON Schemas alongside the existing two', () => {
+    const ok = expectOk(send({ jsonrpc: '2.0', id: 'l', method: 'tools/list' }));
+    const list = ok.result as McpToolsListResult;
+    const byName = new Map(list.tools.map((tool) => [tool.name, tool]));
+
+    const hello = byName.get(HELLO_TOOL_NAME);
+    expect(hello).toBeDefined();
+    expect(hello!.description.length).toBeGreaterThan(20);
+    expect(hello!.inputSchema).toEqual({
+      type: 'object',
+      properties: {
+        protocolVersions: { type: 'array', items: { type: 'string' }, description: expect.any(String) },
+        agent: { type: 'object', description: expect.any(String) },
+      },
+      required: ['protocolVersions'],
+    });
+
+    const catalog = byName.get(CATALOG_TOOL_NAME);
+    expect(catalog).toBeDefined();
+    expect(catalog!.inputSchema).toEqual({ type: 'object', properties: {}, required: [] });
+
+    const verify = byName.get(VERIFY_TOOL_NAME);
+    expect(verify).toBeDefined();
+    expect(verify!.inputSchema).toEqual({
+      type: 'object',
+      properties: {
+        bundle: { type: 'object', description: expect.any(String) },
+        publicKey: { type: 'string', description: expect.any(String) },
+        spec: { type: 'string', description: expect.any(String) },
+        policy: { type: 'string', description: expect.any(String) },
+      },
+      required: ['bundle', 'publicKey'],
+    });
+  });
+});

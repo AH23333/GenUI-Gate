@@ -208,7 +208,7 @@ The agent↔gate conversation is written down as a transport-agnostic protocol: 
 - Five messages: `hello` (capability/limit exchange, fail-closed version negotiation), `catalog` (generation bounded by data), `audit` (structured verdict + the repair loop), `verify` (in-band proof verification), `ledger` (hash-chain forensics with witnessed-tip comparison).
 - Three conformance levels — **GANP-A (Audit loop) / GANP-B (Negotiated generation) / GANP-C (Accountable loop)**; 14 stable requirements, each with a stated verification method.
 - The entire v0.1 surface is published as data ([`docs/ganp/messages.json`](docs/ganp/messages.json)) — messages, closed cause-code sets, requirement index — and validated by the test suite on every run (the schema-drift test of GANP-V2).
-- The MCP server is the reference binding: `audit_a2ui_spec` and `tx_ledger_inspect` already implement the `audit` and `ledger` messages; `genui_hello` / `genui_catalog` / `genui_verify` are the planned v0.1 conformance tools.
+- The MCP server is the reference binding and implements all five messages: `audit_a2ui_spec` (`audit`), `tx_ledger_inspect` (`ledger`), and the GANP tools `genui_hello` / `genui_catalog` / `genui_verify` — this gate honestly declares `catalog: false` and refuses `genui_catalog` per GANP-F2.
 
 ## GenUI-Bench
 
@@ -254,7 +254,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1255 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1278 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)

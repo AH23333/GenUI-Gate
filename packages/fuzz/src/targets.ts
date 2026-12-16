@@ -16,7 +16,9 @@ import { compilePolicy, PolicyCompileError, type PolicyDocument } from '@genui/p
 import { PendingFrameQueue } from '@genui/session';
 import { inspectLedger, TxLedger, TxSession, verifyChain, type TxLedgerEntry } from '@genui/tx';
 import { audit, auditExitCode } from '../../audit/src/analyze';
+import { verifyAuditBundle } from '../../audit/src/attest';
 import { renderJson } from '../../audit/src/report';
+import { generateAttestationKeyPair } from '../../attest/src/index';
 import { handleMcpLine, MAX_SPEC_BYTES, type McpServerDeps } from '../../mcp/src/server';
 import { InvariantViolation, type FuzzInput, type FuzzTarget } from './runner';
 
@@ -77,12 +79,16 @@ function coerceIrNode(value: unknown, depth: number, id: string): IRNode {
   return { id, type, props, slots };
 }
 
+/** Verify-side fuzz key: the only never-throws requirement is a parseable constant PEM. */
+const VERIFY_KEY_PAIR = generateAttestationKeyPair();
+
 const MCP_DEPS: McpServerDeps = {
   serverName: 'genui-fuzz',
   serverVersion: '0.0.0',
   maxSpecBytes: MAX_SPEC_BYTES,
   auditSpec: (raw) => audit(raw),
   inspectLedger,
+  verifyBundle: (bundle) => verifyAuditBundle(bundle, { publicKeyPem: VERIFY_KEY_PAIR.publicKeyPem }),
 };
 
 /** Every fuzz target, in stable registry order. */

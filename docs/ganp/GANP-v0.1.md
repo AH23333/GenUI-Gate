@@ -221,9 +221,9 @@ Each GANP message maps to one MCP tool. Tool names are binding-level:
 |---|---|---|
 | `audit` | `audit_a2ui_spec` | implemented |
 | `ledger` | `tx_ledger_inspect` | implemented |
-| `hello` | `genui_hello` | planned (v0.1 conformance work) |
-| `catalog` | `genui_catalog` | planned (v0.1 conformance work) |
-| `verify` | `genui_verify` | planned (v0.1 conformance work) |
+| `hello` | `genui_hello` | implemented |
+| `catalog` | `genui_catalog` | implemented (refused: this gate declares `catalog: false` — GANP-F2) |
+| `verify` | `genui_verify` | implemented |
 
 MCP carries its own `initialize`; GANP `hello` rides as a tool so capabilities and limits stay protocol-visible regardless of transport. In-band results are tool results (a blocked report is a normal tool result); protocol violations surface as JSON-RPC errors — matching the reference server's existing discipline.
 

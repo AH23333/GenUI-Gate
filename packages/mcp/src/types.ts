@@ -22,8 +22,10 @@ export interface McpInitializeResult {
 }
 
 export interface McpToolPropertySchema {
-  type: 'string';
+  type: 'string' | 'object' | 'array';
   description: string;
+  /** Present iff type is 'array': the schema of each item. */
+  items?: { type: 'string' };
 }
 
 /** JSON Schema (subset) describing a tool's arguments. */

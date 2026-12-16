@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { audit } from '../../audit/src/analyze';
 import type { AuditReport } from '../../audit/src/types';
 import { TxLedger, inspectLedger } from '../../tx/src/index';
 import type { LedgerInspection, TxLedgerEntry } from '../../tx/src/index';
+import { POLICY_PACKS, auditWithPolicy, verifyWithPolicy } from '../src/wiring';
 import {
   DEFAULT_PROTOCOL_VERSION,
   LEDGER_TOOL_NAME,
@@ -76,14 +76,16 @@ const stubDeps: McpServerDeps = {
   maxSpecBytes: MAX_SPEC_BYTES,
   auditSpec: () => STUB_REPORT,
   inspectLedger: (input: unknown) => inspectLedger(input),
+  verifyBundle: () => ({ ok: false, reason: 'bad-format', message: 'stub verify' }),
 };
 
 const realDeps: McpServerDeps = {
   serverName: 'real-server',
   serverVersion: '0.0.0-test',
   maxSpecBytes: MAX_SPEC_BYTES,
-  auditSpec: (raw) => audit(raw),
+  auditSpec: auditWithPolicy,
   inspectLedger: (input: unknown) => inspectLedger(input),
+  verifyBundle: verifyWithPolicy,
 };
 
 function send(payload: unknown, deps: McpServerDeps = stubDeps): JsonRpcResponse | undefined {
@@ -182,9 +184,9 @@ describe('handleMcpLine: other methods', () => {
 });
 
 describe('handleMcpLine: tools/list', () => {
-  it('exposes both tools with JSON Schemas (audit + tx ledger inspect)', () => {
+  it('exposes the five GANP tools with JSON Schemas (audit + tx ledger inspect + hello + catalog + verify)', () => {
     const res = listResult(send({ jsonrpc: '2.0', id: 'l', method: 'tools/list' }));
-    expect(res.tools).toHaveLength(2);
+    expect(res.tools).toHaveLength(5);
     const tool = res.tools[0]!;
     expect(tool.name).toBe(TOOL_NAME);
     expect(tool.description.length).toBeGreaterThan(20);
@@ -274,6 +276,26 @@ describe('handleMcpLine: tools/call', () => {
     );
     const report = JSON.parse(res.content[0]!.text) as AuditReport;
     expect(report.parseError).toBe(true);
+  });
+
+  it('audits with a builtin policy pack via the shared wiring (report carries policy provenance)', () => {
+    const res = callResult(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: PASSING_SPEC, policy: 'a11y' } },
+        },
+        realDeps,
+      ),
+    );
+    const report = JSON.parse(res.content[0]!.text) as AuditReport;
+    expect(report.parseError).toBe(false);
+    expect(report.policy).toEqual({
+      policyHash: POLICY_PACKS['a11y'].policyHash,
+      ruleCount: POLICY_PACKS['a11y'].rules.length,
+    });
   });
 
   it('is byte-deterministic for repeated calls', () => {

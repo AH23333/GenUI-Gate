@@ -1,3 +1,4 @@
+import type { AuditBundleCheck } from '../../audit/src/attest';
 import type { AuditReport } from '../../audit/src/types';
 import type { LedgerInspection } from '../../tx/src/ledger';
 import type {
@@ -42,6 +43,41 @@ export type PolicyPackName = 'a11y' | 'security' | 'dark-pattern';
 
 export const LEDGER_TOOL_NAME = 'tx_ledger_inspect';
 
+/** GANP protocol versions this server can speak (Gate-Agent Negotiation Protocol, docs/ganp/). */
+export const GANP_PROTOCOL_VERSIONS: readonly string[] = ['0.1'];
+
+export const HELLO_TOOL_NAME = 'genui_hello';
+
+export const HELLO_TOOL_DESCRIPTION =
+  'GANP hello: negotiate the Gate-Agent protocol version (fail-closed — no overlap, no conversation) ' +
+  'and exchange capabilities and limits. The result declares which policy packs the audit tool accepts, ' +
+  'whether this gate vouches for a component catalog (it does not: it judges structure, catalog: false), ' +
+  'and the byte limits enforced before deep processing.';
+
+export const CATALOG_TOOL_NAME = 'genui_catalog';
+
+export const CATALOG_TOOL_DESCRIPTION =
+  'GANP catalog: refused by this deployment. This gate declares catalog: false in genui_hello — it judges ' +
+  'structure and has no component catalog to vouch for (the renderer owns the catalog; this gate audits ' +
+  'whatever component vocabulary the spec carries). Calling this tool returns unsupported-capability.';
+
+export const VERIFY_TOOL_NAME = 'genui_verify';
+
+export const VERIFY_TOOL_DESCRIPTION =
+  'GANP verify: verify a signed audit attestation bundle (ed25519, from genui-audit --attest) against a public ' +
+  'key, in-band — an unverifiable bundle is a normal result with a stable reason code (bad-format / ' +
+  'bad-signature / input-mismatch / missing-surface / extra-attestation / verdict-mismatch / policy-required / ' +
+  'policy-mismatch), never a tool error. Pass the bundle as a JSON object or JSON text plus the verification ' +
+  'public key (PEM). Optionally pass the original spec (and the policy pack name it was audited with) to re-run ' +
+  'the audit and check verdict reproducibility — a policy-signed bundle fails closed without it (policy-required).';
+
+/** Options for the injected GANP verify capability (policy pack resolved by the wiring layer). */
+export interface VerifyToolOptions {
+  publicKeyPem: string;
+  rawSpec?: string;
+  policy?: PolicyPackName;
+}
+
 export const LEDGER_TOOL_DESCRIPTION =
   'Forensically inspect a @genui/tx action ledger (hash-chained agent action journal): verify the chain, ' +
   'count entries per kind, and report the tip hash. Pass the ledger entries as JSON text (the array produced ' +
@@ -72,6 +108,11 @@ export interface McpServerDeps {
   auditSpec: (raw: string, policy: PolicyPackName | undefined) => AuditReport;
   /** tx 取证检查（切片 6）：不可信输入 → 判别联合结果（永不抛——tx inspectLedger 契约） */
   inspectLedger: (input: unknown) => LedgerInspection;
+  /**
+   * GANP verify（genui_verify）：签名 bundle 验证 → in-band 判别联合结果。
+   * 不可解析公钥是调用方问题（fail-loud，@genui/attest 契约）——由 handler 捕获映射为 JSON-RPC 错误。
+   */
+  verifyBundle: (bundle: unknown, options: VerifyToolOptions) => AuditBundleCheck;
 }
 
 const PARSE_ERROR = -32700;
@@ -152,7 +193,15 @@ function dispatchRequest(
       return okResponse(id, result);
     }
     case 'tools/list': {
-      const result: McpToolsListResult = { tools: [auditToolDescriptor(), ledgerToolDescriptor()] };
+      const result: McpToolsListResult = {
+        tools: [
+          auditToolDescriptor(),
+          ledgerToolDescriptor(),
+          helloToolDescriptor(),
+          catalogToolDescriptor(),
+          verifyToolDescriptor(),
+        ],
+      };
       return okResponse(id, result);
     }
     case 'tools/call':
@@ -191,6 +240,9 @@ function handleToolsCall(
   const name: unknown = params['name'];
   if (name === TOOL_NAME) return handleAuditCall(params, id, deps);
   if (name === LEDGER_TOOL_NAME) return handleLedgerCall(params, id, deps);
+  if (name === HELLO_TOOL_NAME) return handleHelloCall(params, id, deps);
+  if (name === CATALOG_TOOL_NAME) return handleCatalogCall(id);
+  if (name === VERIFY_TOOL_NAME) return handleVerifyCall(params, id, deps);
   return errorResponse(id, INVALID_PARAMS, 'Invalid params: unknown tool');
 }
 
@@ -291,6 +343,167 @@ function handleLedgerCall(
   return okResponse(id, result);
 }
 
+/**
+ * genui_hello（GANP hello）：版本协商 fail-closed（无交集即拒，无静默回退——GANP-F1），
+ * 能力与限额作为数据交换。协议错误走 JSON-RPC 错误（MCP 绑定纪律：域结果是工具结果，
+ * 协议违规是 JSON-RPC 错误）。
+ */
+function handleHelloCall(
+  params: JsonObject | undefined,
+  id: JsonRpcId,
+  deps: McpServerDeps,
+): JsonRpcResponse {
+  const args: unknown = params?.['arguments'];
+  let argsObj: JsonObject | undefined;
+  if (args === undefined || args === null) {
+    argsObj = undefined;
+  } else if (isJsonObject(args)) {
+    argsObj = args;
+  } else {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+  }
+  const rawVersions: unknown = argsObj?.['protocolVersions'];
+  if (
+    !Array.isArray(rawVersions) ||
+    rawVersions.length === 0 ||
+    rawVersions.some((version) => typeof version !== 'string' || version === '')
+  ) {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      'Invalid params: arguments.protocolVersions must be a non-empty array of protocol version strings',
+    );
+  }
+  const rawAgent: unknown = argsObj?.['agent'];
+  if (rawAgent !== undefined && !isJsonObject(rawAgent)) {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.agent must be an object');
+  }
+  const offered: string[] = rawVersions;
+  const selected = GANP_PROTOCOL_VERSIONS.find((version) => offered.includes(version));
+  if (selected === undefined) {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      `Invalid params: unsupported-version: none of the offered protocol versions are supported (supported: ${GANP_PROTOCOL_VERSIONS.join(', ')})`,
+    );
+  }
+  const payload = {
+    protocolVersion: selected,
+    gate: { name: deps.serverName, version: deps.serverVersion },
+    capabilities: {
+      catalog: false,
+      policies: ['a11y', 'security', 'dark-pattern'],
+      verify: true,
+      ledger: true,
+    },
+    limits: { maxSpecBytes: deps.maxSpecBytes, maxLedgerBytes: deps.maxSpecBytes },
+  };
+  const result: McpToolsCallResult = {
+    content: [{ type: 'text', text: JSON.stringify(payload) }],
+  };
+  return okResponse(id, result);
+}
+
+/**
+ * genui_catalog（GANP catalog）：本部署声明 catalog: false（审计门判定结构，
+ * 无可担保的组件目录——目录属于 renderer），调用被拒（GANP-F2：未声明能力
+ * 的消息必须拒绝，绝不降级服务）。工具仍注册保持五消息可发现性。
+ */
+function handleCatalogCall(id: JsonRpcId): JsonRpcResponse {
+  return errorResponse(
+    id,
+    INVALID_PARAMS,
+    'Invalid params: unsupported-capability: this gate declares catalog: false in genui_hello — it judges structure and has no component catalog to vouch for',
+  );
+}
+
+/**
+ * genui_verify（GANP verify）：签名 bundle 的 in-band 验证——不可验证是带
+ * 稳定 reason 码的正常结果，永不抛。不可解析公钥是调用方问题（@genui/attest
+ * fail-loud 契约）：捕获后映射为 JSON-RPC 错误。
+ */
+function handleVerifyCall(
+  params: JsonObject | undefined,
+  id: JsonRpcId,
+  deps: McpServerDeps,
+): JsonRpcResponse {
+  const args: unknown = params?.['arguments'];
+  let argsObj: JsonObject | undefined;
+  if (args === undefined || args === null) {
+    argsObj = undefined;
+  } else if (isJsonObject(args)) {
+    argsObj = args;
+  } else {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+  }
+  const rawBundle: unknown = argsObj?.['bundle'];
+  if (typeof rawBundle !== 'string' && !isJsonObject(rawBundle)) {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      'Invalid params: arguments.bundle must be the attestation bundle as a JSON object or as JSON text',
+    );
+  }
+  const rawPublicKey: unknown = argsObj?.['publicKey'];
+  if (typeof rawPublicKey !== 'string' || rawPublicKey === '') {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      'Invalid params: arguments.publicKey must be a string containing the verification public key (PEM)',
+    );
+  }
+  const rawSpec: unknown = argsObj?.['spec'];
+  if (rawSpec !== undefined && typeof rawSpec !== 'string') {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.spec must be a string');
+  }
+  const rawPolicy: unknown = argsObj?.['policy'];
+  let policy: PolicyPackName | undefined;
+  if (rawPolicy === undefined) {
+    policy = undefined;
+  } else if (rawPolicy === 'a11y' || rawPolicy === 'security' || rawPolicy === 'dark-pattern') {
+    policy = rawPolicy;
+  } else {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"');
+  }
+  const bundleText = typeof rawBundle === 'string' ? rawBundle : JSON.stringify(rawBundle);
+  const bundleBytes = utf8ByteLength(bundleText);
+  if (bundleBytes > deps.maxSpecBytes) {
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: bundle is ${bundleBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+  }
+  if (rawSpec !== undefined) {
+    const specBytes = utf8ByteLength(rawSpec);
+    if (specBytes > deps.maxSpecBytes) {
+      return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+    }
+  }
+  let bundleValue: unknown = rawBundle;
+  if (typeof rawBundle === 'string') {
+    try {
+      bundleValue = JSON.parse(rawBundle);
+    } catch {
+      const result: McpToolsCallResult = {
+        content: [{ type: 'text', text: JSON.stringify({ ok: false, reason: 'bad-format', message: 'bundle is not valid JSON' }) }],
+      };
+      return okResponse(id, result);
+    }
+  }
+  let check: AuditBundleCheck;
+  try {
+    check = deps.verifyBundle(bundleValue, {
+      publicKeyPem: rawPublicKey,
+      ...(rawSpec !== undefined ? { rawSpec } : {}),
+      ...(policy !== undefined ? { policy } : {}),
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: cannot verify with the provided public key${detail}`);
+  }
+  const result: McpToolsCallResult = {
+    content: [{ type: 'text', text: JSON.stringify(check) }],
+  };
+  return okResponse(id, result);
+}
+
 function auditToolDescriptor(): McpToolDescriptor {
   return {
     name: TOOL_NAME,
@@ -333,6 +546,75 @@ function ledgerToolDescriptor(): McpToolDescriptor {
         },
       },
       required: ['entries'],
+    },
+  };
+}
+
+function helloToolDescriptor(): McpToolDescriptor {
+  return {
+    name: HELLO_TOOL_NAME,
+    description: HELLO_TOOL_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        protocolVersions: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'GANP protocol versions the agent can speak, e.g. ["0.1"]. The gate picks one it also speaks; an empty intersection refuses the conversation (fail-closed, no fallback).',
+        },
+        agent: {
+          type: 'object',
+          description:
+            'Optional agent identity { name, version } for logs and negotiation records. Not required: the conversation works without it.',
+        },
+      },
+      required: ['protocolVersions'],
+    },
+  };
+}
+
+function catalogToolDescriptor(): McpToolDescriptor {
+  return {
+    name: CATALOG_TOOL_NAME,
+    description: CATALOG_TOOL_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      required: [],
+    },
+  };
+}
+
+function verifyToolDescriptor(): McpToolDescriptor {
+  return {
+    name: VERIFY_TOOL_NAME,
+    description: VERIFY_TOOL_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bundle: {
+          type: 'object',
+          description:
+            'The signed audit attestation bundle from genui-audit --attest: { formatVersion, gateVersion, inputSha256, policyHash, attestations[] }. Pass it as a JSON object (or as JSON text in a string) — an unverifiable bundle is an in-band result, never a tool error.',
+        },
+        publicKey: {
+          type: 'string',
+          description:
+            'The verification public key (SPKI PEM) the ed25519 signatures must verify against. An unparseable key is a caller problem (JSON-RPC error), not an in-band reason.',
+        },
+        spec: {
+          type: 'string',
+          description:
+            'Optional original spec text: re-runs the audit, checks input binding (inputSha256), per-surface coverage, and verdict reproducibility (verdict-mismatch when the same IR no longer yields the attested verdict).',
+        },
+        policy: {
+          type: 'string',
+          description:
+            'Optional policy pack name the spec was audited with: "a11y", "security", or "dark-pattern". With a policy-signed bundle plus spec, verification is fail-closed without it (policy-required).',
+        },
+      },
+      required: ['bundle', 'publicKey'],
     },
   };
 }

@@ -62,6 +62,7 @@ const stubDeps: McpServerDeps = {
   maxSpecBytes: 16 * 1024 * 1024,
   auditSpec: () => STUB_REPORT,
   inspectLedger: (input: unknown) => inspectLedger(input),
+  verifyBundle: () => ({ ok: false, reason: 'bad-format', message: 'stub verify' }),
 };
 
 /** Runs serveStdio over PassThrough streams and returns the raw output text. */
