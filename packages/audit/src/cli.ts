@@ -1,4 +1,7 @@
+import { join } from 'node:path';
+import { generateAttestationKeyPair } from '@genui/attest';
 import type { PolicyEvaluator } from '@genui/gate';
+import { sha256Hex } from '@genui/ir';
 import {
   BASELINE_A11Y,
   BASELINE_DARKPATTERN,
@@ -8,7 +11,9 @@ import {
   PolicyCompileError,
 } from '@genui/policy';
 import type { PolicyDocument } from '@genui/policy';
-import { audit, auditExitCode } from './analyze';
+import { buildAuditBundle, isAuditBundle, verifyAuditBundle } from './attest';
+import type { AuditAttestationBundle, AuditBundleCheck } from './attest';
+import { auditExitCode, runAudit } from './analyze';
 import { renderGithub } from './github';
 import { renderHtml } from './html';
 import { renderJson, renderText } from './report';
@@ -24,21 +29,24 @@ const BUILTIN_POLICIES: Record<string, PolicyDocument> = {
 };
 
 export const USAGE = `Usage: genui-audit [options] <spec-file>
+       genui-audit keygen [dir]
+       genui-audit verify <bundle.json> --key <public-key.pem> [--spec <file>]
+                          [--policy <name|file>]
 
 Audit an A2UI spec (single message, message array, JSONL, or example wrapper)
 and print a GenUI Gate quality report.
 
 Options:
-  --json     Print the report as JSON instead of text
-  --github   Print GitHub Actions annotations (workflow commands) instead of
-             text: blocked surfaces and blocking rule hits become ::error,
-             shadow hits and adapter issues become ::warning — shown inline
-             in PR diffs when run inside GitHub Actions. Exit codes are
-             unchanged. Mutually exclusive with --json.
-  --html <file>
-             Additionally write a self-contained HTML report to <file>:
-             inline styles, no scripts, no external resources - safe to
-             attach to issues or host anywhere. Stdout is unchanged.
+   --json     Print the report as JSON instead of text
+   --github   Print GitHub Actions annotations (workflow commands) instead of
+              text: blocked surfaces and blocking rule hits become ::error,
+              shadow hits and adapter issues become ::warning — shown inline
+              in PR diffs when run inside GitHub Actions. Exit codes are
+              unchanged. Mutually exclusive with --json.
+   --html <file>
+              Additionally write a self-contained HTML report to <file>:
+              inline styles, no scripts, no external resources - safe to
+              attach to issues or host anywhere. Stdout is unchanged.
    --policy <name|file>
               Evaluate a policy pack against every surface. Builtin packs:
                 a11y          baseline accessibility (heading order, landmarks, focus,
@@ -51,16 +59,44 @@ Options:
               never block. The a11y pack's four structural-contradiction rules
               enforce and block (focus hijack, broken controls).
               Alternatively pass a path to a custom policy document (JSON).
-  --help     Show this help and exit
-  --version  Print the CLI version and exit
+   --attest <private-key.pem>
+              Sign the audit: read the PKCS8 ed25519 signing key and write an
+              attestation bundle - one signature per live rendered surface,
+              binding (gate version, policy hash, IR hash, verdict) - to the
+              file given by --attest-out. Generate keys with
+              "genui-audit keygen". Stdout and the exit code are unchanged.
+   --attest-out <file>
+              Output path for the attestation bundle (required with --attest).
+   --help     Show this help and exit
+   --version  Print the CLI version and exit
 
-Exit codes:
-  0  audit passed (no parse error, at least one surface record, no blocked live surface)
-  1  usage or file I/O error
-  2  audit blocked (parse error, no surfaces at all, or a blocked surface)
+Exit codes (audit mode):
+   0  audit passed (no parse error, at least one surface record, no blocked live surface)
+   1  usage or file I/O error
+   2  audit blocked (parse error, no surfaces at all, or a blocked surface)
 
 Inputs larger than ${MAX_INPUT_BYTES} bytes (16 MiB) are rejected with exit 1.
+
+Subcommands:
+   keygen [dir]
+              Generate a fresh ed25519 key pair for signing and verifying
+              audit attestations. Writes two PEM files into <dir> (default:
+              the current directory), refusing to overwrite existing files:
+                genui-signing.pem    PKCS8 private key - the signing
+                                     capability, keep it secret
+                genui-verifying.pem  SPKI public key - distribute to consumers
+              Prints the verifying key fingerprint (sha256 of the PEM) so
+              consumers can pin it.
+   verify <bundle.json> --key <public-key.pem> [--spec <file>] [--policy <name|file>]
+              Verify a signed attestation bundle: format, ed25519 signatures
+              and wrapper consistency; with --spec also the input binding
+              (input sha256), per-surface coverage and verdict
+              reproducibility against a re-run audit (the bundle's policy
+              pack must be passed with --policy in that mode).
+              Exit codes: 0 verified, 1 usage or file I/O error,
+              2 verification failed.
 `;
+
 
 export interface CliIo {
   size(path: string): number;
@@ -68,6 +104,8 @@ export interface CliIo {
   write(path: string, text: string): void;
   stdout(text: string): void;
   stderr(text: string): void;
+  /** Optional existence probe (keygen refuses to overwrite key files when provided). */
+  exists?(path: string): boolean;
 }
 
 type LoadedPolicy = { ok: true; policy: PolicyEvaluator; meta: PolicyMeta } | { ok: false; error: string };
@@ -118,11 +156,53 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
   }
 }
 
+const KEYGEN_USAGE = `Usage: genui-audit keygen [dir]
+
+Generate a fresh ed25519 key pair for signing and verifying audit
+attestations. Writes two PEM files into <dir> (default: the current
+directory), refusing to overwrite existing files:
+
+  genui-signing.pem    PKCS8 private key - the signing capability, keep it secret
+  genui-verifying.pem  SPKI public key - distribute to consumers
+
+Prints the verifying key fingerprint (sha256 of the PEM) so consumers can
+pin it.
+
+Exit codes: 0 keys written, 1 usage or file I/O error.
+`;
+
+const VERIFY_USAGE = `Usage: genui-audit verify <bundle.json> --key <public-key.pem> [--spec <file>]
+                          [--policy <name|file>]
+
+Verify a signed audit attestation bundle: format, ed25519 signatures and
+wrapper consistency; with --spec also the input binding (input sha256),
+per-surface coverage and verdict reproducibility against a re-run audit
+(the bundle's policy pack must be passed with --policy in that mode).
+
+Options:
+   --key <file>    SPKI public key PEM the signatures must verify against
+                   (required)
+   --spec <file>   Re-run the audit against this spec file and check the
+                   bindings. Without --spec only the signatures and bundle
+                   format are checked.
+   --policy <name|file>
+                   Policy pack used at signing time; required with --spec
+                   when the bundle was signed with a policy pack. Builtin
+                   packs: a11y, security, dark-pattern (or a custom policy
+                   document path).
+
+Exit codes: 0 verified, 1 usage or file I/O error, 2 verification failed.
+`;
+
 /** Pure CLI core: returns the process exit code, performs no I/O itself. */
 export function runCli(argv: string[], io: CliIo, version: string): number {
+  if (argv[0] === 'keygen') return runKeygen(argv.slice(1), io);
+  if (argv[0] === 'verify') return runVerify(argv.slice(1), io);
   let json = false;
   let github = false;
   let htmlPath: string | undefined;
+  let attestKeyPath: string | undefined;
+  let attestOutPath: string | undefined;
   let policy: PolicyEvaluator | undefined;
   let policyMeta: PolicyMeta | undefined;
   const files: string[] = [];
@@ -140,6 +220,22 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       }
       i += 1;
       htmlPath = value;
+    } else if (arg === '--attest') {
+      const value = argv[i + 1];
+      if (value === undefined) {
+        io.stderr(`genui-audit: --attest requires a value (signing key PEM path)\n\n${USAGE}`);
+        return 1;
+      }
+      i += 1;
+      attestKeyPath = value;
+    } else if (arg === '--attest-out') {
+      const value = argv[i + 1];
+      if (value === undefined) {
+        io.stderr(`genui-audit: --attest-out requires a value (attestation bundle output path)\n\n${USAGE}`);
+        return 1;
+      }
+      i += 1;
+      attestOutPath = value;
     } else if (arg === '--help' || arg === '-h') {
       io.stdout(USAGE);
       return 0;
@@ -175,6 +271,10 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     io.stderr('genui-audit: --json and --github are mutually exclusive (both set the stdout report format)\n');
     return 1;
   }
+  if ((attestKeyPath !== undefined) !== (attestOutPath !== undefined)) {
+    io.stderr('genui-audit: --attest and --attest-out must be used together\n');
+    return 1;
+  }
   if (files.length > 1) {
     io.stderr(`genui-audit: expected exactly one spec file, got ${files.length}\n`);
     return 1;
@@ -195,8 +295,38 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     io.stderr(`genui-audit: cannot read file "${file}"${detail}\n`);
     return 1;
   }
-  const report = audit(raw, policy !== undefined ? { policy, policyMeta } : {});
+  const run = runAudit(raw, policy !== undefined ? { policy, policyMeta } : {});
+  const report = run.report;
   const code = auditExitCode(report);
+  if (attestKeyPath !== undefined && attestOutPath !== undefined) {
+    let privateKeyPem: string;
+    try {
+      privateKeyPem = io.read(attestKeyPath);
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit: cannot read signing key "${attestKeyPath}"${detail}\n`);
+      return 1;
+    }
+    let bundle: AuditAttestationBundle;
+    try {
+      bundle = buildAuditBundle(run, {
+        gateVersion: version,
+        privateKeyPem,
+        ...(policyMeta !== undefined ? { policyHash: policyMeta.policyHash } : {}),
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit: cannot sign with key "${attestKeyPath}"${detail}\n`);
+      return 1;
+    }
+    try {
+      io.write(attestOutPath, `${JSON.stringify(bundle, null, 2)}\n`);
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit: cannot write attestation bundle to "${attestOutPath}"${detail}\n`);
+      return 1;
+    }
+  }
   if (htmlPath !== undefined) {
     try {
       io.write(htmlPath, renderHtml(report));
@@ -211,3 +341,171 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   );
   return code;
 }
+
+/**
+ * `genui-audit keygen [dir]`: fresh ed25519 key pair for signing/verifying
+ * attestations. Refuses to overwrite existing key files — a signing key must
+ * never be silently clobbered.
+ */
+function runKeygen(argv: string[], io: CliIo): number {
+  let dir = '.';
+  for (const arg of argv) {
+    if (arg === '--help' || arg === '-h') {
+      io.stdout(KEYGEN_USAGE);
+      return 0;
+    }
+    if (arg.startsWith('--')) {
+      io.stderr(`genui-audit keygen: unknown option "${arg}"\n\n${KEYGEN_USAGE}`);
+      return 1;
+    }
+    if (dir !== '.') {
+      io.stderr(`genui-audit keygen: expected at most one directory\n\n${KEYGEN_USAGE}`);
+      return 1;
+    }
+    dir = arg;
+  }
+  const signingPath = join(dir, 'genui-signing.pem');
+  const verifyingPath = join(dir, 'genui-verifying.pem');
+  if (io.exists?.(signingPath) === true) {
+    io.stderr(`genui-audit keygen: "${signingPath}" already exists - refusing to overwrite a signing key\n`);
+    return 1;
+  }
+  if (io.exists?.(verifyingPath) === true) {
+    io.stderr(`genui-audit keygen: "${verifyingPath}" already exists - refusing to overwrite a verifying key\n`);
+    return 1;
+  }
+  const pair = generateAttestationKeyPair();
+  try {
+    io.write(signingPath, pair.privateKeyPem);
+    io.write(verifyingPath, pair.publicKeyPem);
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`genui-audit keygen: cannot write key files into "${dir}"${detail}\n`);
+    return 1;
+  }
+  io.stdout(`wrote signing key: ${signingPath} (the signing capability - keep it secret)\n`);
+  io.stdout(`wrote verifying key: ${verifyingPath} (distribute to consumers)\n`);
+  io.stdout(`verifying key fingerprint: sha256:${sha256Hex(pair.publicKeyPem)}\n`);
+  return 0;
+}
+
+/** Map a failed bundle check to the verify exit code: policy-required is a caller fix (1), the rest are verification failures (2). */
+function verifyExitCode(check: AuditBundleCheck): number {
+  return !check.ok && check.reason === 'policy-required' ? 1 : 2;
+}
+
+/**
+ * `genui-audit verify <bundle.json> --key <pem> [--spec <file>] [--policy <pack>]`:
+ * verify a signed attestation bundle. Untrusted artifacts fail in-band with
+ * exit 2; only caller-side problems (missing flags, unreadable files,
+ * unparseable key) exit 1.
+ */
+function runVerify(argv: string[], io: CliIo): number {
+  let keyPath: string | undefined;
+  let specPath: string | undefined;
+  let policy: PolicyEvaluator | undefined;
+  let policyMeta: PolicyMeta | undefined;
+  const files: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--key' || arg === '--spec' || arg === '--policy') {
+      const value = argv[i + 1];
+      if (value === undefined) {
+        io.stderr(`genui-audit verify: ${arg} requires a value\n\n${VERIFY_USAGE}`);
+        return 1;
+      }
+      i += 1;
+      if (arg === '--key') {
+        keyPath = value;
+      } else if (arg === '--spec') {
+        specPath = value;
+      } else {
+        const loaded = loadPolicy(value, io);
+        if (!loaded.ok) {
+          io.stderr(`genui-audit: ${loaded.error}\n`);
+          return 1;
+        }
+        policy = loaded.policy;
+        policyMeta = loaded.meta;
+      }
+    } else if (arg === '--help' || arg === '-h') {
+      io.stdout(VERIFY_USAGE);
+      return 0;
+    } else if (arg.startsWith('--')) {
+      io.stderr(`genui-audit verify: unknown option "${arg}"\n\n${VERIFY_USAGE}`);
+      return 1;
+    } else {
+      files.push(arg);
+    }
+  }
+  if (keyPath === undefined) {
+    io.stderr(VERIFY_USAGE);
+    return 1;
+  }
+  if (files.length !== 1) {
+    io.stderr(`genui-audit verify: expected exactly one bundle file, got ${files.length}\n\n${VERIFY_USAGE}`);
+    return 1;
+  }
+  const bundlePath = files[0]!;
+  let publicKeyPem: string;
+  try {
+    publicKeyPem = io.read(keyPath);
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`genui-audit verify: cannot read public key "${keyPath}"${detail}\n`);
+    return 1;
+  }
+  let bundleText: string;
+  try {
+    bundleText = io.read(bundlePath);
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`genui-audit verify: cannot read bundle "${bundlePath}"${detail}\n`);
+    return 1;
+  }
+  let parsedBundle: unknown;
+  try {
+    parsedBundle = JSON.parse(bundleText);
+  } catch {
+    io.stderr('genui-audit: verification failed: bundle is not valid JSON\n');
+    return 2;
+  }
+  let rawSpec: string | undefined;
+  if (specPath !== undefined) {
+    try {
+      rawSpec = io.read(specPath);
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit verify: cannot read spec "${specPath}"${detail}\n`);
+      return 1;
+    }
+  }
+  let check: AuditBundleCheck;
+  try {
+    check = verifyAuditBundle(parsedBundle, {
+      publicKeyPem,
+      ...(rawSpec !== undefined ? { rawSpec } : {}),
+      ...(policy !== undefined ? { policy } : {}),
+      ...(policyMeta !== undefined ? { policyMeta } : {}),
+    });
+  } catch (error) {
+    // verifyAttestation/verifyAuditBundle throw RangeError only for an
+    // unparseable public key — a caller-side problem, not an artifact problem.
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`genui-audit verify: cannot use public key "${keyPath}"${detail}\n`);
+    return 1;
+  }
+  if (!check.ok) {
+    io.stderr(`genui-audit: verification failed: ${check.message}\n`);
+    return verifyExitCode(check);
+  }
+  io.stdout(`verified ${check.verifiedCount} attestation(s) (ed25519, gate ${check.gateVersion})\n`);
+  if (check.inputSha256 !== null && check.verdictChecked) {
+    io.stdout(`input: matches the spec (sha256 ${check.inputSha256})\n`);
+    io.stdout('verdicts: reproducible against the current gate\n');
+  } else {
+    io.stdout('input binding not checked (pass --spec <file> to check it)\n');
+  }
+  return 0;
+}
+

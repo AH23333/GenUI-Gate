@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { generateAttestationKeyPair } from '@genui/attest';
+import type { AttestationKeyPair } from '@genui/attest';
 import { runCli, USAGE, MAX_INPUT_BYTES, type CliIo } from '../src/cli';
 
 // Integration tests spawn node + tsx per case; under parallel worker load the
@@ -23,6 +26,7 @@ class RecordingIo implements CliIo {
     throw new Error('not configured');
   };
   writeImpl: (path: string, text: string) => void = () => {};
+  existsImpl: (path: string) => boolean = () => false;
 
   size(path: string): number {
     return this.sizeImpl(path);
@@ -35,6 +39,10 @@ class RecordingIo implements CliIo {
   write(path: string, text: string): void {
     this.writes.push({ path, text });
     this.writeImpl(path, text);
+  }
+
+  exists(path: string): boolean {
+    return this.existsImpl(path);
   }
 
   stdout(text: string): void {
@@ -338,6 +346,46 @@ describe('genui-audit bin (integration)', () => {
     expect(result.stderr).toContain('exceeding the input limit');
   });
 
+  it('runs keygen -> --attest -> verify through the real bin', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'genui-attest-keygen-'));
+    const wrongKeyDir = mkdtempSync(join(tmpdir(), 'genui-attest-wrong-'));
+    const bundlePath = join(packageRoot, 'test', 'tmp-attestation.json');
+    tmpFiles.push(bundlePath);
+    try {
+      expect(runBin(['keygen', keyDir]).status).toBe(0);
+      expect(runBin(['keygen', wrongKeyDir]).status).toBe(0);
+
+      const signed = runBin([
+        '--attest', join(keyDir, 'genui-signing.pem'),
+        '--attest-out', bundlePath,
+        PASSING_FIXTURE,
+      ]);
+      expect(signed.status).toBe(0);
+      expect(signed.stdout).toContain('Overall: PASS');
+      expect(readFileSync(bundlePath, 'utf8')).toContain('"formatVersion": 1');
+
+      const verified = runBin([
+        'verify', bundlePath,
+        '--key', join(keyDir, 'genui-verifying.pem'),
+        '--spec', PASSING_FIXTURE,
+      ]);
+      expect(verified.status).toBe(0);
+      expect(verified.stdout).toContain('verified 1 attestation');
+      expect(verified.stdout).toContain('verdicts: reproducible');
+
+      const wrongKey = runBin([
+        'verify', bundlePath,
+        '--key', join(wrongKeyDir, 'genui-verifying.pem'),
+        '--spec', PASSING_FIXTURE,
+      ]);
+      expect(wrongKey.status).toBe(2);
+      expect(wrongKey.stderr).toContain('verification failed');
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true });
+      rmSync(wrongKeyDir, { recursive: true, force: true });
+    }
+  });
+
   it('writes an HTML report through the real bin', () => {
     const htmlPath = join(packageRoot, 'test', 'tmp-report.html');
     tmpFiles.push(htmlPath);
@@ -347,5 +395,276 @@ describe('genui-audit bin (integration)', () => {
     const html = readFileSync(htmlPath, 'utf8');
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
     expect(html).toContain('<p class="banner pass">PASS</p>');
+  });
+});
+
+describe('--attest (signing through the CLI core)', () => {
+  let pair: AttestationKeyPair;
+  const fixtureText = readFileSync(PASSING_FIXTURE, 'utf8');
+
+  beforeAll(() => {
+    pair = generateAttestationKeyPair();
+  });
+
+  function signingIo(): RecordingIo {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'key.pem') return pair.privateKeyPem;
+      return readFileSync(path, 'utf8');
+    };
+    return io;
+  }
+
+  it('rejects --attest without a value', () => {
+    const io = new RecordingIo();
+    expect(runCli(['--attest'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('--attest requires a value');
+  });
+
+  it('requires --attest and --attest-out together', () => {
+    const io = signingIo();
+    expect(runCli(['--attest', 'key.pem', PASSING_FIXTURE], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('must be used together');
+    const io2 = signingIo();
+    expect(runCli(['--attest-out', 'b.json', PASSING_FIXTURE], io2, 'v-test')).toBe(1);
+    expect(io2.err[0]).toContain('must be used together');
+  });
+
+  it('writes a signed bundle next to the unchanged stdout report', () => {
+    const io = signingIo();
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.writes).toHaveLength(1);
+    expect(io.writes[0]!.path).toBe('b.json');
+    const bundle = JSON.parse(io.writes[0]!.text) as Record<string, unknown>;
+    expect(bundle['formatVersion']).toBe(1);
+    expect(bundle['gateVersion']).toBe('v-test');
+    expect(bundle['policyHash']).toBeNull();
+    const attestations = bundle['attestations'] as Array<Record<string, unknown>>;
+    expect(attestations).toHaveLength(1);
+    const attestation = attestations[0]!.attestation as Record<string, unknown>;
+    expect(attestation['verdict']).toBe('pass');
+    expect(io.out[0]).toContain('Overall: PASS');
+  });
+
+  it('embeds the policy hash when --policy a11y is active', () => {
+    const io = signingIo();
+    expect(
+      runCli(['--policy', 'a11y', '--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test'),
+    ).toBe(0);
+    const bundle = JSON.parse(io.writes[0]!.text) as Record<string, unknown>;
+    expect(bundle['policyHash']).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('exits 1 when the signing key cannot be read', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'key.pem') throw new Error('ENOENT');
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('cannot read signing key "key.pem"');
+  });
+
+  it('exits 1 when the key is not a parseable signing key', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'key.pem') return 'not a pem';
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('cannot sign with key "key.pem"');
+  });
+
+  it('exits 1 when the bundle cannot be written', () => {
+    const io = signingIo();
+    io.writeImpl = () => {
+      throw new Error('EACCES');
+    };
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('cannot write attestation bundle to "b.json"');
+  });
+});
+
+describe('keygen and verify (CLI core)', () => {
+  let pair: AttestationKeyPair;
+  let otherPair: AttestationKeyPair;
+  const fixtureText = readFileSync(PASSING_FIXTURE, 'utf8');
+
+  beforeAll(() => {
+    pair = generateAttestationKeyPair();
+    otherPair = generateAttestationKeyPair();
+  });
+
+  function signFixture(): string {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'key.pem') return pair.privateKeyPem;
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    return io.writes[0]!.text;
+  }
+
+  it('keygen writes both PEM files and prints the fingerprint', () => {
+    const io = new RecordingIo();
+    expect(runCli(['keygen'], io, 'v-test')).toBe(0);
+    expect(io.writes.map((w) => w.path).sort()).toEqual(['genui-signing.pem', 'genui-verifying.pem']);
+    expect(io.writes[0]!.text).toContain('PRIVATE KEY');
+    expect(io.writes[1]!.text).toContain('PUBLIC KEY');
+    expect(io.out[0]).toContain('wrote signing key: genui-signing.pem');
+    expect(io.out[2]).toMatch(/^verifying key fingerprint: sha256:[0-9a-f]{64}\n$/);
+  });
+
+  it('keygen writes into the given directory', () => {
+    const io = new RecordingIo();
+    expect(runCli(['keygen', 'keys'], io, 'v-test')).toBe(0);
+    expect(io.writes[0]!.path).toBe(join('keys', 'genui-signing.pem'));
+    expect(io.writes[1]!.path).toBe(join('keys', 'genui-verifying.pem'));
+  });
+
+  it('keygen refuses to overwrite existing key files', () => {
+    const io = new RecordingIo();
+    io.existsImpl = (path) => path.endsWith('genui-signing.pem');
+    expect(runCli(['keygen'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('refusing to overwrite a signing key');
+    expect(io.writes).toHaveLength(0);
+  });
+
+  it('keygen rejects unknown options and extra positionals', () => {
+    const io = new RecordingIo();
+    expect(runCli(['keygen', '--nope'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('unknown option "--nope"');
+    const io2 = new RecordingIo();
+    expect(runCli(['keygen', 'a', 'b'], io2, 'v-test')).toBe(1);
+    expect(io2.err[0]).toContain('expected at most one directory');
+  });
+
+  it('verify round-trips a signed bundle with --spec', () => {
+    const bundleText = signFixture();
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain('verified 1 attestation(s) (ed25519, gate v-test)');
+    expect(io.out[1]).toContain('input: matches the spec');
+    expect(io.out[2]).toContain('verdicts: reproducible');
+  });
+
+  it('verify checks signatures only without --spec', () => {
+    const bundleText = signFixture();
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], io, 'v-test')).toBe(0);
+    expect(io.out[1]).toContain('input binding not checked');
+  });
+
+  it('verify exits 2 with the wrong key', () => {
+    const bundleText = signFixture();
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return otherPair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', PASSING_FIXTURE], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('verification failed');
+  });
+
+  it('verify exits 2 for a bundle that is not valid JSON', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return '{not json';
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('bundle is not valid JSON');
+  });
+
+  it('verify requires --key and rejects unknown options', () => {
+    const io = new RecordingIo();
+    expect(runCli(['verify', 'b.json'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('Usage: genui-audit verify');
+    const io2 = new RecordingIo();
+    expect(runCli(['verify', 'b.json', '--nope', 'x'], io2, 'v-test')).toBe(1);
+    expect(io2.err[0]).toContain('unknown option "--nope"');
+  });
+
+  it('verify exits 1 when the spec or the public key cannot be read', () => {
+    const bundleText = signFixture();
+    const specIo = new RecordingIo();
+    specIo.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      throw new Error('ENOENT');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', 'missing.json'], specIo, 'v-test')).toBe(1);
+    expect(specIo.err[0]).toContain('cannot read spec "missing.json"');
+
+    const keyIo = new RecordingIo();
+    keyIo.readImpl = (path) => {
+      if (path === 'pub.pem') return 'not a pem';
+      if (path === 'b.json') return bundleText;
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], keyIo, 'v-test')).toBe(1);
+    expect(keyIo.err[0]).toContain('cannot use public key "pub.pem"');
+  });
+
+  it('verify exits 1 when the key file or the bundle file cannot be read', () => {
+    const keyIo = new RecordingIo();
+    keyIo.readImpl = (path) => {
+      if (path === 'pub.pem') throw new Error('ENOENT');
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], keyIo, 'v-test')).toBe(1);
+    expect(keyIo.err[0]).toContain('cannot read public key "pub.pem"');
+
+    const bundleIo = new RecordingIo();
+    bundleIo.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') throw new Error('EACCES');
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], bundleIo, 'v-test')).toBe(1);
+    expect(bundleIo.err[0]).toContain('cannot read bundle "b.json"');
+  });
+
+  it('verify requires the policy pack for policy-signed bundles with --spec', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'key.pem') return pair.privateKeyPem;
+      return readFileSync(path, 'utf8');
+    };
+    expect(
+      runCli(['--policy', 'a11y', '--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test'),
+    ).toBe(0);
+    const bundleText = io.writes[0]!.text;
+    const verifyIo = new RecordingIo();
+    verifyIo.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      return readFileSync(path, 'utf8');
+    };
+    const result = runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', PASSING_FIXTURE], verifyIo, 'v-test');
+    expect(result).toBe(1);
+    expect(verifyIo.err[0]).toContain('pass --policy');
+
+    const okIo = new RecordingIo();
+    okIo.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      return readFileSync(path, 'utf8');
+    };
+    expect(
+      runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', PASSING_FIXTURE, '--policy', 'a11y'], okIo, 'v-test'),
+    ).toBe(0);
   });
 });

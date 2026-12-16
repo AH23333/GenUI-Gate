@@ -1,7 +1,7 @@
 import { adaptA2UI } from '@genui/adapter-a2ui';
 import type { AdapterIssue, AdapterIssueCode } from '@genui/adapter-a2ui';
 import { gate } from '@genui/gate';
-import type { TraceEntry, VerdictAction } from '@genui/gate';
+import type { GateResult, TraceEntry, VerdictAction } from '@genui/gate';
 import { sha256Hex, specHash } from '@genui/ir';
 import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
 import type {
@@ -117,6 +117,13 @@ function groupIssues(issues: AdapterIssue[]): {
   return { groups, parseError };
 }
 
+/** One-shot audit run: the published report plus per-surface gate results (signing material). */
+export interface AuditRun {
+  report: AuditReport;
+  /** Parallel to report.surfaces; undefined when the surface produced no renderable tree. */
+  gateResults: Array<GateResult | undefined>;
+}
+
 /**
  * One-shot audit: A2UI spec text → deterministic quality report
  * (parse + adapt + gate + factual a11y coverage). Pure, no I/O.
@@ -124,7 +131,7 @@ function groupIssues(issues: AdapterIssue[]): {
  * (shadow hits are recorded into ruleHits with `shadow: true`; verdict
  * semantics unchanged — v2 §7.3).
  */
-export function audit(rawInput: string, options: AuditOptions = {}): AuditReport {
+export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun {
   const text = rawInput.startsWith('\uFEFF') ? rawInput.slice(1) : rawInput;
   const inputSha256 = sha256Hex(text);
   const inputBytes = new TextEncoder().encode(text).length;
@@ -132,6 +139,7 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
   const { groups: adapterIssues, parseError } = groupIssues(adapted.issues);
 
   const surfaces: SurfaceAudit[] = [];
+  const gateResults: Array<GateResult | undefined> = [];
   let liveSurfaceCount = 0;
   let blockedSurfaceCount = 0;
   let totalComponents = 0;
@@ -145,6 +153,7 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
     let a11y = emptyA11y();
     let verdict: VerdictAction = 'pass';
     let ruleHits: RuleHit[] = [];
+    let surfaceGateResult: GateResult | undefined;
     if (surface.ir !== null) {
       const stats = walkTree(surface.ir);
       nodeCount = stats.nodeCount;
@@ -155,6 +164,7 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
         surface.ir,
         options.policy !== undefined ? { policy: options.policy } : {},
       );
+      surfaceGateResult = gateResult;
       verdict = gateResult.verdict;
       ruleHits = groupTrace(gateResult.trace);
     }
@@ -162,6 +172,7 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
     const blocked = live && (surface.ir === null || verdict === 'block');
     if (live) liveSurfaceCount += 1;
     if (blocked) blockedSurfaceCount += 1;
+    gateResults.push(surfaceGateResult);
     surfaces.push({
       surfaceId: surface.surfaceId,
       ...(surface.catalogId !== undefined ? { catalogId: surface.catalogId } : {}),
@@ -178,7 +189,7 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
     totalNodes += nodeCount;
   }
 
-  return {
+  const report: AuditReport = {
     inputSha256,
     inputBytes,
     ...(options.policyMeta !== undefined ? { policy: options.policyMeta } : {}),
@@ -192,6 +203,12 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
     adapterIssues,
     surfaces,
   };
+  return { report, gateResults };
+}
+
+/** Convenience wrapper: the published report only (v0 API, byte-identical behavior). */
+export function audit(rawInput: string, options: AuditOptions = {}): AuditReport {
+  return runAudit(rawInput, options).report;
 }
 
 /**

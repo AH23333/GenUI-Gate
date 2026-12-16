@@ -88,6 +88,14 @@ CI annotations — blocked surfaces and blocking hits become `::error` / shadow 
 genui-audit --github --policy security spec.json   # exit codes unchanged (2 fails the job)
 ```
 
+Signed proofs — `--attest` signs each live surface's verdict (ed25519 over gate version + policy hash + IR hash + verdict); consumers verify offline with `genui-audit verify` and, given the spec, re-run the audit and check the verdicts reproduce ("Verified by GenUI-Gate"):
+
+```bash
+genui-audit keygen
+genui-audit --attest genui-signing.pem --attest-out proof.json --policy a11y spec.json
+genui-audit verify proof.json --key genui-verifying.pem --spec spec.json --policy a11y
+```
+
 ## The MCP server
 
 Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call the same audit as a tool and act on the structured report — generate UI, audit it, self-fix, re-audit:
@@ -210,7 +218,7 @@ packages/
   gate-react/       pending-inert rendering layer (React)
   proposer-example/ example rule proposer + closed-loop measurement rig
   demo-app/         closed-loop demo app (propose -> gate -> preview -> confirm -> revert)
-  audit/            genui-audit CLI (headless report, text + --json + single-file --html + CI annotations --github; published as `genui-audit`)
+  audit/            genui-audit CLI (headless report, text + --json + single-file --html + CI annotations --github + signed proofs --attest/verify; published as `genui-audit`)
   mcp/              genui-audit-mcp MCP server (audit_a2ui_spec + tx_ledger_inspect tools; zero-dep JSON-RPC over stdio)
    fuzz/             @genui/fuzz continuous fuzzing harness (9 targets, deterministic seeding, findings as artifacts)
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)

@@ -39,6 +39,7 @@
   "homepage": "https://github.com/AH23333/GenUI-Gate#readme",
   "devDependencies": {
     "@genui/adapter-a2ui": "workspace:*",
+    "@genui/attest": "workspace:*",
     "@genui/gate": "workspace:*",
     "@genui/ir": "workspace:*",
     "@genui/policy": "workspace:*",

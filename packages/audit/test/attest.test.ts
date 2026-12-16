@@ -1,0 +1,304 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { generateAttestationKeyPair } from '@genui/attest';
+import type { AttestationKeyPair } from '@genui/attest';
+import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '@genui/policy';
+import { runAudit } from '../src/analyze';
+import type { AuditRun } from '../src/analyze';
+import {
+  AUDIT_BUNDLE_FORMAT_VERSION,
+  buildAuditBundle,
+  isAuditBundle,
+  verifyAuditBundle,
+  verifyBundleAgainstReport,
+} from '../src/attest';
+import type { AuditAttestationBundle } from '../src/attest';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const officialFixtures = join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official');
+const PASSING_SPEC = readFileSync(join(officialFixtures, 'basic-v1', '00_simple-text.json'), 'utf8');
+
+const MULTI_SURFACE_SPEC = JSON.stringify([
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 'one', components: [{ id: 'root', component: 'Text', text: 'first' }] },
+  },
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 'two', components: [{ id: 'root', component: 'Card' }] },
+  },
+]);
+
+const DELETED_SURFACE_SPEC = JSON.stringify([
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 'kept', components: [{ id: 'root', component: 'Text', text: 'kept' }] },
+  },
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 'gone', components: [{ id: 'root', component: 'Card' }] },
+  },
+  { version: '1.0', deleteSurface: { surfaceId: 'gone' } },
+]);
+
+describe('audit attestation bundles', () => {
+  let pair: AttestationKeyPair;
+  let otherPair: AttestationKeyPair;
+
+  beforeAll(() => {
+    pair = generateAttestationKeyPair();
+    otherPair = generateAttestationKeyPair();
+  });
+
+  function signRun(run: AuditRun, policyHash?: string): AuditAttestationBundle {
+    return buildAuditBundle(run, {
+      gateVersion: 'v-test',
+      privateKeyPem: pair.privateKeyPem,
+      ...(policyHash !== undefined ? { policyHash } : {}),
+    });
+  }
+
+  it('signs one attestation per live surface with a tree', () => {
+    const run = runAudit(MULTI_SURFACE_SPEC);
+    const bundle = signRun(run);
+    expect(isAuditBundle(bundle)).toBe(true);
+    expect(bundle.formatVersion).toBe(AUDIT_BUNDLE_FORMAT_VERSION);
+    expect(bundle.gateVersion).toBe('v-test');
+    expect(bundle.inputSha256).toBe(run.report.inputSha256);
+    expect(bundle.policyHash).toBeNull();
+    expect(bundle.attestations).toHaveLength(2);
+    for (const [index, surface] of run.report.surfaces.entries()) {
+      const entry = bundle.attestations[index]!;
+      expect(entry.surfaceId).toBe(surface.surfaceId);
+      expect(entry.irHash).toBe(surface.irHash);
+      expect(entry.attestation.irHash).toBe(surface.irHash);
+      expect(entry.attestation.verdict).toBe(surface.verdict);
+      expect(entry.attestation.gateVersion).toBe('v-test');
+      expect(entry.attestation.policyHash).toBeNull();
+    }
+  });
+
+  it('is deterministic: the same run and key produce the identical bundle', () => {
+    const first = signRun(runAudit(PASSING_SPEC));
+    const second = signRun(runAudit(PASSING_SPEC));
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  });
+
+  it('does not attest deleted surfaces (protocol outcomes, not rendered UI)', () => {
+    const run = runAudit(DELETED_SURFACE_SPEC);
+    expect(run.report.liveSurfaceCount).toBe(1);
+    const bundle = signRun(run);
+    expect(bundle.attestations).toHaveLength(1);
+    expect(bundle.attestations[0]!.surfaceId).toBe('kept');
+  });
+
+  it('embeds the policy hash when a policy pack was active', () => {
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const run = runAudit(PASSING_SPEC, {
+      policy: (ir) => evaluatePolicy(compiled, ir),
+      policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+    });
+    const bundle = signRun(run, compiled.policyHash);
+    expect(bundle.policyHash).toBe(compiled.policyHash);
+    expect(bundle.attestations[0]!.attestation.policyHash).toBe(compiled.policyHash);
+  });
+
+  it('verifies a bundle against the re-run spec (binding + verdict reproducibility)', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const check = verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC });
+    expect(check).toMatchObject({
+      ok: true,
+      verifiedCount: 1,
+      gateVersion: 'v-test',
+      inputSha256: runAudit(PASSING_SPEC).report.inputSha256,
+      verdictChecked: true,
+    });
+  });
+
+  it('verifies signatures only when no spec is given', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const check = verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem });
+    expect(check).toMatchObject({ ok: true, verifiedCount: 1, verdictChecked: false, inputSha256: null });
+  });
+
+  it('survives a JSON round-trip (portable wire artifact)', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const roundTripped = JSON.parse(JSON.stringify(bundle)) as unknown;
+    expect(isAuditBundle(roundTripped)).toBe(true);
+    const check = verifyAuditBundle(roundTripped, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC });
+    expect(check.ok).toBe(true);
+  });
+
+  it('rejects a wrong key with bad-signature', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const check = verifyAuditBundle(bundle, { publicKeyPem: otherPair.publicKeyPem, rawSpec: PASSING_SPEC });
+    expect(check).toMatchObject({ ok: false, reason: 'bad-signature' });
+  });
+
+  it('rejects a tampered signature with bad-signature', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const tampered = JSON.parse(JSON.stringify(bundle)) as AuditAttestationBundle;
+    tampered.attestations[0]!.attestation.signature = 'AAAA';
+    const check = verifyAuditBundle(tampered, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC });
+    expect(check).toMatchObject({ ok: false, reason: 'bad-signature' });
+  });
+
+  it('rejects malformed bundles with bad-format and never throws', () => {
+    const signed = signRun(runAudit(PASSING_SPEC)) as unknown as Record<string, unknown>;
+    const candidates: unknown[] = [
+      null,
+      42,
+      'not a bundle',
+      {},
+      { ...signed, formatVersion: 2 },
+      { ...signed, gateVersion: 42 },
+      { ...signed, gateVersion: '' },
+      { ...signed, inputSha256: 42 },
+      { ...signed, inputSha256: '' },
+      { ...signed, policyHash: 42 },
+      { ...signed, attestations: 'nope' },
+    ];
+    for (const candidate of candidates) {
+      const check = verifyAuditBundle(candidate, { publicKeyPem: pair.publicKeyPem });
+      expect(check).toMatchObject({ ok: false, reason: 'bad-format' });
+    }
+  });
+
+  it('rejects malformed attestation entries with bad-format', () => {
+    const base = signRun(runAudit(PASSING_SPEC)) as unknown as Record<string, unknown>;
+    const validEntry = (base['attestations'] as Array<Record<string, unknown>>)[0]!;
+    const validAttestation = validEntry['attestation'];
+    const malformedEntries: unknown[] = [
+      null,
+      42,
+      {},
+      { surfaceId: 's', irHash: 'x', attestation: null },
+      { ...validEntry, irHash: 42 },
+      { ...validEntry, irHash: '' },
+      { ...validEntry, surfaceId: '' },
+      { ...validEntry, attestation: { ...validAttestation, formatVersion: 2 } },
+    ];
+    for (const entry of malformedEntries) {
+      const candidate = { ...base, attestations: [entry] };
+      const check = verifyAuditBundle(candidate, { publicKeyPem: pair.publicKeyPem });
+      expect(check).toMatchObject({ ok: false, reason: 'bad-format' });
+    }
+  });
+
+  it('skips deleted surfaces when verifying coverage against a re-run report', () => {
+    const bundle = signRun(runAudit(DELETED_SURFACE_SPEC));
+    const check = verifyAuditBundle(bundle, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: DELETED_SURFACE_SPEC,
+    });
+    expect(check).toMatchObject({ ok: true, verifiedCount: 1 });
+  });
+
+  it('rejects wrapper/attestation inconsistencies with bad-format', () => {
+    const base = signRun(runAudit(PASSING_SPEC));
+
+    const wrongIrMirror = JSON.parse(JSON.stringify(base)) as AuditAttestationBundle;
+    wrongIrMirror.attestations[0]!.irHash = '0'.repeat(64);
+    expect(verifyAuditBundle(wrongIrMirror, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const wrongGateVersion = JSON.parse(JSON.stringify(base)) as AuditAttestationBundle;
+    wrongGateVersion.gateVersion = 'other-gate';
+    expect(verifyAuditBundle(wrongGateVersion, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const wrongPolicyMirror = JSON.parse(JSON.stringify(base)) as AuditAttestationBundle;
+    wrongPolicyMirror.policyHash = 'a'.repeat(64);
+    expect(verifyAuditBundle(wrongPolicyMirror, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+  });
+
+  it('rejects a spec other than the signed one with input-mismatch', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const check = verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: MULTI_SURFACE_SPEC });
+    expect(check).toMatchObject({ ok: false, reason: 'input-mismatch' });
+  });
+
+  it('rejects a bundle that dropped a live surface with missing-surface', () => {
+    const bundle = signRun(runAudit(MULTI_SURFACE_SPEC));
+    const trimmed = JSON.parse(JSON.stringify(bundle)) as AuditAttestationBundle;
+    trimmed.attestations.pop();
+    const check = verifyAuditBundle(trimmed, { publicKeyPem: pair.publicKeyPem, rawSpec: MULTI_SURFACE_SPEC });
+    expect(check).toMatchObject({ ok: false, reason: 'missing-surface' });
+  });
+
+  it('rejects attestations for IR that is not in the spec with extra-attestation', () => {
+    const single = signRun(runAudit(PASSING_SPEC));
+    const extra = signRun(runAudit(MULTI_SURFACE_SPEC));
+    const combined = JSON.parse(JSON.stringify(single)) as AuditAttestationBundle;
+    combined.attestations.push(JSON.parse(JSON.stringify(extra.attestations[0]!)));
+    const check = verifyAuditBundle(combined, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC });
+    expect(check).toMatchObject({ ok: false, reason: 'extra-attestation' });
+  });
+
+  it('rejects a report whose verdict drifted from the signed one with verdict-mismatch', () => {
+    const run = runAudit(PASSING_SPEC);
+    const bundle = signRun(run);
+    const drifted = JSON.parse(JSON.stringify(run.report)) as typeof run.report;
+    drifted.surfaces[0]!.verdict = 'block';
+    const check = verifyBundleAgainstReport(bundle, drifted);
+    expect(check).toMatchObject({ ok: false, reason: 'verdict-mismatch' });
+  });
+
+  it('requires the policy pack when verifying a policy-signed bundle against a spec', () => {
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const run = runAudit(PASSING_SPEC, {
+      policy: (ir) => evaluatePolicy(compiled, ir),
+      policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+    });
+    const bundle = signRun(run, compiled.policyHash);
+    const check = verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC });
+    expect(check).toMatchObject({ ok: false, reason: 'policy-required' });
+
+    const withPolicy = verifyAuditBundle(bundle, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: PASSING_SPEC,
+      policy: (ir) => evaluatePolicy(compiled, ir),
+      policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+    });
+    expect(withPolicy.ok).toBe(true);
+  });
+
+  it('rejects policy expectation mismatches with policy-mismatch', () => {
+    const plain = signRun(runAudit(PASSING_SPEC));
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const policyMeta = { policyHash: compiled.policyHash, ruleCount: compiled.rules.length };
+    const expectedPolicy = verifyAuditBundle(plain, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: PASSING_SPEC,
+      policy: (ir) => evaluatePolicy(compiled, ir),
+      policyMeta,
+    });
+    expect(expectedPolicy).toMatchObject({ ok: false, reason: 'policy-mismatch' });
+
+    const signedWithA11y = signRun(
+      runAudit(PASSING_SPEC, {
+        policy: (ir) => evaluatePolicy(compiled, ir),
+        policyMeta,
+      }),
+      compiled.policyHash,
+    );
+    const otherCompiled = compilePolicy(BASELINE_A11Y);
+    const otherMeta = { policyHash: 'b'.repeat(64), ruleCount: otherCompiled.rules.length };
+    const differentPolicy = verifyAuditBundle(signedWithA11y, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: PASSING_SPEC,
+      policy: (ir) => evaluatePolicy(otherCompiled, ir),
+      policyMeta: otherMeta,
+    });
+    expect(differentPolicy).toMatchObject({ ok: false, reason: 'policy-mismatch' });
+  });
+});

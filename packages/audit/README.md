@@ -73,6 +73,18 @@ Overall: PASS
 
 A hit marked `[shadow -> block]` means: *this is what the rule would do if you promoted it to enforce*. Your policy document controls that (`mode: "shadow" | "enforce"` per rule). The report carries the policy provenance (`policyHash`) so a downstream consumer can verify which rule set produced it.
 
+### Signed proofs (`0.2.0+`)
+
+`--attest` turns an audit into a cryptographic commitment: each live rendered surface gets an ed25519 signature binding *(gate version, policy hash, IR hash, verdict)*, written as a JSON attestation bundle. Any consumer holding your public key can verify the bundle offline — and with the spec file, re-run the audit and check that the same gate reproduces the same verdicts (determinism is the trust anchor).
+
+```bash
+genui-audit keygen                    # fresh key pair: genui-signing.pem (keep secret) + genui-verifying.pem (distribute)
+genui-audit --attest genui-signing.pem --attest-out proof.json --policy a11y spec.json
+genui-audit verify proof.json --key genui-verifying.pem --spec spec.json --policy a11y
+```
+
+`verify` exits `0` when every signature checks out (and, with `--spec`, the input binding, per-surface coverage and verdict reproducibility hold), `2` on any verification failure — a broken artifact is examination material, not an exception. Deleted surfaces carry no proof (protocol outcome, not rendered UI); the trace is deliberately not signed (the verdict is the commitment, the trace is diagnostic material).
+
 Exit codes: `0` audit passed · `1` usage / file I/O error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
 ## What it checks

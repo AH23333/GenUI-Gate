@@ -65,6 +65,9 @@ importers:
       '@genui/adapter-a2ui':
         specifier: workspace:*
         version: link:../adapter-a2ui
+      '@genui/attest':
+        specifier: workspace:*
+        version: link:../attest
       '@genui/gate':
         specifier: workspace:*
         version: link:../gate
