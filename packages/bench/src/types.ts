@@ -31,6 +31,33 @@ export interface SpecProfile {
   readonly surfaceCount: number;
 }
 
+/**
+ * 多轮修复中的一轮：该轮提交的完整评分 + 相对上一轮的轨迹增量
+ * （第 1 轮的参照基线是种子 spec 的命中集合）。
+ */
+export interface RoundScore {
+  readonly round: number;
+  readonly score: RepairScore;
+  /** 相对上一轮新修复的规则 id。 */
+  readonly fixedSincePrevious: readonly string[];
+  /** 相对上一轮新引入的规则 id。 */
+  readonly introducedSincePrevious: readonly string[];
+}
+
+/** 多轮修复评测：agent 在 gate 报告反馈下逐轮重试，终轮评分即任务评分。 */
+export interface RepairSeries {
+  readonly taskId: string;
+  readonly rounds: readonly RoundScore[];
+  /** 首次通过的轮次号（1-based）；从未通过为 null。 */
+  readonly roundsToPass: number | null;
+  /** 第 1 轮即通过（单发修复能力）。 */
+  readonly firstRoundPassed: boolean;
+  /** 是否曾在某一轮通过。 */
+  readonly eventuallyPassed: boolean;
+  /** 末轮评分（rounds 为空时为 null）。 */
+  readonly finalScore: RepairScore | null;
+}
+
 /** 单个任务提交的评分结果。passed = 修复全部预期违规、无残留、无新引入、裁决 pass、可解析。 */
 export interface RepairScore {
   readonly taskId: string;
@@ -50,6 +77,8 @@ export interface TaskScore {
   readonly category: BenchCategory;
   readonly status: 'scored' | 'missing';
   readonly score?: RepairScore;
+  /** 多轮提交的完整轨迹；仅当提交超过 1 轮时存在（单轮保持旧形状）。 */
+  readonly series?: RepairSeries;
 }
 
 export interface CategorySummary {
@@ -70,6 +99,12 @@ export interface BenchReport {
   /** passed/scored；scored 为 0 时为 null（缺交不计入分母，单列报告）。 */
   readonly overallScore: number | null;
   readonly regressions: number;
+  /** 提交了多轮（>1 轮）的任务数。 */
+  readonly tasksMultiRound: number;
+  /** 首轮即通过的任务数（多轮能力的单发口径）。 */
+  readonly firstRoundPassed: number;
+  /** 最终通过任务的轮次中位数；无人通过时为 null。 */
+  readonly medianRoundsToPass: number | null;
   readonly categories: readonly CategorySummary[];
   readonly results: readonly TaskScore[];
 }

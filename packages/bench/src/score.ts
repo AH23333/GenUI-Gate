@@ -15,6 +15,8 @@ import type {
   BenchTask,
   CategorySummary,
   RepairScore,
+  RepairSeries,
+  RoundScore,
   SpecProfile,
   TaskScore,
 } from './types';
@@ -28,7 +30,7 @@ const VERDICT_RANK: Record<VerdictAction, number> = {
 };
 
 /**
- * 打分策略：三套 baseline preset 合并为单文档编译（12 条规则，id 无冲突）。
+ * 打分策略：三套 baseline preset 合并为单文档编译（21 条规则，id 无冲突）。
  * shadow 语义原样保留——打分只看规则命中集合的变化，裁决沿用 gate 聚合。
  * 单次编译 + 单个 policyHash：每次评分可追溯到确定的规则集。
  */
@@ -117,6 +119,51 @@ export function scoreRepair(task: BenchTask, submission: string): RepairScore {
   };
 }
 
+/**
+ * 多轮修复评测：agent 在 gate 报告反馈下逐轮重试。
+ * 每轮先按 scoreRepair 计分，另记相对上一轮的轨迹增量
+ * （第 1 轮的参照基线是种子 spec 的命中集合）。
+ * 终轮评分即该任务的最终评分；roundsToPass = 首次通过的轮次。
+ */
+export function scoreRepairSeries(task: BenchTask, submissions: readonly string[]): RepairSeries {
+  const rounds: RoundScore[] = [];
+  let previousRuleIds: readonly string[] = [...task.expectedRuleIds].sort();
+  let roundsToPass: number | null = null;
+  let finalScore: RepairScore | null = null;
+  for (let index = 0; index < submissions.length; index++) {
+    const score = scoreRepair(task, submissions[index]!);
+    const fixedSincePrevious = previousRuleIds.filter((id) => !score.submissionRuleIds.includes(id));
+    const introducedSincePrevious = score.submissionRuleIds.filter((id) => !previousRuleIds.includes(id));
+    rounds.push({
+      round: index + 1,
+      score,
+      fixedSincePrevious,
+      introducedSincePrevious,
+    });
+    if (score.passed && roundsToPass === null) {
+      roundsToPass = index + 1;
+    }
+    previousRuleIds = score.submissionRuleIds;
+    finalScore = score;
+  }
+  return {
+    taskId: task.id,
+    rounds,
+    roundsToPass,
+    firstRoundPassed: rounds.length > 0 && rounds[0]!.score.passed,
+    eventuallyPassed: roundsToPass !== null,
+    finalScore,
+  };
+}
+
+function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[middle]!;
+  return (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
 function summarizeCategory(
   category: BenchCategory,
   results: readonly TaskScore[],
@@ -142,25 +189,43 @@ function summarizeCategory(
 /**
  * 整卷跑分：按语料顺序逐任务计分，缺失提交记 missing（不计入分母，单列统计），
  * 输出类目聚合 + 总分。overallScore = passed/scored，全缺交时为 null。
+ * 每个提交值是一轮数组（单轮提交就是长度 1 的数组）：
+ * 终轮评分即任务评分；另聚合首轮通过率与轮次中位数（多轮口径）。
  */
 export function scoreCorpus(
   tasks: readonly BenchTask[],
-  submissions: ReadonlyMap<string, string>,
+  submissions: ReadonlyMap<string, readonly string[]>,
 ): BenchReport {
   const results: TaskScore[] = [];
   const scores: RepairScore[] = [];
+  const seriesList: RepairSeries[] = [];
   for (const benchTask of tasks) {
-    const submission = submissions.get(benchTask.id);
-    if (submission === undefined) {
+    const rounds = submissions.get(benchTask.id);
+    if (rounds === undefined || rounds.length === 0) {
       results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });
       continue;
     }
-    const score = scoreRepair(benchTask, submission);
+    const series = scoreRepairSeries(benchTask, rounds);
+    seriesList.push(series);
+    const score = series.finalScore!;
     scores.push(score);
-    results.push({ taskId: benchTask.id, category: benchTask.category, status: 'scored', score });
+    results.push({
+      taskId: benchTask.id,
+      category: benchTask.category,
+      status: 'scored',
+      score,
+      ...(series.rounds.length > 1 ? { series } : {}),
+    });
   }
   const tasksPassed = scores.filter((score) => score.passed).length;
   const regressions = scores.filter((score) => score.introducedRuleIds.length > 0).length;
+  const tasksMultiRound = seriesList.filter((series) => series.rounds.length > 1).length;
+  const firstRoundPassed = seriesList.filter((series) => series.firstRoundPassed).length;
+  const medianRoundsToPass = median(
+    seriesList
+      .filter((series) => series.eventuallyPassed)
+      .map((series) => series.roundsToPass!),
+  );
   return {
     policyHash: BENCH_POLICY.policyHash,
     ruleCount: BENCH_POLICY.rules.length,
@@ -170,6 +235,9 @@ export function scoreCorpus(
     tasksPassed,
     overallScore: scores.length === 0 ? null : tasksPassed / scores.length,
     regressions,
+    tasksMultiRound,
+    firstRoundPassed,
+    medianRoundsToPass,
     categories: CATEGORY_ORDER.map((category) => summarizeCategory(category, results)),
     results,
   };

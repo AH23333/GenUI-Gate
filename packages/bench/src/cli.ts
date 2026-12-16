@@ -5,14 +5,22 @@ import type { BenchReport, BenchTask, TaskScore } from './types';
 export const USAGE = `Usage: pnpm genui-bench <mode> [options]
 
 GenUI-Bench: deterministic repair-track benchmark for agent-generated UI.
-Re-audits repaired A2UI specs with the live gate (12-rule merged policy).
+Re-audits repaired A2UI specs with the live gate (21-rule merged policy).
 
 Modes:
   --list           List the corpus tasks (id, category, expected rules, verdict)
   --self-test      Verify corpus integrity: re-audit every seed and reference
                    repair, check that labels are exact (exit 1 on drift)
   --dir <dir>      Score submissions from <dir>/<task-id>.json|.jsonl|.txt
-                   (missing files are reported as missing, not scored)
+                    (missing files are reported as missing, not scored)
+
+Multi-round submissions (repair iteration under gate feedback):
+  Round files are read as <dir>/<task-id>.r<n>.json|.jsonl|.txt, e.g.
+  repair-a11y-field-label.r1.json, repair-a11y-field-label.r2.json.
+  Round 1 may also be a plain <task-id>.json (back-compat with single-round
+  runs). Rounds must be contiguous from 1; the first missing round ends the
+  series. The FINAL round is the task's score; the report additionally
+  aggregates first-round passes and median rounds-to-pass.
 
 Options:
   --json           With --dir: print the full report as JSON
@@ -21,7 +29,7 @@ Options:
 
 Exit codes:
   0  requested mode completed (failed submissions still exit 0: the report is
-     the measurement, not a gate)
+      the measurement, not a gate)
   1  usage error, or --self-test corpus drift
 `;
 
@@ -106,15 +114,35 @@ function runSelfTest(io: CliIo, tasks: readonly BenchTask[]): number {
   return 1;
 }
 
-function readSubmission(io: CliIo, dir: string, taskId: string): string | undefined {
+function readSpecFile(io: CliIo, baseName: string): string | undefined {
   for (const ext of SUBMISSION_EXTENSIONS) {
     try {
-      return io.read(`${dir}/${taskId}${ext}`);
+      return io.read(`${baseName}${ext}`);
     } catch {
       // extension not present, try the next one
     }
   }
   return undefined;
+}
+
+/**
+ * 读取一个任务的完整提交序列：
+ * 轮次文件 `<taskId>.r<n><ext>`（n 从 1 起连续），第 1 轮可回退到普通 `<taskId><ext>`。
+ * 第一个缺失轮次即截断；一个文件都没有 → undefined（missing）。
+ */
+function readSubmissionSeries(io: CliIo, dir: string, taskId: string): string[] | undefined {
+  const rounds: string[] = [];
+  for (let round = 1; ; round++) {
+    let content = readSpecFile(io, `${dir}/${taskId}.r${round}`);
+    if (content === undefined && round === 1) {
+      content = readSpecFile(io, `${dir}/${taskId}`);
+    }
+    if (content === undefined) {
+      break;
+    }
+    rounds.push(content);
+  }
+  return rounds.length === 0 ? undefined : rounds;
 }
 
 function renderResultLine(result: TaskScore): string {
@@ -123,8 +151,11 @@ function renderResultLine(result: TaskScore): string {
     return `${head}MISSING`;
   }
   const score = result.score;
+  const series = result.series;
+  const roundsTag =
+    series !== undefined ? ` (r${series.roundsToPass ?? '-'}/${series.rounds.length})` : '';
   if (score.passed) {
-    return `${head}PASS`;
+    return `${head}PASS${roundsTag}`;
   }
   const reasons: string[] = [];
   if (score.parseError) {
@@ -138,6 +169,9 @@ function renderResultLine(result: TaskScore): string {
   }
   if (!score.parseError && score.verdictAfter !== 'pass') {
     reasons.push(`verdict: ${score.verdictAfter}`);
+  }
+  if (series !== undefined) {
+    reasons.push(`${series.rounds.length} round(s)`);
   }
   return `${head}FAIL (${reasons.join('; ')})`;
 }
@@ -166,15 +200,22 @@ function renderReport(report: BenchReport): string {
   lines.push(
     `overall: ${report.tasksPassed}/${report.tasksScored} scored passed (score ${score}), ${report.tasksMissing} missing, ${report.regressions} regression(s)`,
   );
+  if (report.tasksMultiRound > 0) {
+    const medianRounds =
+      report.medianRoundsToPass === null ? 'n/a' : String(report.medianRoundsToPass);
+    lines.push(
+      `multi-round: ${report.tasksMultiRound} multi-round task(s), first-round pass ${report.firstRoundPassed}/${report.tasksScored}, median rounds-to-pass ${medianRounds}`,
+    );
+  }
   return `${lines.join('\n')}\n`;
 }
 
 function runDir(io: CliIo, tasks: readonly BenchTask[], dir: string, json: boolean): number {
-  const submissions = new Map<string, string>();
+  const submissions = new Map<string, readonly string[]>();
   for (const task of tasks) {
-    const content = readSubmission(io, dir, task.id);
-    if (content !== undefined) {
-      submissions.set(task.id, content);
+    const rounds = readSubmissionSeries(io, dir, task.id);
+    if (rounds !== undefined) {
+      submissions.set(task.id, rounds);
     }
   }
   const report = scoreCorpus(tasks, submissions);

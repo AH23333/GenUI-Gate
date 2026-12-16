@@ -173,8 +173,9 @@ The guarantees above are written down as an open conformance standard: the **Gen
 
 A deterministic repair-track benchmark for generated-UI fixing agents: [`packages/bench`](packages/bench) (`pnpm genui-bench`).
 
-- **12-task corpus** across four categories — a11y (5), security (2), dark-pattern (2), structural (3). Each task ships a prompt, a seed spec, exact expected rule ids, and a known-good reference repair.
-- **Deterministic scoring, no LLM judge**: a submission is re-audited against a merged 12-rule policy and scored by *rule-set delta* — `fixed` (expected violations gone) vs `remaining` (still there) vs `introduced` (regressions). Pass = no remaining, no introduced, verdict pass. Shell/wholesale-delete "repairs" get no free pass (zero surfaces or blocked surfaces score as block).
+- **21-task corpus** across four categories — a11y (14), security (2), dark-pattern (2), structural (3). Each task ships a prompt, a seed spec, exact expected rule ids, and a known-good reference repair.
+- **Deterministic scoring, no LLM judge**: a submission is re-audited against a merged 21-rule policy and scored by *rule-set delta* — `fixed` (expected violations gone) vs `remaining` (still there) vs `introduced` (regressions). Pass = no remaining, no introduced, verdict pass. Shell/wholesale-delete "repairs" get no free pass (zero surfaces or blocked surfaces score as block).
+- **Multi-round repair evaluation**: agents iterate under gate-report feedback. Round files `<taskId>.r1.json`, `<taskId>.r2.json`, … (round 1 may be a plain `<taskId>.json`); the final round is the task's score, and the report additionally aggregates first-round passes and median rounds-to-pass.
 - **Modes**: `--list` (corpus table), `--self-test` (corpus integrity — seed labels re-verified live, drift exits 1), `--dir <dir> [--json]` (score `<taskId>.json|.jsonl|.txt` submissions; missing tasks are counted separately, excluded from the score denominator).
 - Same "determinism is the product" philosophy applied to the evaluation layer: identical submissions always produce identical scores.
 
@@ -197,7 +198,7 @@ packages/
    fuzz/             @genui/fuzz continuous fuzzing harness (9 targets, deterministic seeding, findings as artifacts)
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
      attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
-   bench/             @genui/bench GenUI-Bench repair-track benchmark (12-task corpus, deterministic rule-delta scoring; pnpm genui-bench)
+    bench/             @genui/bench GenUI-Bench repair-track benchmark (21-task corpus, multi-round repair evaluation; pnpm genui-bench)
    e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
    playground/       @genui/playground static in-browser audit page (zero network, esbuild bundle; pnpm playground)
 scripts/            bench-gate / bench-session (A6 budget benches)

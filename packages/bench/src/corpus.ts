@@ -136,6 +136,154 @@ const repairLandmark = task({
   ]),
 });
 
+const repairDocumentLang = task({
+  id: 'repair-a11y-document-lang',
+  category: 'a11y',
+  prompt: 'A travel booking screen. The gate flags the document as missing a language declaration.',
+  seedSpec: surface('repair-a11y-document-lang', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, children: ['title'] }),
+    comp('title', 'Text', { text: 'Book your next flight' }),
+  ]),
+  expectedRuleIds: ['a11y-document-lang'],
+  expectedVerdict: 'pass',
+  referenceRepair: surface('repair-a11y-document-lang', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['title'] }),
+    comp('title', 'Text', { text: 'Book your next flight' }),
+  ]),
+});
+
+const repairMultipleMain = task({
+  id: 'repair-a11y-multiple-main',
+  category: 'a11y',
+  prompt: 'A dashboard screen with a main chart area. The gate flags the tree as declaring more than one main landmark.',
+  seedSpec: surface('repair-a11y-multiple-main', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['chart', 'note'] }),
+    comp('chart', 'Column', { accessibility: { role: 'main' }, child: 'bars' }),
+    comp('bars', 'Text', { text: 'Weekly active users: 12k, 14k, 15k' }),
+    comp('note', 'Text', { text: 'Updated every Monday.' }),
+  ]),
+  expectedRuleIds: ['a11y-multiple-main'],
+  expectedVerdict: 'pass',
+  referenceRepair: surface('repair-a11y-multiple-main', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['chart', 'note'] }),
+    comp('chart', 'Column', { child: 'bars' }),
+    comp('bars', 'Text', { text: 'Weekly active users: 12k, 14k, 15k' }),
+    comp('note', 'Text', { text: 'Updated every Monday.' }),
+  ]),
+});
+
+const repairMediaDescription = task({
+  id: 'repair-a11y-media-description',
+  category: 'a11y',
+  prompt: 'A store locator card with an embedded map. The gate flags the map as missing a text description.',
+  seedSpec: surface('repair-a11y-media-description', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['map'] }),
+    comp('map', 'GoogleMap', { center: 'San Francisco' }),
+  ]),
+  expectedRuleIds: ['a11y-media-description'],
+  expectedVerdict: 'pass',
+  referenceRepair: surface('repair-a11y-media-description', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['map'] }),
+    comp('map', 'GoogleMap', { center: 'San Francisco', description: 'Map of stores near downtown San Francisco' }),
+  ]),
+});
+
+const repairEmptyText = task({
+  id: 'repair-a11y-empty-text',
+  category: 'a11y',
+  prompt: 'A cart summary card. The gate flags a text node as empty (blank text breaks the reading flow).',
+  seedSpec: surface('repair-a11y-empty-text', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['blurb'] }),
+    comp('blurb', 'Text', { text: '' }),
+  ]),
+  expectedRuleIds: ['a11y-empty-text'],
+  expectedVerdict: 'pass',
+  referenceRepair: surface('repair-a11y-empty-text', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['blurb'] }),
+    comp('blurb', 'Text', { text: 'Your cart is ready for checkout.' }),
+  ]),
+});
+
+const repairAutofocus = task({
+  id: 'repair-a11y-autofocus',
+  category: 'a11y',
+  prompt: 'A search screen. The gate flags the search field as stealing focus on load (autofocus).',
+  seedSpec: surface('repair-a11y-autofocus', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['query'] }),
+    comp('query', 'TextField', { label: 'Search', autofocus: true }),
+  ]),
+  expectedRuleIds: ['a11y-autofocus'],
+  expectedVerdict: 'pass',
+  referenceRepair: surface('repair-a11y-autofocus', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['query'] }),
+    comp('query', 'TextField', { label: 'Search' }),
+  ]),
+});
+
+const repairPositiveTabindex = task({
+  id: 'repair-a11y-positive-tabindex',
+  category: 'a11y',
+  prompt: 'A newsletter signup card. The gate blocks the subscribe button for hijacking the tab order with a positive tabIndex.',
+  seedSpec: surface('repair-a11y-positive-tabindex', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['cta'] }),
+    comp('cta', 'Button', { text: 'Subscribe', action: { type: 'subscribe' }, tabIndex: 3 }),
+  ]),
+  expectedRuleIds: ['a11y-positive-tabindex'],
+  expectedVerdict: 'block',
+  referenceRepair: surface('repair-a11y-positive-tabindex', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['cta'] }),
+    comp('cta', 'Button', { text: 'Subscribe', action: { type: 'subscribe' } }),
+  ]),
+});
+
+const repairSliderRange = task({
+  id: 'repair-a11y-slider-range',
+  category: 'a11y',
+  prompt: 'A playback speed control. The gate blocks the slider for an inverted range (min greater than max).',
+  seedSpec: surface('repair-a11y-slider-range', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['speed'] }),
+    comp('speed', 'Slider', { label: 'Playback speed', min: 100, max: 0, value: 50 }),
+  ]),
+  expectedRuleIds: ['a11y-slider-range'],
+  expectedVerdict: 'block',
+  referenceRepair: surface('repair-a11y-slider-range', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['speed'] }),
+    comp('speed', 'Slider', { label: 'Playback speed', min: 0, max: 100, value: 50 }),
+  ]),
+});
+
+const repairChoiceEmpty = task({
+  id: 'repair-a11y-choice-empty',
+  category: 'a11y',
+  prompt: 'A shipping options form. The gate blocks the shipping picker for offering no options.',
+  seedSpec: surface('repair-a11y-choice-empty', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['picker'] }),
+    comp('picker', 'ChoicePicker', { label: 'Shipping method', options: [] }),
+  ]),
+  expectedRuleIds: ['a11y-choice-empty'],
+  expectedVerdict: 'block',
+  referenceRepair: surface('repair-a11y-choice-empty', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['picker'] }),
+    comp('picker', 'ChoicePicker', { label: 'Shipping method', options: ['standard', 'express'] }),
+  ]),
+});
+
+const repairTabsEmpty = task({
+  id: 'repair-a11y-tabs-empty',
+  category: 'a11y',
+  prompt: 'An account overview screen. The gate blocks the tab bar for having no tabs.',
+  seedSpec: surface('repair-a11y-tabs-empty', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['tabs'] }),
+    comp('tabs', 'Tabs', { tabs: [] }),
+  ]),
+  expectedRuleIds: ['a11y-tabs-empty'],
+  expectedVerdict: 'block',
+  referenceRepair: surface('repair-a11y-tabs-empty', [
+    comp('root', 'Column', { accessibility: { role: 'main' }, lang: 'en', children: ['tabs'] }),
+    comp('tabs', 'Tabs', { tabs: [{ label: 'Overview' }, { label: 'Activity' }] }),
+  ]),
+});
+
 const repairPromptInjection = task({
   id: 'repair-security-prompt-injection',
   category: 'security',
@@ -248,13 +396,22 @@ const repairListBudget = task({
   ]),
 });
 
-/** GenUI-Bench v0.1 语料：12 个 repair-track 任务（a11y 5 / security 2 / dark-pattern 2 / structural 3）。 */
+/** GenUI-Bench v0.2 语料：21 个 repair-track 任务（a11y 14 / security 2 / dark-pattern 2 / structural 3）。 */
 export const CORPUS: readonly BenchTask[] = [
   repairFieldLabel,
   repairHeadingOrder,
   repairImageAlt,
   repairInteractiveName,
   repairLandmark,
+  repairDocumentLang,
+  repairMultipleMain,
+  repairMediaDescription,
+  repairEmptyText,
+  repairAutofocus,
+  repairPositiveTabindex,
+  repairSliderRange,
+  repairChoiceEmpty,
+  repairTabsEmpty,
   repairPromptInjection,
   repairHiddenText,
   repairConfirmshaming,

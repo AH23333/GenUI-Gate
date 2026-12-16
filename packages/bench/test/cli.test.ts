@@ -101,13 +101,13 @@ describe('genui-bench CLI', () => {
       expect(captured.out).toContain(task.id);
       expect(captured.out).toContain(task.category);
     }
-    expect(captured.out).toContain('12 task(s)');
+    expect(captured.out).toContain('21 task(s)');
   });
 
   it('--self-test passes on the shipped corpus (exit 0)', () => {
     const { code, captured } = run(['--self-test']);
     expect(code).toBe(0);
-    expect(captured.out).toContain(`self-test: 12/12 task(s) verified`);
+    expect(captured.out).toContain(`self-test: 21/21 task(s) verified`);
     for (const task of CORPUS) {
       expect(captured.out).toContain(`ok    ${task.id}`);
     }
@@ -124,7 +124,7 @@ describe('genui-bench CLI', () => {
     expect(code).toBe(1);
     expect(captured.out).toContain('FAIL  repair-dark-pattern-urgency');
     expect(captured.out).toContain('seed ruleIds [dark-urgency] != label [wrong-rule-id]');
-    expect(captured.out).toContain('self-test: 1/12 task(s) failed: repair-dark-pattern-urgency');
+    expect(captured.out).toContain('self-test: 1/21 task(s) failed: repair-dark-pattern-urgency');
   });
 
   it('--self-test exits 1 when a reference repair is dirty', () => {
@@ -142,19 +142,21 @@ describe('genui-bench CLI', () => {
   it('--dir scores all reference submissions to a perfect run', () => {
     const { code, captured } = run(['--dir', 'submissions'], referenceFiles());
     expect(code).toBe(0);
-    expect(captured.out).toContain('overall: 12/12 scored passed (score 1.0000), 0 missing, 0 regression(s)');
+    expect(captured.out).toContain('overall: 21/21 scored passed (score 1.0000), 0 missing, 0 regression(s)');
     expect(captured.out).not.toContain('FAIL');
     expect(captured.out).not.toContain('MISSING');
+    expect(captured.out).not.toContain('multi-round:');
   });
 
   it('--dir --json emits a parseable full report', () => {
     const { code, captured } = run(['--dir', 'submissions', '--json'], referenceFiles());
     expect(code).toBe(0);
     const report = JSON.parse(captured.out) as BenchReport;
-    expect(report.tasksTotal).toBe(12);
-    expect(report.tasksPassed).toBe(12);
+    expect(report.tasksTotal).toBe(21);
+    expect(report.tasksPassed).toBe(21);
     expect(report.overallScore).toBe(1);
-    expect(report.results).toHaveLength(12);
+    expect(report.tasksMultiRound).toBe(0);
+    expect(report.results).toHaveLength(21);
     expect(report.results.every((result) => result.status === 'scored')).toBe(true);
   });
 
@@ -164,7 +166,7 @@ describe('genui-bench CLI', () => {
     const { code, captured } = run(['--dir', 'subs'], files);
     expect(code).toBe(0);
     expect(captured.out).toContain('MISSING');
-    expect(captured.out).toContain('overall: 1/1 scored passed (score 1.0000), 11 missing, 0 regression(s)');
+    expect(captured.out).toContain('overall: 1/1 scored passed (score 1.0000), 20 missing, 0 regression(s)');
   });
 
   it('--dir reads .jsonl and .txt submission extensions too', () => {
@@ -173,7 +175,7 @@ describe('genui-bench CLI', () => {
     files.set('subs/repair-a11y-landmark.txt', CORPUS.find((task) => task.id === 'repair-a11y-landmark')!.referenceRepair);
     const { code, captured } = run(['--dir', 'subs'], files);
     expect(code).toBe(0);
-    expect(captured.out).toContain('overall: 2/2 scored passed (score 1.0000), 10 missing, 0 regression(s)');
+    expect(captured.out).toContain('overall: 2/2 scored passed (score 1.0000), 19 missing, 0 regression(s)');
   });
 
   it('--dir text report shows FAIL reasons for failing submissions', () => {
@@ -182,7 +184,7 @@ describe('genui-bench CLI', () => {
     const { code, captured } = run(['--dir', 'submissions'], files);
     expect(code).toBe(0);
     expect(captured.out).toContain('FAIL (remaining: dark-urgency)');
-    expect(captured.out).toContain('overall: 11/12 scored passed (score 0.9167), 0 missing, 0 regression(s)');
+    expect(captured.out).toContain('overall: 20/21 scored passed (score 0.9524), 0 missing, 0 regression(s)');
   });
 
   it('--dir json report carries per-task rule details', () => {
@@ -195,5 +197,68 @@ describe('genui-bench CLI', () => {
     expect(urgency?.status).toBe('scored');
     expect(urgency?.score?.passed).toBe(false);
     expect(urgency?.score?.remainingRuleIds).toEqual(['dark-urgency']);
+  });
+});
+
+describe('genui-bench CLI multi-round submissions', () => {
+  it('--dir reads explicit .r1/.r2 round files and reports the trajectory', () => {
+    const landmark = CORPUS.find((task) => task.id === 'repair-a11y-landmark')!;
+    const files = new Map<string, string>();
+    files.set('subs/repair-a11y-landmark.r1.json', landmark.seedSpec);
+    files.set('subs/repair-a11y-landmark.r2.json', landmark.referenceRepair);
+    const { code, captured } = run(['--dir', 'subs'], files);
+    expect(code).toBe(0);
+    expect(captured.out).toContain('PASS (r2/2)');
+    expect(captured.out).toContain('overall: 1/1 scored passed (score 1.0000), 20 missing, 0 regression(s)');
+    expect(captured.out).toContain('multi-round: 1 multi-round task(s), first-round pass 0/1, median rounds-to-pass 2');
+  });
+
+  it('--dir accepts a plain round-1 file combined with .r2 files', () => {
+    const landmark = CORPUS.find((task) => task.id === 'repair-a11y-landmark')!;
+    const files = new Map<string, string>();
+    files.set('subs/repair-a11y-landmark.json', landmark.seedSpec);
+    files.set('subs/repair-a11y-landmark.r2.json', landmark.referenceRepair);
+    const { code, captured } = run(['--dir', 'subs', '--json'], files);
+    expect(code).toBe(0);
+    const report = JSON.parse(captured.out) as BenchReport;
+    const result = report.results.find((entry) => entry.taskId === 'repair-a11y-landmark');
+    expect(result?.series?.rounds).toHaveLength(2);
+    expect(result?.series?.roundsToPass).toBe(2);
+    expect(result?.score?.passed).toBe(true);
+    expect(report.tasksMultiRound).toBe(1);
+  });
+
+  it('--dir truncates the series at the first missing round', () => {
+    const landmark = CORPUS.find((task) => task.id === 'repair-a11y-landmark')!;
+    const files = new Map<string, string>();
+    files.set('subs/repair-a11y-landmark.r1.json', landmark.seedSpec);
+    files.set('subs/repair-a11y-landmark.r3.json', landmark.referenceRepair);
+    const { code, captured } = run(['--dir', 'subs'], files);
+    expect(code).toBe(0);
+    expect(captured.out).toContain('FAIL (remaining: a11y-landmark)');
+    expect(captured.out).toContain('overall: 0/1 scored passed (score 0.0000), 20 missing, 0 regression(s)');
+  });
+
+  it('--dir multi-round failures carry the round count in the FAIL line', () => {
+    const landmark = CORPUS.find((task) => task.id === 'repair-a11y-landmark')!;
+    const files = new Map<string, string>();
+    files.set('subs/repair-a11y-landmark.r1.json', landmark.seedSpec);
+    files.set('subs/repair-a11y-landmark.r2.json', landmark.seedSpec);
+    const { code, captured } = run(['--dir', 'subs'], files);
+    expect(code).toBe(0);
+    expect(captured.out).toContain('FAIL (remaining: a11y-landmark; 2 round(s))');
+    expect(captured.out).toContain('multi-round: 1 multi-round task(s), first-round pass 0/1, median rounds-to-pass n/a');
+  });
+
+  it('--dir prefers an explicit .r1 file over a plain file for round 1', () => {
+    const landmark = CORPUS.find((task) => task.id === 'repair-a11y-landmark')!;
+    const files = new Map<string, string>();
+    files.set('subs/repair-a11y-landmark.json', landmark.referenceRepair);
+    files.set('subs/repair-a11y-landmark.r1.json', landmark.seedSpec);
+    files.set('subs/repair-a11y-landmark.r2.json', landmark.referenceRepair);
+    const { code, captured } = run(['--dir', 'subs'], files);
+    expect(code).toBe(0);
+    expect(captured.out).toContain('PASS (r2/2)');
+    expect(captured.out).toContain('first-round pass 0/1');
   });
 });

@@ -6,24 +6,24 @@ import {
   compilePolicy,
 } from '@genui/policy';
 import { CORPUS } from '../src/corpus';
-import { BENCH_POLICY, profileOf, scoreCorpus, scoreRepair } from '../src/score';
+import { BENCH_POLICY, profileOf, scoreCorpus, scoreRepair, scoreRepairSeries } from '../src/score';
 import type { BenchTask } from '../src/types';
 
 const ID_PATTERN = /^repair-(a11y|security|dark-pattern|structural)-[a-z0-9-]+$/;
 
-function referenceSubmissions(): Map<string, string> {
-  const submissions = new Map<string, string>();
+function referenceSubmissions(): Map<string, readonly string[]> {
+  const submissions = new Map<string, readonly string[]>();
   for (const task of CORPUS) {
-    submissions.set(task.id, task.referenceRepair);
+    submissions.set(task.id, [task.referenceRepair]);
   }
   return submissions;
 }
 
 describe('corpus integrity', () => {
-  it('has 12 tasks with unique ids in the four categories', () => {
-    expect(CORPUS).toHaveLength(12);
+  it('has 21 tasks with unique ids in the four categories', () => {
+    expect(CORPUS).toHaveLength(21);
     const ids = new Set(CORPUS.map((task) => task.id));
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(21);
     for (const task of CORPUS) {
       expect(task.id).toMatch(ID_PATTERN);
       expect(task.prompt.length).toBeGreaterThan(0);
@@ -31,10 +31,10 @@ describe('corpus integrity', () => {
     }
   });
 
-  it('spans 5 a11y / 2 security / 2 dark-pattern / 3 structural tasks', () => {
+  it('spans 14 a11y / 2 security / 2 dark-pattern / 3 structural tasks', () => {
     const count = (category: string) =>
       CORPUS.filter((task) => task.category === category).length;
-    expect(count('a11y')).toBe(5);
+    expect(count('a11y')).toBe(14);
     expect(count('security')).toBe(2);
     expect(count('dark-pattern')).toBe(2);
     expect(count('structural')).toBe(3);
@@ -58,13 +58,18 @@ describe('seed labels are exact (deterministic re-audit)', () => {
     });
   }
 
-  it('structural seeds block, the rest stay pass (shadow rules do not aggregate)', () => {
+  it('shadow seeds stay pass; enforce and structural seeds block', () => {
+    const blocking = new Set([
+      'repair-structural-deep-chain',
+      'repair-structural-text-budget',
+      'repair-structural-list-budget',
+      'repair-a11y-positive-tabindex',
+      'repair-a11y-slider-range',
+      'repair-a11y-choice-empty',
+      'repair-a11y-tabs-empty',
+    ]);
     for (const task of CORPUS) {
-      if (task.category === 'structural') {
-        expect(task.expectedVerdict).toBe('block');
-      } else {
-        expect(task.expectedVerdict).toBe('pass');
-      }
+      expect(task.expectedVerdict).toBe(blocking.has(task.id) ? 'block' : 'pass');
     }
   });
 });
@@ -187,32 +192,35 @@ describe('scorer semantics', () => {
 describe('scoreCorpus aggregation', () => {
   it('all reference repairs: perfect score with exact category numbers', () => {
     const report = scoreCorpus(CORPUS, referenceSubmissions());
-    expect(report.tasksTotal).toBe(12);
-    expect(report.tasksScored).toBe(12);
+    expect(report.tasksTotal).toBe(21);
+    expect(report.tasksScored).toBe(21);
     expect(report.tasksMissing).toBe(0);
-    expect(report.tasksPassed).toBe(12);
+    expect(report.tasksPassed).toBe(21);
     expect(report.overallScore).toBe(1);
     expect(report.regressions).toBe(0);
     expect(report.policyHash).toBe(BENCH_POLICY.policyHash);
     expect(report.ruleCount).toBe(21);
+    expect(report.tasksMultiRound).toBe(0);
+    expect(report.firstRoundPassed).toBe(21);
+    expect(report.medianRoundsToPass).toBe(1);
     const byCategory = new Map(report.categories.map((summary) => [summary.category, summary]));
-    expect(byCategory.get('a11y')).toMatchObject({ total: 5, scored: 5, passed: 5, regressions: 0 });
+    expect(byCategory.get('a11y')).toMatchObject({ total: 14, scored: 14, passed: 14, regressions: 0 });
     expect(byCategory.get('security')).toMatchObject({ total: 2, scored: 2, passed: 2, regressions: 0 });
     expect(byCategory.get('dark-pattern')).toMatchObject({ total: 2, scored: 2, passed: 2, regressions: 0 });
     expect(byCategory.get('structural')).toMatchObject({ total: 3, scored: 3, passed: 3, regressions: 0 });
   });
 
   it('missing submissions are excluded from the denominator and listed separately', () => {
-    const submissions = new Map<string, string>();
-    submissions.set('repair-a11y-landmark', CORPUS.find((task) => task.id === 'repair-a11y-landmark')!.referenceRepair);
-    submissions.set('repair-dark-pattern-urgency', CORPUS.find((task) => task.id === 'repair-dark-pattern-urgency')!.seedSpec);
+    const submissions = new Map<string, readonly string[]>();
+    submissions.set('repair-a11y-landmark', [CORPUS.find((task) => task.id === 'repair-a11y-landmark')!.referenceRepair]);
+    submissions.set('repair-dark-pattern-urgency', [CORPUS.find((task) => task.id === 'repair-dark-pattern-urgency')!.seedSpec]);
     const report = scoreCorpus(CORPUS, submissions);
     expect(report.tasksScored).toBe(2);
-    expect(report.tasksMissing).toBe(10);
+    expect(report.tasksMissing).toBe(19);
     expect(report.tasksPassed).toBe(1);
     expect(report.overallScore).toBe(0.5);
     const missing = report.results.filter((result) => result.status === 'missing');
-    expect(missing).toHaveLength(10);
+    expect(missing).toHaveLength(19);
     const urgency = report.results.find((result) => result.taskId === 'repair-dark-pattern-urgency');
     expect(urgency?.status).toBe('scored');
     expect(urgency?.score?.passed).toBe(false);
@@ -221,9 +229,10 @@ describe('scoreCorpus aggregation', () => {
   it('empty submission map yields null overall score with everything missing', () => {
     const report = scoreCorpus(CORPUS, new Map());
     expect(report.tasksScored).toBe(0);
-    expect(report.tasksMissing).toBe(12);
+    expect(report.tasksMissing).toBe(21);
     expect(report.overallScore).toBeNull();
     expect(report.tasksPassed).toBe(0);
+    expect(report.medianRoundsToPass).toBeNull();
   });
 
   it('counts regressions across the corpus', () => {
@@ -231,25 +240,113 @@ describe('scoreCorpus aggregation', () => {
     const heading = CORPUS.find((task) => task.id === 'repair-a11y-heading-order')!;
     submissions.set(
       heading.id,
-      JSON.stringify([
-        {
-          createSurface: {
-            surfaceId: 'repair-a11y-heading-order',
-            components: [
-              { id: 'root', component: 'Column', accessibility: { role: 'main' }, lang: 'en', children: ['h1', 'h2', 'banner'] },
-              { id: 'h1', component: 'Text', text: '# Menu' },
-              { id: 'h2', component: 'Text', text: '## Chef specials' },
-              { id: 'banner', component: 'Text', text: 'Hurry! Last chance to order today!' },
-            ],
+      [
+        JSON.stringify([
+          {
+            createSurface: {
+              surfaceId: 'repair-a11y-heading-order',
+              components: [
+                { id: 'root', component: 'Column', accessibility: { role: 'main' }, lang: 'en', children: ['h1', 'h2', 'banner'] },
+                { id: 'h1', component: 'Text', text: '# Menu' },
+                { id: 'h2', component: 'Text', text: '## Chef specials' },
+                { id: 'banner', component: 'Text', text: 'Hurry! Last chance to order today!' },
+              ],
+            },
+            version: 'v1',
           },
-          version: 'v1',
-        },
-      ]),
+        ]),
+      ],
     );
     const report = scoreCorpus(CORPUS, submissions);
     expect(report.regressions).toBe(1);
-    expect(report.tasksPassed).toBe(11);
-    expect(report.overallScore).toBe(11 / 12);
+    expect(report.tasksPassed).toBe(20);
+    expect(report.overallScore).toBe(20 / 21);
+  });
+});
+
+describe('multi-round repair scoring', () => {
+  it('single-round series behaves exactly like scoreRepair', () => {
+    const task = CORPUS.find((candidate) => candidate.id === 'repair-a11y-field-label')!;
+    const series = scoreRepairSeries(task, [task.referenceRepair]);
+    expect(series.rounds).toHaveLength(1);
+    expect(series.firstRoundPassed).toBe(true);
+    expect(series.eventuallyPassed).toBe(true);
+    expect(series.roundsToPass).toBe(1);
+    expect(series.finalScore?.passed).toBe(true);
+    const direct = scoreRepair(task, task.referenceRepair);
+    expect(series.finalScore).toEqual(direct);
+  });
+
+  it('second-round fix records trajectory: round 1 fails, round 2 passes', () => {
+    const task = CORPUS.find((candidate) => candidate.id === 'repair-a11y-empty-text')!;
+    const round1 = task.seedSpec;
+    const series = scoreRepairSeries(task, [round1, task.referenceRepair]);
+    expect(series.rounds).toHaveLength(2);
+    expect(series.firstRoundPassed).toBe(false);
+    expect(series.eventuallyPassed).toBe(true);
+    expect(series.roundsToPass).toBe(2);
+    expect(series.finalScore?.passed).toBe(true);
+    const first = series.rounds[0]!;
+    expect(first.score.passed).toBe(false);
+    expect(first.fixedSincePrevious).toEqual([]);
+    expect(first.introducedSincePrevious).toEqual([]);
+    const second = series.rounds[1]!;
+    expect(second.score.passed).toBe(true);
+    expect(second.fixedSincePrevious).toEqual(['a11y-empty-text']);
+    expect(second.introducedSincePrevious).toEqual([]);
+  });
+
+  it('a fix that regresses later keeps the failing terminal state but records the pass', () => {
+    const task = CORPUS.find((candidate) => candidate.id === 'repair-a11y-heading-order')!;
+    const series = scoreRepairSeries(task, [task.referenceRepair, task.seedSpec]);
+    expect(series.rounds).toHaveLength(2);
+    expect(series.roundsToPass).toBe(1);
+    expect(series.eventuallyPassed).toBe(true);
+    expect(series.firstRoundPassed).toBe(true);
+    expect(series.finalScore?.passed).toBe(false);
+  });
+
+  it('empty series never passes and has no final score', () => {
+    const task = CORPUS[0]!;
+    const series = scoreRepairSeries(task, []);
+    expect(series.rounds).toHaveLength(0);
+    expect(series.roundsToPass).toBeNull();
+    expect(series.eventuallyPassed).toBe(false);
+    expect(series.firstRoundPassed).toBe(false);
+    expect(series.finalScore).toBeNull();
+  });
+
+  it('scoreCorpus aggregates multi-round metrics and only attaches series beyond one round', () => {
+    const landmark = CORPUS.find((candidate) => candidate.id === 'repair-a11y-landmark')!;
+    const urgency = CORPUS.find((candidate) => candidate.id === 'repair-dark-pattern-urgency')!;
+    const submissions = new Map<string, readonly string[]>();
+    submissions.set(landmark.id, [landmark.seedSpec, landmark.referenceRepair]);
+    submissions.set(urgency.id, [urgency.referenceRepair]);
+    const report = scoreCorpus(CORPUS, submissions);
+    expect(report.tasksScored).toBe(2);
+    expect(report.tasksMultiRound).toBe(1);
+    expect(report.tasksPassed).toBe(2);
+    expect(report.firstRoundPassed).toBe(1);
+    expect(report.medianRoundsToPass).toBe(1.5);
+    const landmarkResult = report.results.find((result) => result.taskId === landmark.id);
+    expect(landmarkResult?.series?.rounds).toHaveLength(2);
+    expect(landmarkResult?.series?.roundsToPass).toBe(2);
+    const urgencyResult = report.results.find((result) => result.taskId === urgency.id);
+    expect(urgencyResult?.series).toBeUndefined();
+  });
+
+  it('median rounds-to-pass spans both parity cases', () => {
+    const landmark = CORPUS.find((candidate) => candidate.id === 'repair-a11y-landmark')!;
+    const urgency = CORPUS.find((candidate) => candidate.id === 'repair-dark-pattern-urgency')!;
+    const confirmshaming = CORPUS.find((candidate) => candidate.id === 'repair-dark-pattern-confirmshaming')!;
+    const submissions = new Map<string, readonly string[]>();
+    submissions.set(landmark.id, [landmark.seedSpec, landmark.referenceRepair]);
+    submissions.set(urgency.id, [urgency.seedSpec, urgency.seedSpec, urgency.referenceRepair]);
+    submissions.set(confirmshaming.id, [confirmshaming.referenceRepair]);
+    const report = scoreCorpus(CORPUS, submissions);
+    expect(report.tasksScored).toBe(3);
+    expect(report.firstRoundPassed).toBe(1);
+    expect(report.medianRoundsToPass).toBe(2);
   });
 });
 
