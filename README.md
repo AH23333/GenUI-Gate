@@ -201,6 +201,15 @@ The guarantees above are written down as an open conformance standard: the **Gen
 - A machine-readable index ([`docs/gqf/requirements.json`](docs/gqf/requirements.json)) lists every requirement id, level, and verification method — the standard is data, in the same spirit it demands of policies.
 - GenUI-Gate is the reference implementation; its test suite maps requirement-by-requirement onto the verification methods.
 
+## The GANP protocol
+
+The agent↔gate conversation is written down as a transport-agnostic protocol: the **Gate–Agent Negotiation Protocol (GANP)**, see [`docs/ganp/GANP-v0.1.md`](docs/ganp/GANP-v0.1.md). LSP for agents and gates — define the negotiation once, so any agent can talk to any gate.
+
+- Five messages: `hello` (capability/limit exchange, fail-closed version negotiation), `catalog` (generation bounded by data), `audit` (structured verdict + the repair loop), `verify` (in-band proof verification), `ledger` (hash-chain forensics with witnessed-tip comparison).
+- Three conformance levels — **GANP-A (Audit loop) / GANP-B (Negotiated generation) / GANP-C (Accountable loop)**; 14 stable requirements, each with a stated verification method.
+- The entire v0.1 surface is published as data ([`docs/ganp/messages.json`](docs/ganp/messages.json)) — messages, closed cause-code sets, requirement index — and validated by the test suite on every run (the schema-drift test of GANP-V2).
+- The MCP server is the reference binding: `audit_a2ui_spec` and `tx_ledger_inspect` already implement the `audit` and `ledger` messages; `genui_hello` / `genui_catalog` / `genui_verify` are the planned v0.1 conformance tools.
+
 ## GenUI-Bench
 
 A deterministic repair-track benchmark for generated-UI fixing agents: [`packages/bench`](packages/bench) (`pnpm genui-bench`).
@@ -236,7 +245,7 @@ packages/
    cdn/              @genui/cdn single-file IIFE bundle of the audit pipeline (global GenUIGate; served at /cdn/ on Pages)
 scripts/            bench-gate / bench-session (A6 budget benches)
 site/               landing page + promo assets (GitHub Pages; assets regenerable via packages/e2e/scripts/shoot-assets.mjs)
-docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
+docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard, docs/ganp/ = GANP protocol (English)
 ```
 
 ## Development
@@ -245,7 +254,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1241 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1255 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)

@@ -1,0 +1,133 @@
+{
+  "standard": "GANP",
+  "version": "0.1",
+  "status": "draft",
+  "levels": ["A", "B", "C"],
+  "phases": ["hello", "catalog", "audit", "prove"],
+  "closedSets": {
+    "verdictActions": ["pass", "transform", "requireApproval", "block"],
+    "severities": ["info", "warn", "error", "critical"],
+    "verifyReasons": [
+      "bad-format",
+      "bad-signature",
+      "input-mismatch",
+      "missing-surface",
+      "extra-attestation",
+      "verdict-mismatch",
+      "policy-required",
+      "policy-mismatch"
+    ],
+    "ledgerStatuses": ["ok", "parse-error", "shape-error", "chain-broken"]
+  },
+  "protocolErrorCodes": [
+    "unsupported-version",
+    "not-negotiated",
+    "unsupported-capability",
+    "unsupported-policy",
+    "oversize",
+    "invalid-params"
+  ],
+  "messages": [
+    {
+      "id": "hello",
+      "phase": "hello",
+      "level": "A",
+      "mcpTool": "genui_hello",
+      "request": {
+        "protocolVersions": { "type": "array<string>", "required": true },
+        "agent": { "type": "object { name, version }", "required": false }
+      },
+      "result": {
+        "protocolVersion": { "type": "string", "required": true },
+        "gate": { "type": "object { name, version }", "required": true },
+        "capabilities": { "type": "object { catalog: boolean, policies: string[], verify: boolean, ledger: boolean }", "required": true },
+        "limits": { "type": "object { maxSpecBytes: integer, maxLedgerBytes: integer }", "required": true }
+      },
+      "errors": ["unsupported-version", "not-negotiated"]
+    },
+    {
+      "id": "catalog",
+      "phase": "catalog",
+      "level": "B",
+      "mcpTool": "genui_catalog",
+      "request": {},
+      "result": {
+        "catalogHash": { "type": "string", "required": true },
+        "catalogId": { "type": "string", "required": false },
+        "components": { "type": "array<object { name, propsSchema }>", "required": true }
+      },
+      "errors": ["unsupported-capability", "not-negotiated"]
+    },
+    {
+      "id": "audit",
+      "phase": "audit",
+      "level": "A",
+      "mcpTool": "audit_a2ui_spec",
+      "request": {
+        "spec": { "type": "string", "required": true },
+        "policy": { "type": "string (pack name declared in hello)", "required": false }
+      },
+      "result": {
+        "inputSha256": { "type": "string", "required": true },
+        "parseError": { "type": "boolean", "required": true },
+        "surfaces": { "type": "array<object { surfaceId, verdict, blocked, ruleHits[], irHash? }>", "required": true },
+        "policy": { "type": "object { policyHash, ruleCount }", "required": false }
+      },
+      "errors": ["oversize", "unsupported-policy", "not-negotiated", "invalid-params"]
+    },
+    {
+      "id": "verify",
+      "phase": "prove",
+      "level": "C",
+      "mcpTool": "genui_verify",
+      "request": {
+        "bundle": { "type": "string|object (portable attestation artifact)", "required": true },
+        "publicKey": { "type": "string (PEM)", "required": true },
+        "spec": { "type": "string", "required": false },
+        "policy": { "type": "string", "required": false }
+      },
+      "result": {
+        "ok": { "type": "boolean", "required": true },
+        "reason": { "type": "string (closedSets.verifyReasons; present iff ok is false)", "required": false },
+        "message": { "type": "string", "required": false }
+      },
+      "errors": ["not-negotiated", "invalid-params"]
+    },
+    {
+      "id": "ledger",
+      "phase": "prove",
+      "level": "C",
+      "mcpTool": "tx_ledger_inspect",
+      "request": {
+        "entries": { "type": "string (JSON text of the hash-chained entry array)", "required": true },
+        "expectedTipHash": { "type": "string", "required": false }
+      },
+      "result": {
+        "status": { "type": "string (closedSets.ledgerStatuses)", "required": true },
+        "entryCount": { "type": "integer", "required": false },
+        "tipHash": { "type": "string", "required": false },
+        "kindCounts": { "type": "object", "required": false },
+        "firstBrokenIndex": { "type": "integer", "required": false },
+        "entryIndex": { "type": "integer", "required": false },
+        "tipMatches": { "type": "boolean", "required": false }
+      },
+      "errors": ["not-negotiated", "invalid-params"]
+    }
+  ],
+  "requirements": [
+    { "id": "GANP-D1", "level": "A", "category": "determinism", "verification": "double-invocation property test + cross-binding hash equality on a shared corpus" },
+    { "id": "GANP-D2", "level": "B", "category": "determinism", "verification": "double-invocation test + key-order permutation test" },
+    { "id": "GANP-B1", "level": "A", "category": "in-band", "verification": "golden tests over the full failure matrix" },
+    { "id": "GANP-B2", "level": "A", "category": "in-band", "verification": "structural assertions on blocked vs error fixtures" },
+    { "id": "GANP-F1", "level": "A", "category": "fail-closed", "verification": "negotiation goldens: empty intersection, unknown versions, valid overlap" },
+    { "id": "GANP-F2", "level": "A", "category": "fail-closed", "verification": "capability-matrix tests across messages x declared capabilities" },
+    { "id": "GANP-F3", "level": "A", "category": "fail-closed", "verification": "oversize boundary tests: at limit, limit + 1" },
+    { "id": "GANP-E1", "level": "A", "category": "evidence", "verification": "schema assertions over the reference corpus" },
+    { "id": "GANP-E2", "level": "C", "category": "evidence", "verification": "tamper matrix: each bound field independently mutated yields an in-band failure" },
+    { "id": "GANP-R1", "level": "A", "category": "repair", "verification": "schema assertions over blocked fixtures" },
+    { "id": "GANP-R2", "level": "A", "category": "repair", "verification": "stateless double-audit test: interleaved audits produce no cross-talk" },
+    { "id": "GANP-R3", "level": "A", "category": "repair", "verification": "agent-side discipline; not gate-verifiable" },
+    { "id": "GANP-V1", "level": "A", "category": "vocabulary", "verification": "type-level closure + golden tests" },
+    { "id": "GANP-V2", "level": "A", "category": "vocabulary", "verification": "schema drift test against the machine-readable surface" }
+  ]
+}
