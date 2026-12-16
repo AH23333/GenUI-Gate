@@ -227,6 +227,7 @@ An open corpus of real agent-generated UI specs (A2UI protocol) — research ass
 - **53 official A2UI specimens** (43 basic-v1 examples, 8 eval payloads, 2 spec test cases) referenced in place from `packages/adapter-a2ui/test/fixtures/official/` — upstream Apache-2.0, verbatim, never modified.
 - **Per-specimen report pages**: every specimen is audited by the structural gate (parse + adapt + gate, no policy pack — the corpus documents, it does not gate) and published as a self-contained HTML page; an index page plus `manifest.json` make the whole corpus browsable at `/corpus/` on GitHub Pages.
 - **Provenance discipline**: community specimens live in `packages/corpus/corpus/` and each requires a strict `<file>.meta.json` sidecar (`name` + `license` required, unknown keys rejected — no silent provenance loss); the committed `manifest.json` is drift-locked byte-for-byte by the test suite (`pnpm corpus validate`).
+- **Contribution flow**: `pnpm corpus capture <file> --name <n> --license <l>` files raw agent output verbatim as a community specimen — provenance sidecar written for you, id collisions and overwrites refused, structural verdict printed (failures are corpus data too; capture them anyway). Afterwards `pnpm corpus build` and commit specimen + sidecar + refreshed `manifest.json` together.
 
 ## Repository layout
 

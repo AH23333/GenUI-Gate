@@ -193,3 +193,174 @@ describe('corpus CLI', () => {
     expect(t.out.join('')).toContain(VERSION);
   });
 });
+
+const CAPTURE_SPEC = JSON.stringify([
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 's0', components: [{ id: 'root', component: 'Text', text: 'hi' }] },
+  },
+]);
+
+describe('corpus capture CLI', () => {
+  function captureIo(inputRaw: string): TestIo {
+    const t = makeIo();
+    t.files.set('input/spec.json', inputRaw);
+    return t;
+  }
+
+  it('captures a raw agent spec as a community specimen with next steps', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+    ]);
+    expect(code).toBe(0);
+    const text = t.out.join('');
+    expect(text).toContain('GenUI Gate corpus capture');
+    expect(text).toContain('id:      spec');
+    expect(text).toContain('group:   community');
+    expect(text).toContain('result:  PASS');
+    expect(text).toContain('next: pnpm corpus build && pnpm corpus validate');
+    expect(text).toContain('commit the specimen + sidecar + refreshed manifest.json together');
+    expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'spec.json')))).toBe(CAPTURE_SPEC);
+    expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'spec.json.meta.json')))).toBe(
+      '{\n  "name": "agent-x demo",\n  "license": "MIT"\n}\n',
+    );
+    expect(t.err).toHaveLength(0);
+  });
+
+  it('supports --group, --out, --url and --captured-at', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+      '--url',
+      'https://example.com/transcript',
+      '--captured-at',
+      '2026-12-16',
+      '--group',
+      'v0',
+      '--out',
+      'renamed.json',
+    ]);
+    expect(code).toBe(0);
+    const text = t.out.join('');
+    expect(text).toContain('id:      v0-renamed');
+    expect(text).toContain('group:   v0');
+    expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'v0', 'renamed.json')))).toBe(CAPTURE_SPEC);
+    expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'v0', 'renamed.json.meta.json')))).toBe(
+      '{\n  "name": "agent-x demo",\n  "url": "https://example.com/transcript",\n' +
+        '  "license": "MIT",\n  "capturedAt": "2026-12-16"\n}\n',
+    );
+  });
+
+  it('captures a BLOCK specimen (failures are corpus data too)', () => {
+    const t = captureIo('{not json');
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'broken capture',
+      '--license',
+      'MIT',
+    ]);
+    expect(code).toBe(0);
+    expect(t.out.join('')).toContain('result:  BLOCK (parse error');
+    expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'spec.json')))).toBe('{not json');
+  });
+
+  it('refuses an id collision with an official specimen', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'dupe',
+      '--license',
+      'MIT',
+      '--group',
+      'basic-v1',
+      '--out',
+      '00_complex-layout.json',
+    ]);
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('already exists in the corpus');
+    expect(t.writes.size).toBe(0);
+  });
+
+  it('refuses to overwrite an orphaned existing sidecar', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    t.files.set(
+      toPosix(join(ROOTS.communityRoot, 'spec.json.meta.json')),
+      '{\n  "name": "orphan",\n  "license": "MIT"\n}\n',
+    );
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+    ]);
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('already exists');
+    expect(t.writes.size).toBe(0);
+  });
+
+  it('fails when the input is unreadable', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/missing.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+    ]);
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('cannot read capture input input/missing.json');
+  });
+
+  it('fails when the current corpus does not load', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    t.files.set(toPosix(join(ROOTS.communityRoot, 'rogue.json')), 'garbage');
+    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+    ]);
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('does not load');
+    expect(t.writes.size).toBe(0);
+  });
+
+  it('rejects capture usage errors', () => {
+    const cases: string[][] = [
+      ['capture'],
+      ['capture', 'input/spec.json'],
+      ['capture', 'input/spec.json', '--name', 'x'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license', 'MIT', '--bogus', 'y'],
+      ['capture', 'input/spec.json', '--name', 'x', '--name', 'y', '--license', 'MIT'],
+      ['capture', 'input/spec.json', 'input/other.json', '--name', 'x', '--license', 'MIT'],
+    ];
+    for (const args of cases) {
+      const t = captureIo(CAPTURE_SPEC);
+      const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, args);
+      expect(code, args.join(' ')).toBe(1);
+      expect(t.err.join(''), args.join(' ')).toContain('Usage: pnpm corpus');
+      expect(t.writes.size, args.join(' ')).toBe(0);
+    }
+  });
+});

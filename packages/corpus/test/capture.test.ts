@@ -1,0 +1,185 @@
+import { sep } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { audit } from '../../audit/src/analyze';
+import { captureSpecimen, captureSpecimenId } from '../src/capture';
+import type { CaptureIo, CaptureRequest } from '../src/capture';
+import type { CorpusIo, CorpusRoots } from '../src/load';
+import { loadCorpus } from '../src/load';
+
+function toPosix(p: string): string {
+  return p.split(sep).join('/');
+}
+
+const ROOTS: CorpusRoots = {
+  officialRoot: 'official-root',
+  communityRoot: 'community-root',
+  officialDisplay: 'packages/adapter-a2ui/test/fixtures/official',
+  communityDisplay: 'packages/corpus/corpus',
+};
+
+const VALID_SPEC = JSON.stringify([
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 's0', components: [{ id: 'root', component: 'Text', text: 'hi' }] },
+  },
+]);
+
+/** In-memory io: reads from `files`, writes back into it (write-then-read works). */
+function makeIo(initial: Record<string, string> = {}): { io: CaptureIo; files: Record<string, string> } {
+  const files: Record<string, string> = { ...initial };
+  const io: CaptureIo = {
+    read(path) {
+      const content = files[toPosix(path)];
+      if (content === undefined) throw new Error(`ENOENT: ${path}`);
+      return content;
+    },
+    list(dir) {
+      const prefix = `${toPosix(dir)}/`;
+      return Object.keys(files)
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => key.slice(prefix.length))
+        .sort();
+    },
+    exists(path) {
+      return files[toPosix(path)] !== undefined;
+    },
+    write(path, content) {
+      files[toPosix(path)] = content;
+    },
+  };
+  return { io, files };
+}
+
+function makeRequest(overrides: Partial<CaptureRequest> = {}): CaptureRequest {
+  return {
+    raw: VALID_SPEC,
+    file: 'agent-run.json',
+    name: 'agent-x demo run 7',
+    license: 'MIT',
+    ...overrides,
+  };
+}
+
+describe('captureSpecimen (real agent output -> community specimen)', () => {
+  it('writes the raw verbatim plus a canonical minimal sidecar', () => {
+    const { io, files } = makeIo();
+    const result = captureSpecimen(io, ROOTS, makeRequest());
+    expect(files['community-root/agent-run.json']).toBe(VALID_SPEC);
+    expect(files['community-root/agent-run.json.meta.json']).toBe(
+      '{\n  "name": "agent-x demo run 7",\n  "license": "MIT"\n}\n',
+    );
+    expect(result.specimenPath).toBe('community-root/agent-run.json');
+    expect(result.sidecarPath).toBe('community-root/agent-run.json.meta.json');
+  });
+
+  it('renders the full sidecar in documented key order', () => {
+    const { io, files } = makeIo();
+    captureSpecimen(
+      io,
+      ROOTS,
+      makeRequest({
+        url: 'https://example.com/share/abc123',
+        capturedAt: '2026-12-16',
+      }),
+    );
+    expect(files['community-root/agent-run.json.meta.json']).toBe(
+      '{\n  "name": "agent-x demo run 7",\n  "url": "https://example.com/share/abc123",\n' +
+        '  "license": "MIT",\n  "capturedAt": "2026-12-16"\n}\n',
+    );
+  });
+
+  it('reports the structural audit of the captured raw', () => {
+    const { io } = makeIo();
+    const result = captureSpecimen(io, ROOTS, makeRequest());
+    expect(result.id).toBe('agent-run');
+    expect(result.report).toEqual(audit(VALID_SPEC));
+    expect(result.report.parseError).toBe(false);
+    expect(result.report.surfaceCount).toBeGreaterThan(0);
+  });
+
+  it('captures into a group subdirectory and keeps the id slug rule', () => {
+    const { io, files } = makeIo();
+    const request = makeRequest({ file: 'run-2.jsonl', group: 'v0' });
+    const result = captureSpecimen(io, ROOTS, request);
+    expect(files['community-root/v0/run-2.jsonl']).toBe(VALID_SPEC);
+    expect(files['community-root/v0/run-2.jsonl.meta.json']).toBeDefined();
+    expect(result.id).toBe('v0-run-2');
+    expect(result.id).toBe(captureSpecimenId(request));
+  });
+
+  it('captured specimen loads back through the loader with full provenance', () => {
+    const { io } = makeIo();
+    captureSpecimen(
+      io,
+      ROOTS,
+      makeRequest({
+        group: 'v0',
+        url: 'https://example.com/transcript',
+        capturedAt: '2026-12-16',
+      }),
+    );
+    const loaded = loadCorpus(io, ROOTS);
+    expect(loaded).toHaveLength(1);
+    const specimen = loaded[0];
+    expect(specimen).toBeDefined();
+    expect(specimen?.id).toBe('v0-agent-run');
+    expect(specimen?.group).toBe('v0');
+    expect(specimen?.file).toBe('packages/corpus/corpus/v0/agent-run.json');
+    expect(specimen?.raw).toBe(VALID_SPEC);
+    expect(specimen?.source.kind).toBe('community');
+    expect(specimen?.source.name).toBe('agent-x demo run 7');
+    expect(specimen?.source.url).toBe('https://example.com/transcript');
+    expect(specimen?.source.license).toBe('MIT');
+    expect(specimen?.source.capturedAt).toBe('2026-12-16');
+    expect(specimen?.report.parseError).toBe(false);
+  });
+
+  it('rejects empty and whitespace-only raw', () => {
+    const empty = makeIo();
+    expect(() => captureSpecimen(empty.io, ROOTS, makeRequest({ raw: '' }))).toThrow(/raw must not be empty/);
+    const blank = makeIo();
+    expect(() => captureSpecimen(blank.io, ROOTS, makeRequest({ raw: '  \n\t ' }))).toThrow(
+      /raw must not be whitespace-only/,
+    );
+  });
+
+  it('rejects unsafe or malformed file names', () => {
+    const badNames = ['UPPER.json', 'foo.txt', 'a/b.json', '.hidden.json', 'x.meta.json', 'agent run.json', ''];
+    for (const file of badNames) {
+      const { io } = makeIo();
+      expect(() => captureSpecimen(io, ROOTS, makeRequest({ file })), file).toThrow(/file name/);
+    }
+  });
+
+  it('rejects malformed groups', () => {
+    const badGroups = ['UP', 'a/b', '-a', ''];
+    for (const group of badGroups) {
+      const { io } = makeIo();
+      expect(() => captureSpecimen(io, ROOTS, makeRequest({ group })), group).toThrow(/group/);
+    }
+  });
+
+  it('rejects missing or malformed provenance', () => {
+    const noName = makeIo();
+    expect(() => captureSpecimen(noName.io, ROOTS, makeRequest({ name: '' }))).toThrow(/--name/);
+    const noLicense = makeIo();
+    expect(() => captureSpecimen(noLicense.io, ROOTS, makeRequest({ license: '' }))).toThrow(/--license/);
+    const emptyUrl = makeIo();
+    expect(() => captureSpecimen(emptyUrl.io, ROOTS, makeRequest({ url: '' }))).toThrow(/--url/);
+    const badDate = makeIo();
+    expect(() => captureSpecimen(badDate.io, ROOTS, makeRequest({ capturedAt: '2026/12/16' }))).toThrow(
+      /--captured-at/,
+    );
+  });
+
+  it('refuses to overwrite existing files', () => {
+    const specimenExists = makeIo({ 'community-root/agent-run.json': 'old' });
+    expect(() => captureSpecimen(specimenExists.io, ROOTS, makeRequest())).toThrow(
+      /already exists: community-root\/agent-run\.json/,
+    );
+    const sidecarExists = makeIo({ 'community-root/agent-run.json.meta.json': 'old' });
+    expect(() => captureSpecimen(sidecarExists.io, ROOTS, makeRequest())).toThrow(
+      /already exists: community-root\/agent-run\.json\.meta\.json/,
+    );
+  });
+});

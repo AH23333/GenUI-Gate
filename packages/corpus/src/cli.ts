@@ -1,10 +1,13 @@
 import { auditExitCode } from '../../audit/src/analyze';
+import type { AuditReport } from '../../audit/src/types';
+import { captureSpecimen, captureSpecimenId } from './capture';
+import type { CaptureRequest, CaptureResult } from './capture';
 import { buildManifest, buildSite, renderManifestJson } from './build';
 import type { CorpusIo, CorpusRoots } from './load';
 import { loadCorpus } from './load';
 import type { CorpusSpecimen } from './types';
 
-export const USAGE = `Usage: pnpm corpus <mode>
+export const USAGE = `Usage: pnpm corpus <mode> [options]
 
 GenUI corpus: open corpus of real agent-generated UI specs (A2UI protocol).
 53 official A2UI specimens (referenced in place, never modified) plus
@@ -19,6 +22,14 @@ Modes:
   build      Write packages/corpus/manifest.json and the corpus site to
              packages/corpus/dist/ (manifest.json + index.html +
              specimens/<id>.html) - deterministic, byte-reproducible output
+  capture <file> --name <n> --license <l> [--url <u>] [--captured-at <date>]
+             [--group <g>] [--out <name>.json]
+             File a raw agent-generated A2UI spec as a community specimen:
+             writes it verbatim under packages/corpus/corpus/ plus its
+             provenance sidecar, then reports the structural audit result
+             (failures are corpus data too). Refuses id collisions and
+             overwrites. Afterwards run "build" and commit the specimen,
+             sidecar, and refreshed manifest.json together.
 
 Options:
   --help     Show this help and exit
@@ -26,7 +37,8 @@ Options:
 
 Exit codes:
   0  requested mode completed
-  1  usage error, corpus load failure (bad/missing sidecar...), or manifest drift
+  1  usage error, corpus load failure (bad/missing sidecar...), manifest drift,
+     or capture failure (unreadable input, bad name, id collision, overwrite)
 `;
 
 /** CliIo extends the loader seam with writes and process output. */
@@ -43,7 +55,7 @@ export interface CliPaths {
   distDir: string;
 }
 
-const MODES = ['list', 'validate', 'build'] as const;
+const MODES = ['list', 'validate', 'build', 'capture'] as const;
 type Mode = (typeof MODES)[number];
 
 export function runCorpusCli(
@@ -75,6 +87,9 @@ export function runCorpusCli(
     io.stderr(`corpus: unknown mode "${mode}"\n\n${USAGE}`);
     return 1;
   }
+  if (mode === 'capture') {
+    return runCapture(io, roots, argv.slice(1));
+  }
   if (argv.length > 1) {
     io.stderr(`corpus: unexpected argument "${argv[1] ?? ''}"\n\n${USAGE}`);
     return 1;
@@ -88,7 +103,7 @@ export function runCorpusCli(
     return 1;
   }
 
-  switch (mode as Mode) {
+  switch (mode as Exclude<Mode, 'capture'>) {
     case 'list':
       return runList(io, specimens);
     case 'validate':
@@ -138,5 +153,155 @@ function runBuild(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpecimen
     io.write(`${paths.distDir}/${file.path}`, file.content);
   }
   io.stdout(`${specimens.length} specimen(s) -> manifest.json + ${files.length} site file(s) under ${paths.distDir}\n`);
+  return 0;
+}
+
+const CAPTURE_FLAGS = ['--name', '--license', '--url', '--captured-at', '--group', '--out'] as const;
+
+type ParsedCapture =
+  | {
+      ok: true;
+      file: string;
+      out: string;
+      name: string;
+      license: string;
+      url?: string;
+      capturedAt?: string;
+      group?: string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Strict capture flag parsing: one positional input file, known flags with
+ * values, no duplicates, no unknown flags. `--out` defaults to the input
+ * file's base name.
+ */
+function parseCaptureArgs(args: readonly string[]): ParsedCapture {
+  let file: string | undefined;
+  const values = new Map<string, string>();
+  let i = 0;
+  while (i < args.length) {
+    const arg = args[i] ?? '';
+    if (arg === '') {
+      i += 1;
+      continue;
+    }
+    if ((CAPTURE_FLAGS as readonly string[]).includes(arg)) {
+      const value = args[i + 1];
+      if (value === undefined || value === '' || (CAPTURE_FLAGS as readonly string[]).includes(value)) {
+        return { ok: false, error: `capture: missing value for ${arg}` };
+      }
+      if (values.has(arg)) {
+        return { ok: false, error: `capture: duplicate flag ${arg}` };
+      }
+      values.set(arg, value);
+      i += 2;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      return { ok: false, error: `capture: unknown flag "${arg}"` };
+    }
+    if (file !== undefined) {
+      return { ok: false, error: `capture: unexpected argument "${arg}" (one input file only)` };
+    }
+    file = arg;
+    i += 1;
+  }
+  if (file === undefined) {
+    return { ok: false, error: 'capture: missing input file (the raw agent output to file as a specimen)' };
+  }
+  const name = values.get('--name');
+  if (name === undefined) {
+    return { ok: false, error: 'capture: missing --name (provenance is required)' };
+  }
+  const license = values.get('--license');
+  if (license === undefined) {
+    return { ok: false, error: 'capture: missing --license (provenance is required)' };
+  }
+  return {
+    ok: true,
+    file,
+    out: values.get('--out') ?? baseName(file),
+    name,
+    license,
+    url: values.get('--url'),
+    capturedAt: values.get('--captured-at'),
+    group: values.get('--group'),
+  };
+}
+
+function baseName(path: string): string {
+  const segments = path.replace(/\\/g, '/').split('/');
+  return segments.pop() ?? path;
+}
+
+/** One-line structural verdict for capture output ("failures are corpus data too"). */
+function describeCaptureResult(report: AuditReport): string {
+  if (report.parseError) {
+    return `BLOCK (parse error; ${report.surfaceCount} surface(s))`;
+  }
+  const verdict = auditExitCode(report) === 0 ? 'PASS' : 'BLOCK';
+  const blocked = report.blockedSurfaceCount === 0 ? '' : `, ${report.blockedSurfaceCount} blocked`;
+  return `${verdict} (${report.surfaceCount} surface(s)${blocked}, ${report.totalComponents} component(s))`;
+}
+
+function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): number {
+  const parsed = parseCaptureArgs(args);
+  if (!parsed.ok) {
+    io.stderr(`corpus: ${parsed.error}\n\n${USAGE}`);
+    return 1;
+  }
+  let raw: string;
+  try {
+    raw = io.read(parsed.file);
+  } catch {
+    io.stderr(`corpus: cannot read capture input ${parsed.file}\n`);
+    return 1;
+  }
+  let specimens: CorpusSpecimen[];
+  try {
+    specimens = loadCorpus(io, roots);
+  } catch (error) {
+    io.stderr(
+      `corpus: the current corpus does not load (${
+        error instanceof Error ? error.message : String(error)
+      }); fix it before capturing\n`,
+    );
+    return 1;
+  }
+  const id = captureSpecimenId({ file: parsed.out, group: parsed.group });
+  if (specimens.some((specimen) => specimen.id === id)) {
+    io.stderr(
+      `corpus: specimen id "${id}" already exists in the corpus; pick another --out name or --group\n`,
+    );
+    return 1;
+  }
+  const request: CaptureRequest = {
+    raw,
+    file: parsed.out,
+    group: parsed.group,
+    name: parsed.name,
+    license: parsed.license,
+    url: parsed.url,
+    capturedAt: parsed.capturedAt,
+  };
+  let result: CaptureResult;
+  try {
+    result = captureSpecimen(io, roots, request);
+  } catch (error) {
+    io.stderr(`corpus: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+  const group = parsed.group ?? 'community';
+  const lines: string[] = ['GenUI Gate corpus capture', ''];
+  lines.push(`  id:      ${result.id}`);
+  lines.push(`  group:   ${group}`);
+  lines.push(`  result:  ${describeCaptureResult(result.report)}`);
+  lines.push(`  wrote:   ${result.specimenPath}`);
+  lines.push(`           ${result.sidecarPath}`);
+  lines.push('');
+  lines.push('next: pnpm corpus build && pnpm corpus validate');
+  lines.push('      commit the specimen + sidecar + refreshed manifest.json together');
+  io.stdout(`${lines.join('\n')}\n`);
   return 0;
 }

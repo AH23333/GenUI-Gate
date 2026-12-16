@@ -13,12 +13,18 @@ documents, it does not gate) and published as per-specimen report pages.
 pnpm corpus list       # id, group, source, result, surfaces
 pnpm corpus validate   # manifest drift check (exit 1 on drift)
 pnpm corpus build      # manifest.json + dist/ site (deterministic)
+pnpm corpus capture <file> --name <n> --license <l> \
+       [--url <u>] [--captured-at <date>] [--group <g>] [--out <name>.json]
+                       # file a raw agent spec as a community specimen
 ```
 
 ## Layout
 
 - `src/load.ts` — loader: official fixtures + community specimens with
   `<file>.meta.json` provenance sidecars (fail-loud, id-collision checked).
+- `src/capture.ts` — capture: files a raw agent output as a community
+  specimen (strict validation, canonical sidecar bytes, id-collision and
+  overwrite refused).
 - `src/build.ts` — manifest + site builders: `manifest.json`,
   `index.html`, `specimens/<id>.html` (each embedding the audit report
   body). Byte-reproducible, zero scripts, zero external resources.

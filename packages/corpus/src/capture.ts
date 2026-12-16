@@ -1,0 +1,135 @@
+import { audit } from '../../audit/src/analyze';
+import type { AuditReport } from '../../audit/src/types';
+import type { CorpusIo, CorpusRoots } from './load';
+
+/**
+ * Everything `captureSpecimen` needs to file a raw agent output as a
+ * community specimen: the verbatim raw plus the provenance that the loader
+ * will later require from the sidecar.
+ */
+export interface CaptureRequest {
+  /** Raw agent output, verbatim (never reformatted; failures are corpus data too). */
+  raw: string;
+  /** Target file name inside the community root, e.g. "agent-x-run-7.json" (.json or .jsonl). */
+  file: string;
+  /** Optional single subdirectory of the community root; becomes the specimen group. */
+  group?: string;
+  /** Provenance: human-readable origin (agent/framework + what produced it). */
+  name: string;
+  /** Provenance: SPDX license id of the specimen content. */
+  license: string;
+  /** Provenance: upstream link when the origin is verifiable. */
+  url?: string;
+  /** Provenance: ISO 8601 capture date (YYYY-MM-DD). */
+  capturedAt?: string;
+}
+
+/** Where a capture landed plus the structural audit of the captured raw. */
+export interface CaptureResult {
+  /** Io path of the written specimen file. */
+  specimenPath: string;
+  /** Io path of the written provenance sidecar. */
+  sidecarPath: string;
+  /** Corpus id the specimen will load under (same rule as the loader's slug). */
+  id: string;
+  /** Structural audit of the captured raw (no policy pack: the corpus documents, it does not gate). */
+  report: AuditReport;
+}
+
+/** Loader seam plus writes: capture files new specimens, so it needs io.write. */
+export interface CaptureIo extends CorpusIo {
+  /** Write a file (parent directories are the caller's/io's concern). */
+  write(path: string, content: string): void;
+}
+
+const FILE_RE = /^[a-z0-9][a-z0-9._-]*\.(json|jsonl)$/;
+const GROUP_RE = /^[a-z0-9][a-z0-9-]*$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The corpus id a capture request will load under, without touching the
+ * filesystem (same slug rule as the loader: path separators become dashes).
+ */
+export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'>): string {
+  const base = request.file.replace(/\.(json|jsonl)$/, '');
+  return request.group === undefined ? base : `${request.group}-${base}`;
+}
+
+/**
+ * Files a raw agent output as a community specimen: writes the raw verbatim
+ * plus its canonical provenance sidecar under the community root. Fails loud
+ * on a bad request (empty raw, unsafe file/group name, missing provenance)
+ * and refuses to overwrite existing files. Does not check id collisions
+ * against the loaded corpus — callers that care should preload and compare
+ * with `captureSpecimenId`.
+ */
+export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: CaptureRequest): CaptureResult {
+  validateCaptureRequest(request);
+  const dir = request.group === undefined ? roots.communityRoot : `${roots.communityRoot}/${request.group}`;
+  const specimenPath = `${dir}/${request.file}`;
+  const sidecarPath = `${specimenPath}.meta.json`;
+  if (io.exists(specimenPath)) {
+    throw new Error(`capture target already exists: ${specimenPath} (refusing to overwrite; pick another file name or group)`);
+  }
+  if (io.exists(sidecarPath)) {
+    throw new Error(`capture target already exists: ${sidecarPath} (refusing to overwrite)`);
+  }
+  io.write(specimenPath, request.raw);
+  io.write(sidecarPath, renderSidecar(request));
+  return {
+    specimenPath,
+    sidecarPath,
+    id: captureSpecimenId(request),
+    report: audit(request.raw),
+  };
+}
+
+/**
+ * Strict capture validation, mirroring the loader's sidecar discipline:
+ * bad input fails loud here instead of producing a specimen the loader
+ * would later reject (or worse, silently accept with lost provenance).
+ */
+function validateCaptureRequest(request: CaptureRequest): void {
+  if (request.raw === '') {
+    throw new Error('capture: raw must not be empty (verbatim agent output; failures are corpus data too)');
+  }
+  if (request.raw.trim() === '') {
+    throw new Error('capture: raw must not be whitespace-only');
+  }
+  if (!FILE_RE.test(request.file)) {
+    throw new Error(
+      `capture: file name "${request.file}" must match [a-z0-9][a-z0-9._-]*.(json|jsonl) ` +
+        '(lowercase, no path separators; pick a safe name or pass --out)',
+    );
+  }
+  if (request.file.endsWith('.meta.json')) {
+    throw new Error('capture: file name must not end with .meta.json (that suffix is reserved for sidecars)');
+  }
+  if (request.group !== undefined && !GROUP_RE.test(request.group)) {
+    throw new Error(
+      `capture: group "${request.group}" must match [a-z0-9][a-z0-9-]* (single lowercase directory segment)`,
+    );
+  }
+  if (request.name === '') {
+    throw new Error('capture: --name must be a non-empty string (provenance is required)');
+  }
+  if (request.license === '') {
+    throw new Error('capture: --license must be a non-empty SPDX id (provenance is required)');
+  }
+  if (request.url !== undefined && request.url === '') {
+    throw new Error('capture: --url must be a non-empty string when present');
+  }
+  if (request.capturedAt !== undefined && !DATE_RE.test(request.capturedAt)) {
+    throw new Error(`capture: --captured-at "${request.capturedAt}" must be an ISO 8601 date (YYYY-MM-DD)`);
+  }
+}
+
+/** Canonical sidecar bytes: known keys in documented order, 2-space indent, trailing newline. */
+function renderSidecar(request: CaptureRequest): string {
+  const sidecar: Record<string, string> = {};
+  sidecar.name = request.name;
+  if (request.url !== undefined) sidecar.url = request.url;
+  sidecar.license = request.license;
+  if (request.capturedAt !== undefined) sidecar.capturedAt = request.capturedAt;
+  return `${JSON.stringify(sidecar, null, 2)}\n`;
+}
