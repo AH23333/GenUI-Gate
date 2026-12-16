@@ -169,7 +169,7 @@ describe('audit attestation bundles', () => {
   it('rejects malformed attestation entries with bad-format', () => {
     const base = signRun(runAudit(PASSING_SPEC)) as unknown as Record<string, unknown>;
     const validEntry = (base['attestations'] as Array<Record<string, unknown>>)[0]!;
-    const validAttestation = validEntry['attestation'];
+    const validAttestation = validEntry['attestation'] as Record<string, unknown>;
     const malformedEntries: unknown[] = [
       null,
       42,
