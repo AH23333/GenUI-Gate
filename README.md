@@ -96,6 +96,13 @@ genui-audit --attest genui-signing.pem --attest-out proof.json --policy a11y spe
 genui-audit verify proof.json --key genui-verifying.pem --spec spec.json --policy a11y
 ```
 
+Forensic ledgers — the runtime session (`@genui/session`, `forensic: true`) hash-chains every state transition (staged / committed / reverted / denied / locked…); `genui-audit ledger` inspects the exported chain offline, and one ed25519 anchor over the tip proves both *this exact history* and *signed by this key* — incident review stops depending on the agent's self-report:
+
+```bash
+genui-audit ledger session-ledger.json --sign genui-signing.pem --anchor-out anchor.json
+genui-audit ledger session-ledger.json --key genui-verifying.pem --anchor anchor.json
+```
+
 ## The MCP server
 
 Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call the same audit as a tool and act on the structured report — generate UI, audit it, self-fix, re-audit:
@@ -218,7 +225,7 @@ packages/
   gate-react/       pending-inert rendering layer (React)
   proposer-example/ example rule proposer + closed-loop measurement rig
   demo-app/         closed-loop demo app (propose -> gate -> preview -> confirm -> revert)
-  audit/            genui-audit CLI (headless report, text + --json + single-file --html + CI annotations --github + signed proofs --attest/verify; published as `genui-audit`)
+  audit/            genui-audit CLI (headless report, text + --json + single-file --html + CI annotations --github + signed proofs --attest/verify + forensic ledger inspect/anchor/verify; published as `genui-audit`)
   mcp/              genui-audit-mcp MCP server (audit_a2ui_spec + tx_ledger_inspect tools; zero-dep JSON-RPC over stdio)
    fuzz/             @genui/fuzz continuous fuzzing harness (9 targets, deterministic seeding, findings as artifacts)
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
@@ -238,7 +245,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1162 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1241 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)

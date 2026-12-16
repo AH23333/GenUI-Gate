@@ -50,3 +50,49 @@ export type AttestationCheck =
       reason: 'bad-format' | 'bad-signature' | 'binding-mismatch';
       message: string;
     };
+
+/**
+ * An ed25519 signature committing a hash-chained ledger's tip to its producer
+ * (方向清单⑤ 取证账本): the tip hash cryptographically covers the entire
+ * chain, so one signature proves both chain integrity ("this exact history")
+ * and producer identity ("signed by the holder of this key").
+ */
+export interface LedgerAnchor {
+  /** Structural version of the anchor format itself. */
+  formatVersion: 1;
+  /** Artifact discriminant — always 'ledger-anchor'. */
+  kind: 'ledger-anchor';
+  /** Version string of the producer (caller-supplied, display only). */
+  gateVersion: string;
+  /** Hash-chain tip the producer commits to ('' for an empty ledger). */
+  tipHash: string;
+  /** Number of ledger entries the anchor covers (defense-in-depth + display). */
+  entryCount: number;
+  /** base64 ed25519 signature over the canonical signing payload (every field above, in order). */
+  signature: string;
+}
+
+export interface SignLedgerAnchorOptions {
+  /** Producer version to embed (opaque string; consumers display it, they do not parse it). */
+  gateVersion: string;
+  /** PKCS8 PEM private key — the signing capability. */
+  privateKeyPem: string;
+}
+
+/** Optional binding checks on top of the anchor signature itself. */
+export interface LedgerAnchorExpectation {
+  /** When provided, the anchor must commit to exactly this tip hash. */
+  tipHash?: string;
+  /** When provided, the anchor must carry exactly this entry count. */
+  entryCount?: number;
+  /** When provided, the anchor must carry exactly this gate version. */
+  gateVersion?: string;
+}
+
+export type LedgerAnchorCheck =
+  | { ok: true; anchor: LedgerAnchor }
+  | {
+      ok: false;
+      reason: 'bad-format' | 'bad-signature' | 'binding-mismatch';
+      message: string;
+    };

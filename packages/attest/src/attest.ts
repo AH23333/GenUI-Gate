@@ -5,6 +5,10 @@ import type { GateResult, VerdictAction } from '@genui/gate';
 import type {
   AttestationCheck,
   AttestationKeyPair,
+  LedgerAnchor,
+  LedgerAnchorCheck,
+  LedgerAnchorExpectation,
+  SignLedgerAnchorOptions,
   SignVerdictOptions,
   VerifyExpectation,
   VerdictAttestation,
@@ -13,6 +17,11 @@ import type {
 const VERDICT_ACTIONS: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
 
 export const ATTESTATION_FORMAT_VERSION = 1 as const;
+export const LEDGER_ANCHOR_FORMAT_VERSION = 1 as const;
+export const LEDGER_ANCHOR_KIND = 'ledger-anchor' as const;
+
+/** tip hash grammar: '' (empty ledger) or lowercase 64-hex sha256. */
+const TIP_HASH_PATTERN = /^(?:|[0-9a-f]{64})$/;
 
 /** Generate a fresh ed25519 key pair for signing/verifying attestations. */
 export function generateAttestationKeyPair(): AttestationKeyPair {
@@ -138,4 +147,136 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
     };
   }
   return { ok: true, attestation: value };
+}
+
+/**
+ * The canonical byte string a ledger-anchor ed25519 signature is made over:
+ * every signed field in a fixed positional order (same discipline as
+ * attestationSigningPayload).
+ */
+export function ledgerAnchorSigningPayload(anchor: Omit<LedgerAnchor, 'signature'>): string {
+  return JSON.stringify([
+    anchor.formatVersion,
+    anchor.kind,
+    anchor.gateVersion,
+    anchor.tipHash,
+    anchor.entryCount,
+  ]);
+}
+
+/**
+ * Anchor a hash-chained ledger's tip with an ed25519 signature (方向清单⑤):
+ * the tip cryptographically commits to the entire history, so the anchor
+ * proves both "this exact history" and "signed by this key". Derive
+ * (tipHash, entryCount) from the ledger you want to anchor — e.g.
+ * `inspectLedger(entries)` (@genui/tx) — and never hand-write them.
+ * The empty ledger ('' tip, 0 entries) is anchorable: "nothing happened",
+ * signed.
+ */
+export function signLedgerAnchor(
+  tipHash: string,
+  entryCount: number,
+  options: SignLedgerAnchorOptions,
+): LedgerAnchor {
+  if (typeof tipHash !== 'string' || !TIP_HASH_PATTERN.test(tipHash)) {
+    throw new RangeError("tipHash must be a 64-hex sha256 string or '' for an empty ledger");
+  }
+  if (typeof entryCount !== 'number' || !Number.isInteger(entryCount) || entryCount < 0) {
+    throw new RangeError('entryCount must be a non-negative integer');
+  }
+  if (typeof options.gateVersion !== 'string' || options.gateVersion.length === 0) {
+    throw new RangeError('gateVersion must be a non-empty string');
+  }
+  const unsigned: Omit<LedgerAnchor, 'signature'> = {
+    formatVersion: LEDGER_ANCHOR_FORMAT_VERSION,
+    kind: LEDGER_ANCHOR_KIND,
+    gateVersion: options.gateVersion,
+    tipHash,
+    entryCount,
+  };
+  const payload = Buffer.from(ledgerAnchorSigningPayload(unsigned), 'utf8');
+  let signature: Buffer;
+  try {
+    const privateKey = createPrivateKey(options.privateKeyPem);
+    signature = cryptoSign(null, payload, privateKey);
+  } catch {
+    throw new RangeError('privateKeyPem is not a parseable signing key');
+  }
+  return { ...unsigned, signature: signature.toString('base64') };
+}
+
+/** Runtime shape guard for ledger anchors arriving from untrusted JSON. */
+export function isLedgerAnchor(value: unknown): value is LedgerAnchor {
+  if (value === null || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    candidate['formatVersion'] === LEDGER_ANCHOR_FORMAT_VERSION &&
+    candidate['kind'] === LEDGER_ANCHOR_KIND &&
+    typeof candidate['gateVersion'] === 'string' &&
+    candidate['gateVersion'].length > 0 &&
+    typeof candidate['tipHash'] === 'string' &&
+    typeof candidate['entryCount'] === 'number' &&
+    Number.isInteger(candidate['entryCount']) &&
+    candidate['entryCount'] >= 0 &&
+    typeof candidate['signature'] === 'string' &&
+    candidate['signature'].length > 0
+  );
+}
+
+/**
+ * Verify a ledger anchor against a public key. Never throws for anchor
+ * content: shape/signature/binding problems come back in-band (same
+ * discipline as verifyAttestation). Only an unparseable public key (a
+ * caller-side bug) fails loud. Pass `expected` derived from the ledger the
+ * anchor claims to cover — without it only the signature itself is checked.
+ */
+export function verifyLedgerAnchor(
+  value: unknown,
+  publicKeyPem: string,
+  expected?: LedgerAnchorExpectation,
+): LedgerAnchorCheck {
+  let publicKey;
+  try {
+    publicKey = createPublicKey(publicKeyPem);
+  } catch {
+    throw new RangeError('publicKeyPem is not a parseable verification key');
+  }
+  if (!isLedgerAnchor(value)) {
+    return { ok: false, reason: 'bad-format', message: 'value is not a well-formed ledger anchor' };
+  }
+  const payload = Buffer.from(ledgerAnchorSigningPayload(value), 'utf8');
+  // Buffer.from base64-decodes leniently; garbage flows into the verify call
+  // below and comes back as bad-signature.
+  const signature = Buffer.from(value.signature, 'base64');
+  let valid = false;
+  try {
+    valid = cryptoVerify(null, payload, publicKey, signature);
+  } catch {
+    return { ok: false, reason: 'bad-signature', message: 'signature verification failed' };
+  }
+  if (!valid) {
+    return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
+  }
+  if (expected?.tipHash !== undefined && expected.tipHash !== value.tipHash) {
+    return {
+      ok: false,
+      reason: 'binding-mismatch',
+      message: `anchor commits to tip ${value.tipHash === '' ? '(empty)' : `${value.tipHash.slice(0, 12)}…`}, expected ${expected.tipHash === '' ? '(empty)' : `${expected.tipHash.slice(0, 12)}…`}`,
+    };
+  }
+  if (expected?.entryCount !== undefined && expected.entryCount !== value.entryCount) {
+    return {
+      ok: false,
+      reason: 'binding-mismatch',
+      message: `anchor covers ${value.entryCount} entries, expected ${expected.entryCount}`,
+    };
+  }
+  if (expected?.gateVersion !== undefined && expected.gateVersion !== value.gateVersion) {
+    return {
+      ok: false,
+      reason: 'binding-mismatch',
+      message: `anchor carries gate version "${value.gateVersion}", expected "${expected.gateVersion}"`,
+    };
+  }
+  return { ok: true, anchor: value };
 }

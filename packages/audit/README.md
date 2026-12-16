@@ -85,7 +85,21 @@ genui-audit verify proof.json --key genui-verifying.pem --spec spec.json --polic
 
 `verify` exits `0` when every signature checks out (and, with `--spec`, the input binding, per-surface coverage and verdict reproducibility hold), `2` on any verification failure — a broken artifact is examination material, not an exception. Deleted surfaces carry no proof (protocol outcome, not rendered UI); the trace is deliberately not signed (the verdict is the commitment, the trace is diagnostic material).
 
-Exit codes: `0` audit passed · `1` usage / file I/O error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
+### Forensic ledgers (`0.2.1+`)
+
+`ledger` inspects the tamper-evident event ledger a runtime session exports (`@genui/session` `ProposalSession` with `forensic: true`, then `session.forensicLedger()`): every state transition (staged / committed / reverted / denied / locked …) is hash-chained — each entry carries the previous entry's sha256, so editing any history entry breaks the chain at an exact, nameable index. Incident review stops depending on the agent's self-report.
+
+```bash
+genui-audit ledger session-ledger.json                 # shape + chain integrity + tip + per-kind counts
+genui-audit ledger session-ledger.json --sign genui-signing.pem --anchor-out anchor.json   # ed25519-anchor the tip
+genui-audit ledger session-ledger.json --key genui-verifying.pem --anchor anchor.json      # verify producer identity
+```
+
+`--sign` writes a `ledger-anchor`: one ed25519 signature over (gate version, tip hash, entry count). The tip cryptographically commits to the entire history, so one signature proves both *this exact history* and *signed by this key* — "who proposed / approved / rolled back what", cryptographically accountable. Never signs a broken chain.
+
+Exit codes: `0` intact (and anchor verified or written) · `1` usage / file I/O error · `2` ledger or anchor verification failed.
+
+Exit codes (audit mode): `0` audit passed · `1` usage / file I/O error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
 ## What it checks
 

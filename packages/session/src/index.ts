@@ -23,6 +23,8 @@ export {
   type ZoneReport,
 } from './metrics';
 export { ProposalSession } from './proposal';
+// 取证账本（方向清单⑤）条目类型再导出：宿主给 forensicLedger() 返回值标注类型用
+export type { TxLedgerEntry } from '@genui/tx';
 export type {
   AbortResult,
   AbortToken,

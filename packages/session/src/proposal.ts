@@ -1,5 +1,8 @@
 import type { GateResult, TraceEntry } from '@genui/gate';
 import { specHash } from '@genui/ir';
+import { TxLedger } from '@genui/tx';
+import type { JsonValue } from '@genui/ir';
+import type { TxLedgerEntry } from '@genui/tx';
 import { arbitrate } from './arbitration';
 import type { ArbitrationRequest, ArbitrationResult } from './arbitration';
 import { diffTrees } from './diff';
@@ -67,6 +70,8 @@ function assertZone(zone: string): void {
 export class ProposalSession {
   private readonly ringSize: number;
   private readonly onEvent?: (event: SessionEvent) => void;
+  /** 取证账本（方向清单⑤）：forensic 开启时每个迁移事件追加进哈希链；未开启 null */
+  private readonly forensic: TxLedger | null;
   private readonly zones = new Map<string, ZoneState>();
   private nextSeq = 1;
 
@@ -77,6 +82,17 @@ export class ProposalSession {
     }
     this.ringSize = ringSize;
     this.onEvent = options.onEvent;
+    this.forensic = options.forensic === true ? new TxLedger() : null;
+  }
+
+  /**
+   * 取证账本导出（方向清单⑤）：forensic 未启用返回 null；启用返回全链副本
+   * （空链为 []）。每条 entry = { seq, kind, payload(完整事件), prevHash, hash }，
+   * `@genui/tx` 的 verifyChain / inspectLedger 离线验证，`@genui/attest` 的
+   * signLedgerAnchor 对 tip 签名锚定生产者身份。返回副本——调用方变异不影响会话。
+   */
+  forensicLedger(): readonly TxLedgerEntry[] | null {
+    return this.forensic === null ? null : this.forensic.getEntries();
   }
 
   stage(zone: string, gateResult: GateResult, request: ArbitrationRequest = {}): StageResult {
@@ -321,6 +337,11 @@ export class ProposalSession {
   }
 
   private emit(event: SessionEvent): void {
+    // 取证先于观察（方向清单⑤）：事件先落哈希链再回调宿主——账本是不可变
+    // 事实记录，onEvent 是观察者（观察者抛错不吞事实，顺序即链序 = 事件序）。
+    // SessionEvent 是 JSON 平坦结构（联合成员全部 string/number/boolean/null），
+    // TxLedger.append 的 isJsonValue 校验恒通过。
+    this.forensic?.append(event.kind, event as unknown as JsonValue);
     this.onEvent?.(event);
   }
 }

@@ -43,6 +43,7 @@
     "@genui/gate": "workspace:*",
     "@genui/ir": "workspace:*",
     "@genui/policy": "workspace:*",
+    "@genui/tx": "workspace:*",
     "esbuild": "^0.25.0",
     "tsx": "^4.19.0"
   }

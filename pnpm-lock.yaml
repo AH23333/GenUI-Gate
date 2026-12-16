@@ -77,6 +77,9 @@ importers:
       '@genui/policy':
         specifier: workspace:*
         version: link:../policy
+      '@genui/tx':
+        specifier: workspace:*
+        version: link:../tx
       esbuild:
         specifier: ^0.25.0
         version: 0.25.0
@@ -325,6 +328,9 @@ importers:
       '@genui/ir':
         specifier: workspace:*
         version: link:../ir
+      '@genui/tx':
+        specifier: workspace:*
+        version: link:../tx
 
   packages/timetravel:
     dependencies:

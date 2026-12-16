@@ -1,7 +1,13 @@
 import { join } from 'node:path';
-import { generateAttestationKeyPair } from '@genui/attest';
+import {
+  generateAttestationKeyPair,
+  signLedgerAnchor,
+  verifyLedgerAnchor,
+} from '@genui/attest';
+import type { LedgerAnchor, LedgerAnchorCheck } from '@genui/attest';
 import type { PolicyEvaluator } from '@genui/gate';
 import { sha256Hex } from '@genui/ir';
+import { inspectLedger } from '@genui/tx';
 import {
   BASELINE_A11Y,
   BASELINE_DARKPATTERN,
@@ -31,7 +37,9 @@ const BUILTIN_POLICIES: Record<string, PolicyDocument> = {
 export const USAGE = `Usage: genui-audit [options] <spec-file>
        genui-audit keygen [dir]
        genui-audit verify <bundle.json> --key <public-key.pem> [--spec <file>]
-                          [--policy <name|file>]
+                           [--policy <name|file>]
+       genui-audit ledger <ledger.json> [--key <public-key.pem> --anchor <anchor.json>]
+                          [--sign <private-key.pem> --anchor-out <file>]
 
 Audit an A2UI spec (single message, message array, JSONL, or example wrapper)
 and print a GenUI Gate quality report.
@@ -90,11 +98,23 @@ Subcommands:
    verify <bundle.json> --key <public-key.pem> [--spec <file>] [--policy <name|file>]
               Verify a signed attestation bundle: format, ed25519 signatures
               and wrapper consistency; with --spec also the input binding
-              (input sha256), per-surface coverage and verdict
-              reproducibility against a re-run audit (the bundle's policy
-              pack must be passed with --policy in that mode).
-              Exit codes: 0 verified, 1 usage or file I/O error,
-              2 verification failed.
+               (input sha256), per-surface coverage and verdict
+               reproducibility against a re-run audit (the bundle's policy
+               pack must be passed with --policy in that mode).
+               Exit codes: 0 verified, 1 usage or file I/O error,
+               2 verification failed.
+   ledger <ledger.json> [--key <public-key.pem> --anchor <anchor.json>]
+                        [--sign <private-key.pem> --anchor-out <file>]
+               Forensic inspection of a hash-chained event ledger exported
+               by a GenUI-Gate session (@genui/session
+               ProposalSession.forensicLedger()): entry shape, sha256 chain
+               integrity (per-entry hash, prevHash links), tip hash and
+               per-kind counts. Optionally anchor the intact ledger with an
+               ed25519 tip signature (--sign + --anchor-out) or verify an
+               existing anchor against the ledger's tip and entry count
+               (--key + --anchor).
+               Exit codes: 0 intact (and anchor verified or written), 1 usage
+               or file I/O error, 2 ledger or anchor verification failed.
 `;
 
 
@@ -198,6 +218,7 @@ Exit codes: 0 verified, 1 usage or file I/O error, 2 verification failed.
 export function runCli(argv: string[], io: CliIo, version: string): number {
   if (argv[0] === 'keygen') return runKeygen(argv.slice(1), io);
   if (argv[0] === 'verify') return runVerify(argv.slice(1), io);
+  if (argv[0] === 'ledger') return runLedger(argv.slice(1), io, version);
   let json = false;
   let github = false;
   let htmlPath: string | undefined;
@@ -505,6 +526,189 @@ function runVerify(argv: string[], io: CliIo): number {
     io.stdout('verdicts: reproducible against the current gate\n');
   } else {
     io.stdout('input binding not checked (pass --spec <file> to check it)\n');
+  }
+  return 0;
+}
+
+const LEDGER_USAGE = `Usage: genui-audit ledger <ledger.json> [--key <public-key.pem> --anchor <anchor.json>]
+                                     [--sign <private-key.pem> --anchor-out <file>]
+
+Forensic inspection of a hash-chained event ledger exported by a
+GenUI-Gate session (@genui/session ProposalSession.forensicLedger()):
+entry shape, sha256 chain integrity (per-entry hash, prevHash links),
+tip hash and per-kind counts.
+
+Options:
+   --key <file>    SPKI public key PEM the anchor signature must verify
+                   against (required with --anchor)
+   --anchor <file> Ledger anchor JSON (produced by --anchor-out); verified
+                   against the inspected ledger's tip and entry count
+   --sign <file>   PKCS8 private key PEM; write an ed25519 anchor over the
+                   intact ledger's tip (required with --anchor-out)
+   --anchor-out <file>
+                   Output path for the anchor written by --sign
+
+--anchor (verify an existing anchor) and --sign (produce a new one) are
+mutually exclusive.
+
+Exit codes: 0 ledger intact (and anchor verified or written), 1 usage or
+file I/O error, 2 ledger or anchor verification failed.
+`;
+
+function readRequiredFile(io: CliIo, label: string, path: string, usage: string): { ok: true; text: string } | { ok: false; code: number } {
+  try {
+    return { ok: true, text: io.read(path) };
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`genui-audit ledger: cannot read ${label} "${path}"${detail}\n`);
+    return { ok: false, code: 1 };
+  }
+}
+
+/**
+ * `genui-audit ledger <ledger.json>`: offline forensic inspection of a
+ * session's hash-chained event ledger, with optional ed25519 tip anchoring
+ * (--sign/--anchor-out) or anchor verification (--key/--anchor). Untrusted
+ * artifacts (bad JSON, broken chain, failed anchor) fail in-band with exit
+ * 2; caller-side problems (flags, unreadable files, unparseable keys) exit 1.
+ */
+function runLedger(argv: string[], io: CliIo, version: string): number {
+  let keyPath: string | undefined;
+  let anchorPath: string | undefined;
+  let signKeyPath: string | undefined;
+  let anchorOutPath: string | undefined;
+  const files: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === '--key' || arg === '--anchor' || arg === '--sign' || arg === '--anchor-out') {
+      const value = argv[i + 1];
+      if (value === undefined) {
+        io.stderr(`genui-audit ledger: ${arg} requires a value\n\n${LEDGER_USAGE}`);
+        return 1;
+      }
+      i += 1;
+      if (arg === '--key') keyPath = value;
+      else if (arg === '--anchor') anchorPath = value;
+      else if (arg === '--sign') signKeyPath = value;
+      else anchorOutPath = value;
+    } else if (arg === '--help' || arg === '-h') {
+      io.stdout(LEDGER_USAGE);
+      return 0;
+    } else if (arg.startsWith('--')) {
+      io.stderr(`genui-audit ledger: unknown option "${arg}"\n\n${LEDGER_USAGE}`);
+      return 1;
+    } else {
+      files.push(arg);
+    }
+  }
+  if (files.length !== 1) {
+    io.stderr(`genui-audit ledger: expected exactly one ledger file, got ${files.length}\n\n${LEDGER_USAGE}`);
+    return 1;
+  }
+  if ((keyPath !== undefined) !== (anchorPath !== undefined)) {
+    io.stderr('genui-audit ledger: --key and --anchor must be used together\n');
+    return 1;
+  }
+  if ((signKeyPath !== undefined) !== (anchorOutPath !== undefined)) {
+    io.stderr('genui-audit ledger: --sign and --anchor-out must be used together\n');
+    return 1;
+  }
+  if (keyPath !== undefined && signKeyPath !== undefined) {
+    io.stderr('genui-audit ledger: --anchor (verify) and --sign (produce) are mutually exclusive\n');
+    return 1;
+  }
+  const ledgerPath = files[0]!;
+  const ledgerRead = readRequiredFile(io, 'ledger', ledgerPath, LEDGER_USAGE);
+  if (!ledgerRead.ok) return ledgerRead.code;
+  let parsedLedger: unknown;
+  try {
+    parsedLedger = JSON.parse(ledgerRead.text);
+  } catch {
+    io.stderr('genui-audit ledger: verification failed: ledger is not valid JSON\n');
+    return 2;
+  }
+  const inspection = inspectLedger(parsedLedger);
+  if (inspection.status === 'shape-error') {
+    io.stderr(`genui-audit ledger: verification failed: ${inspection.message}\n`);
+    return 2;
+  }
+  if (inspection.status === 'chain-broken') {
+    io.stderr(
+      `genui-audit ledger: verification failed: hash chain broken at entry ${inspection.firstBrokenIndex} (${inspection.entryCount} entries)\n`,
+    );
+    return 2;
+  }
+  if (inspection.entryCount === 0) {
+    io.stdout('ledger intact: 0 entries (empty chain)\n');
+  } else {
+    io.stdout(
+      `ledger intact: ${inspection.entryCount} ${inspection.entryCount === 1 ? 'entry' : 'entries'}, tip ${inspection.tipHash}\n`,
+    );
+  }
+  const kindList = Object.entries(inspection.kindCounts)
+    .map(([kind, count]) => `${kind} ${count}`)
+    .join(', ');
+  if (kindList !== '') {
+    io.stdout(`kinds: ${kindList}\n`);
+  }
+  if (signKeyPath !== undefined && anchorOutPath !== undefined) {
+    const keyRead = readRequiredFile(io, 'signing key', signKeyPath, LEDGER_USAGE);
+    if (!keyRead.ok) return keyRead.code;
+    let signedAnchor: LedgerAnchor;
+    try {
+      signedAnchor = signLedgerAnchor(inspection.tipHash, inspection.entryCount, {
+        gateVersion: version,
+        privateKeyPem: keyRead.text,
+      });
+    } catch (error) {
+      // signLedgerAnchor throws RangeError only for an unparseable signing
+      // key — a caller-side problem, not an artifact problem.
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit ledger: cannot sign with key "${signKeyPath}"${detail}\n`);
+      return 1;
+    }
+    try {
+      io.write(anchorOutPath, `${JSON.stringify(signedAnchor, null, 2)}\n`);
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit ledger: cannot write anchor to "${anchorOutPath}"${detail}\n`);
+      return 1;
+    }
+    io.stdout(`anchor written to "${anchorOutPath}": ${inspection.entryCount} ${inspection.entryCount === 1 ? 'entry' : 'entries'}, gate ${version} (ed25519)\n`);
+    return 0;
+  }
+  if (keyPath !== undefined && anchorPath !== undefined) {
+    const keyRead = readRequiredFile(io, 'public key', keyPath, LEDGER_USAGE);
+    if (!keyRead.ok) return keyRead.code;
+    const anchorRead = readRequiredFile(io, 'anchor', anchorPath, LEDGER_USAGE);
+    if (!anchorRead.ok) return anchorRead.code;
+    let parsedAnchor: unknown;
+    try {
+      parsedAnchor = JSON.parse(anchorRead.text);
+    } catch {
+      io.stderr('genui-audit ledger: verification failed: anchor is not valid JSON\n');
+      return 2;
+    }
+    let check: LedgerAnchorCheck;
+    try {
+      check = verifyLedgerAnchor(parsedAnchor, keyRead.text, {
+        tipHash: inspection.tipHash,
+        entryCount: inspection.entryCount,
+      });
+    } catch (error) {
+      // verifyLedgerAnchor throws RangeError only for an unparseable public
+      // key — a caller-side problem, not an artifact problem.
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      io.stderr(`genui-audit ledger: cannot use public key "${keyPath}"${detail}\n`);
+      return 1;
+    }
+    if (!check.ok) {
+      io.stderr(`genui-audit ledger: verification failed: ${check.message}\n`);
+      return 2;
+    }
+    io.stdout(
+      `anchor verified: ${check.anchor.entryCount} ${check.anchor.entryCount === 1 ? 'entry' : 'entries'}, gate ${check.anchor.gateVersion} (ed25519)\n`,
+    );
   }
   return 0;
 }

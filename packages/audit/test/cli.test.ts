@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generateAttestationKeyPair } from '@genui/attest';
 import type { AttestationKeyPair } from '@genui/attest';
+import { TxLedger } from '@genui/tx';
 import { runCli, USAGE, MAX_INPUT_BYTES, type CliIo } from '../src/cli';
 
 // Integration tests spawn node + tsx per case; under parallel worker load the
@@ -666,5 +667,234 @@ describe('keygen and verify (CLI core)', () => {
     expect(
       runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', PASSING_FIXTURE, '--policy', 'a11y'], okIo, 'v-test'),
     ).toBe(0);
+  });
+});
+
+describe('ledger (方向清单⑤ 取证账本, CLI core)', () => {
+  let pair: AttestationKeyPair;
+  let otherPair: AttestationKeyPair;
+
+  const ledger = new TxLedger();
+  ledger.append('staged', { zone: 'main', proposalId: 'p1', seq: 1, verdict: 'pass' });
+  ledger.append('staged', { zone: 'main', proposalId: 'p2', seq: 2, verdict: 'pass' });
+  ledger.append('committed', { zone: 'main', proposalId: 'p2', committedSeq: 3 });
+  const ledgerText = JSON.stringify(ledger.getEntries());
+  const tip = ledger.tip();
+
+  beforeAll(() => {
+    pair = generateAttestationKeyPair();
+    otherPair = generateAttestationKeyPair();
+  });
+
+  function ioWith(files: Record<string, string>): RecordingIo {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (Object.hasOwn(files, path)) return files[path]!;
+      throw new Error(`ENOENT: ${path}`);
+    };
+    return io;
+  }
+
+  it('inspects an intact ledger and prints count, tip and kinds', () => {
+    const io = ioWith({ 'l.json': ledgerText });
+    expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain(`ledger intact: 3 entries, tip ${tip}`);
+    expect(io.out[1]).toBe('kinds: staged 2, committed 1\n');
+  });
+
+  it('inspects an empty ledger without a kinds line', () => {
+    const io = ioWith({ 'l.json': '[]' });
+    expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(0);
+    expect(io.out).toEqual(['ledger intact: 0 entries (empty chain)\n']);
+  });
+
+  it('exits 2 for a ledger that is not valid JSON', () => {
+    const io = ioWith({ 'l.json': '{not json' });
+    expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('ledger is not valid JSON');
+  });
+
+  it('exits 2 for a shape-error ledger', () => {
+    const io = ioWith({ 'l.json': '[{}]' });
+    expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('entry 0 is not a well-formed chain entry');
+  });
+
+  it('exits 2 for a broken chain and names the first broken index', () => {
+    const tampered = JSON.parse(ledgerText) as Array<Record<string, unknown>>;
+    (tampered[1]!['payload'] as Record<string, unknown>)['zone'] = 'evil';
+    const io = ioWith({ 'l.json': JSON.stringify(tampered) });
+    expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('hash chain broken at entry 1');
+  });
+
+  it('signs an anchor over the intact tip with --sign/--anchor-out', () => {
+    const io = ioWith({ 'l.json': ledgerText, 'key.pem': pair.privateKeyPem });
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain('ledger intact: 3 entries');
+    expect(io.out[2]).toContain('anchor written to "a.json": 3 entries, gate v-test');
+    expect(io.writes[0]!.path).toBe('a.json');
+    const anchor = JSON.parse(io.writes[0]!.text) as Record<string, unknown>;
+    expect(anchor['formatVersion']).toBe(1);
+    expect(anchor['kind']).toBe('ledger-anchor');
+    expect(anchor['tipHash']).toBe(tip);
+    expect(anchor['entryCount']).toBe(3);
+  });
+
+  it('refuses to sign an anchor over a broken chain', () => {
+    const tampered = JSON.parse(ledgerText) as Array<Record<string, unknown>>;
+    (tampered[0]!['payload'] as Record<string, unknown>)['seq'] = 99;
+    const io = ioWith({ 'l.json': JSON.stringify(tampered), 'key.pem': pair.privateKeyPem });
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], io, 'v-test')).toBe(2);
+    expect(io.writes).toHaveLength(0);
+  });
+
+  it('verifies an anchor against the ledger with --key/--anchor', () => {
+    const signIo = ioWith({ 'l.json': ledgerText, 'key.pem': pair.privateKeyPem });
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], signIo, 'v-test')).toBe(0);
+    const anchorText = signIo.writes[0]!.text;
+    const io = ioWith({ 'l.json': ledgerText, 'pub.pem': pair.publicKeyPem, 'a.json': anchorText });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(0);
+    expect(io.out[2]).toContain('anchor verified: 3 entries, gate v-test (ed25519)');
+  });
+
+  it('exits 2 verifying with the wrong key', () => {
+    const signIo = ioWith({ 'l.json': ledgerText, 'key.pem': pair.privateKeyPem });
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], signIo, 'v-test')).toBe(0);
+    const io = ioWith({
+      'l.json': ledgerText,
+      'pub.pem': otherPair.publicKeyPem,
+      'a.json': signIo.writes[0]!.text,
+    });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('verification failed');
+  });
+
+  it('exits 2 when the anchor commits to a different ledger', () => {
+    const otherLedger = new TxLedger();
+    otherLedger.append('reverted', { zone: 'sidebar' });
+    const signIo = ioWith({ 'o.json': JSON.stringify(otherLedger.getEntries()), 'key.pem': pair.privateKeyPem });
+    expect(runCli(['ledger', 'o.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], signIo, 'v-test')).toBe(0);
+    const io = ioWith({
+      'l.json': ledgerText,
+      'pub.pem': pair.publicKeyPem,
+      'a.json': signIo.writes[0]!.text,
+    });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('verification failed');
+  });
+
+  it('exits 2 for an anchor that is not valid JSON', () => {
+    const io = ioWith({ 'l.json': ledgerText, 'pub.pem': pair.publicKeyPem, 'a.json': 'nope{' });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(2);
+    expect(io.err[0]).toContain('anchor is not valid JSON');
+  });
+
+  it('exits 1 for flag misuse: halves, mode combination, unknown options, extra files', () => {
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem'], ioWith({ 'l.json': ledgerText }), 'v-test')).toBe(1);
+    expect(runCli(['ledger', 'l.json', '--anchor', 'a.json'], ioWith({ 'l.json': ledgerText }), 'v-test')).toBe(1);
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem'], ioWith({ 'l.json': ledgerText }), 'v-test')).toBe(1);
+    expect(runCli(['ledger', 'l.json', '--anchor-out', 'a.json'], ioWith({ 'l.json': ledgerText }), 'v-test')).toBe(1);
+    const both = ioWith({ 'l.json': ledgerText, 'key.pem': pair.privateKeyPem, 'pub.pem': pair.publicKeyPem });
+    expect(
+      runCli(
+        ['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json', '--sign', 'key.pem', '--anchor-out', 'o.json'],
+        both,
+        'v-test',
+      ),
+    ).toBe(1);
+    expect(runCli(['ledger', 'l.json', '--nope'], ioWith({ 'l.json': ledgerText }), 'v-test')).toBe(1);
+    expect(runCli(['ledger'], new RecordingIo(), 'v-test')).toBe(1);
+    expect(runCli(['ledger', 'a.json', 'b.json'], new RecordingIo(), 'v-test')).toBe(1);
+  });
+
+  it('exits 1 when files cannot be read or keys cannot be parsed', () => {
+    const missing = new RecordingIo();
+    expect(runCli(['ledger', 'missing.json'], missing, 'v-test')).toBe(1);
+    expect(missing.err[0]).toContain('cannot read ledger "missing.json"');
+
+    const badPub = ioWith({ 'l.json': ledgerText, 'pub.pem': 'not a pem', 'a.json': '{}' });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], badPub, 'v-test')).toBe(1);
+    expect(badPub.err[0]).toContain('cannot use public key "pub.pem"');
+
+    const badSign = ioWith({ 'l.json': ledgerText, 'key.pem': 'not a pem' });
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], badSign, 'v-test')).toBe(1);
+    expect(badSign.err[0]).toContain('cannot sign with key "key.pem"');
+  });
+
+  it('prints the ledger usage for --help', () => {
+    const io = new RecordingIo();
+    expect(runCli(['ledger', '--help'], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain('Usage: genui-audit ledger');
+  });
+});
+
+describe('ledger (real bin integration)', () => {
+  const tmpFiles: string[] = [];
+
+  afterAll(() => {
+    for (const file of tmpFiles) {
+      try {
+        rmSync(file);
+      } catch {
+        // best effort cleanup
+      }
+    }
+  });
+
+  function runBin(args: string[]): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, [join(packageRoot, 'bin', 'genui-audit.mjs'), ...args], {
+      encoding: 'utf8',
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+
+  it('runs keygen -> ledger --sign -> ledger --anchor through the real bin', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'genui-forensic-key-'));
+    const wrongKeyDir = mkdtempSync(join(tmpdir(), 'genui-forensic-wrong-'));
+    const ledgerPath = join(packageRoot, 'test', 'tmp-forensic-ledger.json');
+    const anchorPath = join(packageRoot, 'test', 'tmp-forensic-anchor.json');
+    tmpFiles.push(ledgerPath, anchorPath);
+    const ledger = new TxLedger();
+    ledger.append('staged', { zone: 'main', proposalId: 'p1', seq: 1, verdict: 'pass' });
+    ledger.append('committed', { zone: 'main', proposalId: 'p1', committedSeq: 2, userConfirmed: true });
+    writeFileSync(ledgerPath, `${JSON.stringify(ledger.getEntries(), null, 2)}\n`, 'utf8');
+    try {
+      expect(runBin(['keygen', keyDir]).status).toBe(0);
+      expect(runBin(['keygen', wrongKeyDir]).status).toBe(0);
+
+      const inspect = runBin(['ledger', ledgerPath]);
+      expect(inspect.status).toBe(0);
+      expect(inspect.stdout).toContain('ledger intact: 2 entries');
+      expect(inspect.stdout).toContain('kinds: staged 1, committed 1');
+
+      const signed = runBin([
+        'ledger', ledgerPath,
+        '--sign', join(keyDir, 'genui-signing.pem'),
+        '--anchor-out', anchorPath,
+      ]);
+      expect(signed.status).toBe(0);
+      expect(signed.stdout).toContain('anchor written');
+      expect(readFileSync(anchorPath, 'utf8')).toContain('"kind": "ledger-anchor"');
+
+      const verified = runBin([
+        'ledger', ledgerPath,
+        '--key', join(keyDir, 'genui-verifying.pem'),
+        '--anchor', anchorPath,
+      ]);
+      expect(verified.status).toBe(0);
+      expect(verified.stdout).toContain('anchor verified: 2 entries');
+
+      const wrongKey = runBin([
+        'ledger', ledgerPath,
+        '--key', join(wrongKeyDir, 'genui-verifying.pem'),
+        '--anchor', anchorPath,
+      ]);
+      expect(wrongKey.status).toBe(2);
+      expect(wrongKey.stderr).toContain('verification failed');
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true });
+      rmSync(wrongKeyDir, { recursive: true, force: true });
+    }
   });
 });

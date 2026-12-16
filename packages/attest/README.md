@@ -36,6 +36,37 @@ else { /* check.reason: 'bad-format' | 'bad-signature' | 'binding-mismatch' */ }
 | `attestationSigningPayload(attestation)` | 签名负载：`JSON.stringify([formatVersion, gateVersion, irHash, verdict, policyHash])`，位置绑定，不依赖键序 |
 | `ATTESTATION_FORMAT_VERSION` | 当前为 `1` |
 
+## 取证账本锚点（方向清单⑤）
+
+`LedgerAnchor` 把哈希链账本的 **tip** 签成生产者承诺：tip 密码学覆盖整条历史（每条带前条哈希），一个签名同时证明 *就是这段历史* 与 *是该密钥持有者签发*。从 `@genui/tx` 的 `inspectLedger(entries)` 拿 `(tipHash, entryCount)`，空链（`''`/`0`）可锚定——「什么都没发生」，签名。
+
+```ts
+import { inspectLedger } from '@genui/tx';
+import { signLedgerAnchor, verifyLedgerAnchor, isLedgerAnchor } from '@genui/attest';
+
+const inspection = inspectLedger(entries); // → { status: 'ok', tipHash, entryCount, ... }
+const anchor = signLedgerAnchor(inspection.tipHash, inspection.entryCount, {
+  gateVersion: '0.2.0',
+  privateKeyPem: key.privateKeyPem,
+});
+const check = verifyLedgerAnchor(receivedAnchor, key.publicKeyPem, {
+  tipHash: inspection.tipHash, // 绑定比对：锚点承诺的必须是眼前这条链
+  entryCount: inspection.entryCount,
+});
+if (check.ok) { /* 历史完整 + 生产者身份可信 */ }
+else { /* check.reason: 'bad-format' | 'bad-signature' | 'binding-mismatch' */ }
+```
+
+| 导出 | 说明 |
+| --- | --- |
+| `signLedgerAnchor(tipHash, entryCount, options)` | 签发锚点；tip 须为 64-hex 或 `''`（空链），签名方 fail-loud |
+| `verifyLedgerAnchor(value, publicKeyPem, expected?)` | 验证，永不抛；结果 in-band（同 verifyAttestation 纪律） |
+| `isLedgerAnchor(value)` | 形状守卫（formatVersion=1，kind='ledger-anchor'） |
+| `ledgerAnchorSigningPayload(anchor)` | 签名负载：`[formatVersion, kind, gateVersion, tipHash, entryCount]` 位置绑定 |
+| `LEDGER_ANCHOR_FORMAT_VERSION` / `LEDGER_ANCHOR_KIND` | 当前为 `1` / `'ledger-anchor'` |
+
+`genui-audit ledger` 子命令（0.2.1+）是这套 API 的 CLI 面：inspect → `--sign/--anchor-out` 锚定 → `--key/--anchor` 验证。
+
 ## 设计决策
 
 - **ed25519**：`node:crypto` 内置，零 npm 依赖；签名确定性，可测试。

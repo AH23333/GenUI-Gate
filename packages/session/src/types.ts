@@ -86,8 +86,15 @@ export type SessionEvent =
   | { kind: 'zone-unlocked'; zone: string };
 
 export interface ProposalSessionOptions {
-  /** 快照环形缓冲容量（v2 §10：N=20 `[假设，P0 校准点]`，默认 20） */
+  /** 快照环形缓冲容量（v2 §10：N=20 `[假设，P0 校定准点]`，默认 20） */
   readonly ringSize?: number;
   /** 迁移事件回调（状态已先行落定；回调抛错会向上传播，回调不应抛错） */
   readonly onEvent?: (event: SessionEvent) => void;
+  /**
+   * 取证账本（方向清单⑤）：true 时每个状态迁移事件追加进防篡改哈希链
+   * （@genui/tx TxLedger——每条带前条哈希，改任何历史条目即链断裂），
+   * `forensicLedger()` 导出全链离线验证。默认关闭（零开销零内存）。
+   * 账本刻意不做环形淘汰——取证链是有损即撒谎；长会话宿主自行持久化。
+   */
+  readonly forensic?: boolean;
 }
