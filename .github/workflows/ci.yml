@@ -39,6 +39,9 @@ jobs:
       - name: Playground build
         run: pnpm --filter @genui/playground build
 
+      - name: CDN build
+        run: pnpm --filter @genui/cdn build
+
       - name: Coverage
         run: pnpm coverage
 
@@ -70,6 +73,9 @@ jobs:
 
       - name: Playground build
         run: pnpm --filter @genui/playground build
+
+      - name: CDN build
+        run: pnpm --filter @genui/cdn build
 
       - name: Run e2e
         run: pnpm e2e

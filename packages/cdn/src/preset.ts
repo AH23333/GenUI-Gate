@@ -1,0 +1,38 @@
+import { audit } from '../../audit/src/analyze';
+import type { AuditReport } from '../../audit/src/types';
+import {
+  BASELINE_A11Y,
+  BASELINE_DARKPATTERN,
+  BASELINE_SECURITY,
+  compilePolicy,
+  evaluatePolicy,
+} from '@genui/policy';
+import type { PolicyDocument } from '@genui/policy';
+
+/**
+ * Preset convenience for the CDN bundle: one call, builtin policy pack.
+ * Mirrors the CLI `--policy` presets and the playground's private
+ * `auditWithPreset` (shadow hits recorded, verdict semantics unchanged,
+ * v2 §7.3). Builtin documents compile by construction (locked by the
+ * policy package tests) - no fail-closed path is needed here.
+ */
+
+export type CdnPresetId = 'none' | 'a11y' | 'security' | 'dark-pattern';
+
+const BUILTIN_POLICIES: Record<Exclude<CdnPresetId, 'none'>, PolicyDocument> = {
+  a11y: BASELINE_A11Y,
+  security: BASELINE_SECURITY,
+  'dark-pattern': BASELINE_DARKPATTERN,
+};
+
+/** Run the one-shot audit over `rawInput` under a builtin policy pack. */
+export function auditWithPreset(rawInput: string, preset: CdnPresetId): AuditReport {
+  if (preset === 'none') {
+    return audit(rawInput);
+  }
+  const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
+  return audit(rawInput, {
+    policy: (ir) => evaluatePolicy(compiled, ir),
+    policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+  });
+}

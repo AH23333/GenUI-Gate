@@ -1,0 +1,21 @@
+{
+  "name": "@genui/cdn",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Single-file IIFE browser bundle of the GenUI Gate audit pipeline - one <script> tag, any page, zero install",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsx scripts/build.ts"
+  },
+  "dependencies": {
+    "@genui/adapter-a2ui": "workspace:*",
+    "@genui/gate": "workspace:*",
+    "@genui/ir": "workspace:*",
+    "@genui/policy": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0"
+  }
+}

@@ -124,6 +124,23 @@ Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shad
 
 ![GenUI Gate playground: a fake-urgency dark pattern hit recorded in shadow mode, verdict stays PASS](site/assets/playground-dark-pattern.png)
 
+## CDN single-file bundle
+
+The same pipeline ships as one minified IIFE — drop it on any page with a single `<script>` tag, no install, no build step, zero runtime dependencies:
+
+```html
+<script src="https://ah23333.github.io/GenUI-Gate/cdn/genui-gate.iife.js"></script>
+<script>
+  const report = GenUIGate.auditWithPreset(specText, 'a11y'); // 'none' | 'a11y' | 'security' | 'dark-pattern'
+  console.log(GenUIGate.renderText(report));                  // the exact CLI report
+  if (GenUIGate.auditExitCode(report) !== 0) { /* blocked or rejected */ }
+</script>
+```
+
+- The global `GenUIGate` exposes the audit path (`audit`, `auditWithPreset`, `auditExitCode`, renderers `renderText`/`renderJson`/`renderHtml`), the primitives (`gate`, `adaptA2UI`, `canonicalHash`/`specHash`/`sha256Hex`), and the policy layer (`compilePolicy`, `evaluatePolicy`, the three baseline packs) — curate your own subset in-page.
+- Determinism survives the bundle: same input, same report, any browser, any machine. The build is byte-reproducible (two builds of the same tree are identical, test-locked).
+- Served from this repo's GitHub Pages (the URL above); build locally with `pnpm --filter @genui/cdn build` → `packages/cdn/dist/genui-gate.iife.js`. The shipped artifact is what CI tests — including a real-Chromium e2e that loads it via `<script>` and audits in-page.
+
 ## What it checks
 
 | Layer | Checks |
@@ -201,6 +218,7 @@ packages/
     bench/             @genui/bench GenUI-Bench repair-track benchmark (21-task corpus, multi-round repair evaluation; pnpm genui-bench)
    e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
    playground/       @genui/playground static in-browser audit page (zero network, esbuild bundle; pnpm playground)
+   cdn/              @genui/cdn single-file IIFE bundle of the audit pipeline (global GenUIGate; served at /cdn/ on Pages)
 scripts/            bench-gate / bench-session (A6 budget benches)
 site/               landing page + promo assets (GitHub Pages; assets regenerable via packages/e2e/scripts/shoot-assets.mjs)
 docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard (English)
@@ -212,12 +230,12 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1089 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1162 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
 pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --dir <dir>)
-pnpm typecheck   # tsc --noEmit (five segments)
+pnpm typecheck   # tsc --noEmit (six segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
 pnpm demo        # closed-loop demo app at http://localhost:4173
