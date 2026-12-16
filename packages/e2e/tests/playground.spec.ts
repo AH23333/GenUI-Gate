@@ -24,7 +24,7 @@ test.describe('playground (real browser, shipped bundle)', () => {
     await page.locator('[data-example="pass"]').click();
     await expect(page.getByTestId('verdict-line')).toHaveText('PASS (exit 0)');
     await expect(page.getByTestId('report-output')).toContainText('Overall: PASS');
-    await expect(page.getByTestId('report-output')).toContainText('Policy: 6 rules');
+    await expect(page.getByTestId('report-output')).toContainText('Policy: 15 rules');
   });
 
   test('blocked example shows the depth-limit BLOCK', async ({ page }) => {

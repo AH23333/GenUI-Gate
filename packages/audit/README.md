@@ -49,11 +49,11 @@ Mutually exclusive with `--json`; composes with `--html` and `--policy`.
 
 ### Policy packs (`0.2.0+`)
 
-Optional packs evaluated against every surface — **shadow mode**: hits are recorded, never block.
+Optional packs evaluated against every surface. Annotation-dependent rules run in **shadow mode** (hits are recorded, never block); the a11y pack's four structural-contradiction rules **enforce and block** (focus hijack, contradictory slider range, empty choice/tabs controls).
 
 ```bash
 genui-audit --policy security your-spec.json   # prompt injection (text/action payloads) + cloaked hidden text
-genui-audit --policy a11y your-spec.json       # heading order, landmarks, focusable metadata
+genui-audit --policy a11y your-spec.json       # 11 shadow rules (headings, landmarks, document lang, focus, image-alt, media alt, names, labels...) + 4 enforce rules (focus hijack, broken controls)
 genui-audit --policy my-policy.json your-spec.json   # custom policy document (JSON)
 ```
 

@@ -9,9 +9,11 @@ import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../src/index';
 /**
  * a11y 规则的官方语料实测基线（shadow 语义的验收线，v2 §7.3）：
  * 与安全面不同，a11y 命中不是误报而是真实测量——官方语料自身缺 a11y 注解
- * （M0 实测 accessibility 覆盖率 0%），landmark 规则在全部活面上命中。
+ * （M0 实测 accessibility 覆盖率 0%），landmark/document-lang 规则在全部活面上命中。
  * 每条规则的命中数锁死：语料扩充（53 变化）或规则语义变化都会令断言失败，
  * 强制重新校准 [假设，P0 校准点]。
+ * enforce 四条（positive-tabindex/slider-bad-range/choice-empty/tabs-empty）与
+ * multiple-main/empty-text/autofocus 零命中——enforce 拦截的是结构矛盾，官方语料良构。
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -79,6 +81,8 @@ describe('BASELINE_A11Y over the official corpus (measured baseline)', () => {
       'a11y-image-alt': 10,
       'a11y-interactive-name': 4,
       'a11y-field-label': 3,
+      'a11y-document-lang': 51,
+      'a11y-media-description': 2,
     });
   });
 

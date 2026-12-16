@@ -67,11 +67,11 @@ $ echo $?
 
 Exit codes: `0` audit passed · `1` usage / file read error · `2` audit blocked (parse error, no surfaces, or a blocked surface).
 
-Optional policy packs (shadow mode — hits are recorded, never block):
+Optional policy packs (annotation-dependent rules shadow — hits are recorded, never block; the a11y pack additionally enforces four structural contradictions that do block):
 
 ```bash
 genui-audit --policy security spec.json   # prompt injection (text/action payloads) + cloaked hidden text
-genui-audit --policy a11y spec.json       # heading order, landmarks, focusable, image-alt, interactive-name, field-label
+genui-audit --policy a11y spec.json       # headings, landmarks, document lang, focus, image-alt, media alt, names, labels (shadow) + focus hijack, broken slider/choice/tabs controls (enforce)
 genui-audit --policy dark-pattern spec.json # fake urgency, fake scarcity, confirmshaming (DSA/FTC-named dark patterns)
 genui-audit --policy my-policy.json spec.json   # custom policy document (JSON)
 ```
@@ -132,7 +132,7 @@ Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shad
 | **Limits (DoS hard caps)** | tree depth 32 · 2000 nodes · 64 children per node · 16 KB per prop — fail-closed, every violation carries an explainable trace (`ruleId` + node path + reason) |
 | **Schema + whitelist** | catalog manifest validation (props schema subset), unknown components blocked — with `GateOptions.catalog` |
 | **Budget** | max text length / list length per prop (recursive discovery, code-point counted) — always on, host-tunable |
-| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack (heading order, landmarks, interactive-focusable, image-alt, interactive-name, field-label), a baseline security pack (prompt-injection text / action payloads, cloaked hidden text), and a baseline dark-pattern pack (fake urgency, fake scarcity, confirmshaming — DSA/FTC-named manipulation copy) — all in **shadow** mode: measure first, never silently block |
+| **Policy** | pluggable rule evaluator (`GateOptions.policy`); ships a baseline a11y pack — 11 shadow rules (heading order, landmarks, single main, document lang, focus, autofocus, image-alt, media description, empty text, interactive-name, field-label) + 4 enforce rules that block (focus hijack, contradictory slider range, empty choice/tabs controls) — a baseline security pack (prompt-injection text / action payloads, cloaked hidden text), and a baseline dark-pattern pack (fake urgency, fake scarcity, confirmshaming — DSA/FTC-named manipulation copy). Shadow rules measure first, never silently block; enforce rules are structural contradictions that always block |
 | **Deterministic identity** | canonical JSON + sha256: same input, same IR hash, every platform — locked by cross-platform pipeline goldens in CI |
 | **A11y baseline** | factual accessibility-metadata coverage per surface (label / description / live region / hidden) |
 

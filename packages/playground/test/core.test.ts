@@ -18,7 +18,7 @@ describe('playground core: audit over builtin examples', () => {
     const result = runPlaygroundAudit(byId('pass'), 'a11y', 'text');
     expect(result.exitCode).toBe(0);
     expect(result.output).toContain('Overall: PASS');
-    expect(result.output).toContain('Policy: 6 rules (policyHash ');
+    expect(result.output).toContain('Policy: 15 rules (policyHash ');
     expect(result.output).toContain('Rule violations: none');
   });
 

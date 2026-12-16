@@ -164,7 +164,7 @@ describe('field-label (a11y depth)', () => {
 });
 
 describe('baseline a11y depth through gate (shadow integration)', () => {
-  it('records the three depth shadow hits together without affecting the verdict', () => {
+  it('records the depth shadow hits together without affecting the verdict', () => {
     const compiled = compilePolicy(BASELINE_A11Y);
     const root = column('r', [
       makeNode('i', 'Image', { url: 'u' }, {}),
@@ -174,6 +174,7 @@ describe('baseline a11y depth through gate (shadow integration)', () => {
     const result = gate(root, { policy: (ir) => evaluatePolicy(compiled, ir) });
     const shadowEntries = result.trace.filter((entry: TraceEntry) => entry.shadowAction !== undefined);
     expect(shadowEntries.map((entry) => entry.ruleId).sort()).toEqual([
+      'a11y-document-lang',
       'a11y-field-label',
       'a11y-image-alt',
       'a11y-interactive-name',

@@ -1,6 +1,6 @@
 import type { FixRequest, TraceEntry } from '@genui/gate';
 import type { IRNode } from '@genui/ir';
-import { isLandmarkNode, parseHeadingLevel } from './checks';
+import { a11yRole, isLandmarkNode, nodeDeclaresLang, parseHeadingLevel } from './checks';
 import type { CompiledPolicy, CompiledRule, PolicyEvaluation, TreeContext } from './types';
 
 function matchesRule(rule: CompiledRule, node: IRNode): boolean {
@@ -16,11 +16,13 @@ function matchesRule(rule: CompiledRule, node: IRNode): boolean {
 /**
  * 组合级检查的树级上下文预计算（1.5）：
  * 单遍文档序遍历（显式栈、slots 键序 + 子索引序，与主遍历同序），
- * 收集 landmark 总数与标题跳级序列。纯读，不改 IR。
+ * 收集 landmark/main 计数、文档语言声明与标题跳级序列。纯读，不改 IR。
  */
 export function computeTreeContext(root: IRNode): TreeContext {
   const headingPrev = new Map<string, number | null>();
   let landmarks = 0;
+  let mains = 0;
+  let hasLang = false;
   let lastHeadingLevel: number | null = null;
   const stack: { node: IRNode; path: string }[] = [{ node: root, path: '<root>' }];
 
@@ -30,6 +32,8 @@ export function computeTreeContext(root: IRNode): TreeContext {
     const path = frame.path;
 
     if (isLandmarkNode(node)) landmarks += 1;
+    if (a11yRole(node) === 'main') mains += 1;
+    if (!hasLang && nodeDeclaresLang(node)) hasLang = true;
     const text = node.props['text'];
     if (typeof text === 'string') {
       const level = parseHeadingLevel(text);
@@ -49,7 +53,7 @@ export function computeTreeContext(root: IRNode): TreeContext {
     }
   }
 
-  return { landmarks, headingPrev };
+  return { landmarks, headingPrev, hasLang, mains };
 }
 
 function mergeCandidates(componentBucket: number[] | undefined, globalBucket: number[] | undefined): number[] {

@@ -36,8 +36,9 @@ export const POLICY_PRESETS: readonly PolicyPreset[] = [
   },
   {
     id: 'a11y',
-    label: 'a11y baseline (shadow)',
-    description: 'heading order, landmarks, focus, image-alt, interactive-name, field-label',
+    label: 'a11y baseline (11 shadow · 4 enforce)',
+    description:
+      'headings, landmarks, document lang, focus, image-alt, media alt, names, labels (shadow) + focus hijack and broken slider/choice/tabs controls (enforce, block)',
   },
   {
     id: 'security',

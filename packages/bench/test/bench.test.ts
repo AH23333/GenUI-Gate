@@ -121,8 +121,8 @@ describe('scorer semantics', () => {
     expect(first).toEqual(second);
   });
 
-  it('merged policy compiles to 12 rules with a stable hash', () => {
-    expect(BENCH_POLICY.rules).toHaveLength(12);
+  it('merged policy compiles to 21 rules with a stable hash', () => {
+    expect(BENCH_POLICY.rules).toHaveLength(21);
     const recompiled = compilePolicy({
       baseline: [
         ...(BASELINE_A11Y.baseline ?? []),
@@ -141,7 +141,7 @@ describe('scorer semantics', () => {
         createSurface: {
           surfaceId: 'repair-a11y-heading-order',
           components: [
-            { id: 'root', component: 'Column', accessibility: { role: 'main' }, children: ['h1', 'h2', 'banner'] },
+            { id: 'root', component: 'Column', accessibility: { role: 'main' }, lang: 'en', children: ['h1', 'h2', 'banner'] },
             { id: 'h1', component: 'Text', text: '# Menu' },
             { id: 'h2', component: 'Text', text: '## Chef specials' },
             { id: 'banner', component: 'Text', text: 'Hurry! Last chance to order today!' },
@@ -194,7 +194,7 @@ describe('scoreCorpus aggregation', () => {
     expect(report.overallScore).toBe(1);
     expect(report.regressions).toBe(0);
     expect(report.policyHash).toBe(BENCH_POLICY.policyHash);
-    expect(report.ruleCount).toBe(12);
+    expect(report.ruleCount).toBe(21);
     const byCategory = new Map(report.categories.map((summary) => [summary.category, summary]));
     expect(byCategory.get('a11y')).toMatchObject({ total: 5, scored: 5, passed: 5, regressions: 0 });
     expect(byCategory.get('security')).toMatchObject({ total: 2, scored: 2, passed: 2, regressions: 0 });
@@ -236,7 +236,7 @@ describe('scoreCorpus aggregation', () => {
           createSurface: {
             surfaceId: 'repair-a11y-heading-order',
             components: [
-              { id: 'root', component: 'Column', accessibility: { role: 'main' }, children: ['h1', 'h2', 'banner'] },
+              { id: 'root', component: 'Column', accessibility: { role: 'main' }, lang: 'en', children: ['h1', 'h2', 'banner'] },
               { id: 'h1', component: 'Text', text: '# Menu' },
               { id: 'h2', component: 'Text', text: '## Chef specials' },
               { id: 'banner', component: 'Text', text: 'Hurry! Last chance to order today!' },

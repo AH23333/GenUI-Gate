@@ -1,14 +1,20 @@
 import type { PolicyDocument } from './types';
 
 /**
- * baseline a11y 预设（M1 任务 1.5，v3 §5：组合检查 3 条起步；a11y 纵深扩至 6 条）。
- * 全部规则默认 **shadow**（v2 §7.3）：只记录不聚合、不阻断——官方 53 语料
- * accessibility 元数据覆盖率为 0（M0 实测），enforce 会拦截全部现存生态；
- * shadow 先测量，宿主按 zone 自行升 enforce（分层单调收紧，v2 §7.1）。
+ * baseline a11y 预设（M1 任务 1.5，v3 §5：组合检查 3 条起步；a11y 纵深扩至 15 条）。
+ * - **shadow 11 条**（v2 §7.3）：只记录不聚合、不阻断——注解依赖型语义（缺 lang/landmark/alt
+ *   是生态现状的真实测量），宿主按 zone 自行升 enforce（分层单调收紧，v2 §7.1）。
+ * - **enforce 4 条**（结构性矛盾，不依赖校准、官方 53 语料零命中）：positive-tabindex
+ *   （焦点劫持）、slider-bad-range（min>=max）、choice-empty（空 options）、tabs-empty
+ *   （空 tabs）——error/block，命中即拦。
  * 语义定义 = 对 WCAG 实践的静态子集 [假设，P0 校准点]，见 KAN-023。
- * 纵深三条的官方语料实测（锁定于 test/a11y-corpus.test.ts）：
- * image-alt 10、interactive-name 4（icon-only Button）、field-label 3（Slider、ChoicePicker、空串 label 的 CheckBox）——
- * 命中即真实测量（语料自身缺陷），语料变化强制重新校准。
+ * 官方语料实测（锁定于 test/a11y-corpus.test.ts）：
+ * heading-order 1、landmark 51、image-alt 10、interactive-name 4（icon-only Button）、
+ * field-label 3（Slider、ChoicePicker、空串 label 的 CheckBox）、document-lang 51（全语料无语言声明）、
+ * media-description 2（GoogleMap 无任何声明；Chart/AudioPlayer 经 @path 绑定声明替代，不算缺失）；
+ * enforce 四条与其余新规则零命中——命中即真实测量（语料自身缺陷），语料变化强制重新校准。
+ * 同色文字对比度规则候选池留存未入：A2UI 协议无 color/backgroundColor prop 面（实测），
+ * 现在入即是永零命中的死规则。
  */
 export const BASELINE_A11Y: PolicyDocument = {
   baseline: [
@@ -61,6 +67,83 @@ export const BASELINE_A11Y: PolicyDocument = {
       action: 'requireApproval',
       mode: 'shadow',
       message: 'form field has no label (props.label or accessibility.label)',
+    },
+    {
+      id: 'a11y-document-lang',
+      check: 'has-lang',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'tree declares no document language (props.lang or accessibility.language) - screen readers cannot pick voice and pronunciation (WCAG 3.1.1)',
+    },
+    {
+      id: 'a11y-multiple-main',
+      check: 'multiple-main',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'tree has more than one main landmark (accessibility.role=main) - a document should expose a single main',
+    },
+    {
+      id: 'a11y-media-description',
+      check: 'media-description',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'rich media component (Chart/GoogleMap/AudioPlayer) has no text alternative (props.title, props.description, or accessibility.label) - WCAG 1.1.1 for complex non-text content',
+    },
+    {
+      id: 'a11y-empty-text',
+      check: 'empty-text',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message: 'text prop is present but empty or whitespace-only (renders nothing, breaks the reading flow)',
+    },
+    {
+      id: 'a11y-autofocus',
+      check: 'autofocus',
+      severity: 'warn',
+      action: 'requireApproval',
+      mode: 'shadow',
+      message:
+        'component declares autofocus (moves focus on load - disorienting for screen-reader and keyboard users)',
+    },
+    {
+      id: 'a11y-positive-tabindex',
+      check: 'positive-tabindex',
+      severity: 'error',
+      action: 'block',
+      mode: 'enforce',
+      message:
+        'positive tabIndex hijacks the sequential focus order (structural WCAG 2.4.3 failure - use 0 or drop it)',
+    },
+    {
+      id: 'a11y-slider-range',
+      check: 'slider-bad-range',
+      severity: 'error',
+      action: 'block',
+      mode: 'enforce',
+      message: 'slider range is contradictory (min >= max - the control is unusable)',
+    },
+    {
+      id: 'a11y-choice-empty',
+      check: 'choice-empty',
+      severity: 'error',
+      action: 'block',
+      mode: 'enforce',
+      message: 'ChoicePicker carries an empty options/choices array (nothing to select - unusable control)',
+    },
+    {
+      id: 'a11y-tabs-empty',
+      check: 'tabs-empty',
+      severity: 'error',
+      action: 'block',
+      mode: 'enforce',
+      message: 'Tabs carries an empty tabs array (nothing to navigate - unusable control)',
     },
   ],
 };

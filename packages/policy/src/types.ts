@@ -48,6 +48,10 @@ export interface TreeContext {
   landmarks: number;
   /** 文档序标题跳级信息：path → 该标题节点之前最后一个标题的层级（null = 树中首个标题） */
   headingPrev: Map<string, number | null>;
+  /** 全树任一节点声明了文档语言（props.lang 或 accessibility.language 非空字符串，WCAG 3.1.1 名源） */
+  hasLang: boolean;
+  /** 全树 main landmark 节点数（accessibility.role=main；文档应只有一个 main） */
+  mains: number;
 }
 
 /** 编译期检查谓词（内置具名，v2 §7.2：策略文档永远不可执行任意代码） */

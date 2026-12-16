@@ -16,6 +16,15 @@ import type { CheckRegistry, TreeContext } from './types';
  * - `urgency-text`：props.text 命中时间压力措辞模式表（fake urgency——时限/倒计时/催促）。
  * - `scarcity-text`：props.text 命中数量压力措辞模式表（fake scarcity——库存紧张/需求爆棚）。
  * - `confirmshaming-text`：props.text 命中羞辱式拒绝措辞模式表（guilt-trip decline）。
+ * - `has-lang`：全树无文档语言声明（组合级，只在根节点触发，读 TreeContext.hasLang；WCAG 3.1.1）。
+ * - `multiple-main`：全树 main landmark 多于一个（组合级，只在根节点触发，读 TreeContext.mains）。
+ * - `media-description`：富媒体组件（Chart/GoogleMap/AudioPlayer）无文本替代（title/description/accessibility.label）。
+ * - `empty-text`：props.text 存在但为空白（渲染空、破坏阅读流）。
+ * - `autofocus`：声明 autofocus/autoFocus=true（加载即移焦点，屏幕阅读器/键盘用户迷失）。
+ * - `positive-tabindex`：正 tabIndex 劫持顺序焦点（结构性 WCAG 2.4.3 失败，enforce 面）。
+ * - `slider-bad-range`：Slider min >= max（控件矛盾不可用，enforce 面）。
+ * - `choice-empty`：ChoicePicker options/choices 为空数组（无可选项，enforce 面）。
+ * - `tabs-empty`：Tabs tabs 为空数组（无可导航项，enforce 面）。
  * 语义均为 [假设，P0 校准点]：baseline 预设对 WCAG 实践的静态子集，随社区语料校准。
  */
 
@@ -45,13 +54,19 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** landmark 判定用的 role 读取：accessibility.role 字符串（小写宽容），非字符串 = null */
+export function a11yRole(node: IRNode): string | null {
+  const meta = node.props['accessibility'];
+  if (!isPlainObject(meta)) return null;
+  const role = meta['role'];
+  if (typeof role !== 'string') return null;
+  return role.toLowerCase();
+}
+
 /** landmark 判定：props.accessibility 是对象且 role 字符串 ∈ LANDMARK_ROLES（大小写宽容） */
 export function isLandmarkNode(node: IRNode): boolean {
-  const meta = node.props['accessibility'];
-  if (!isPlainObject(meta)) return false;
-  const role = meta['role'];
-  if (typeof role !== 'string') return false;
-  return LANDMARK_ROLES.has(role.toLowerCase());
+  const role = a11yRole(node);
+  return role !== null && LANDMARK_ROLES.has(role);
 }
 
 /**
@@ -71,6 +86,13 @@ export const A11Y_FIELD_TYPES: ReadonlySet<string> = new Set([
   'CheckBox',
   'Slider',
 ]);
+
+/**
+ * 富媒体组件（a11y 纵深，A2UI catalog 子集）：复杂非文本内容需文本替代（WCAG 1.1.1 延伸）。
+ * [假设，P0 校准点]：官方语料 GoogleMap 无任何替代声明——shadow 命中即真实测量；
+ * Chart/AudioPlayer 以 @path 绑定信封声明 title/description（到达 IR 为对象），按已声明豁免。
+ */
+export const A11Y_MEDIA_TYPES: ReadonlySet<string> = new Set(['Chart', 'GoogleMap', 'AudioPlayer']);
 
 /** 非空字符串判定（a11y 名源判定的统一口径） */
 function isNonEmptyString(value: unknown): value is string {
@@ -93,6 +115,25 @@ function isHiddenFromA11yTree(node: IRNode): boolean {
 function hasA11yLabel(node: IRNode): boolean {
   const meta = a11yMeta(node);
   return meta !== null && isNonEmptyString(meta['label']);
+}
+
+/** 文档语言声明判定：props.lang 或 accessibility.language 任一非空字符串（WCAG 3.1.1 名源） */
+export function nodeDeclaresLang(node: IRNode): boolean {
+  const lang = node.props['lang'];
+  if (isNonEmptyString(lang)) return true;
+  const meta = a11yMeta(node);
+  return meta !== null && isNonEmptyString(meta['language']);
+}
+
+/**
+ * 文本替代"已声明"判定（media-description 专用）：prop 存在且非空串即算——
+ * 字符串字面量与 `@path` 绑定信封（官方 rizzcharts/podcast 语料实测：title/description
+ * 以绑定对象到达 IR，运行时解析为真实文本）都是声明，fail-open 不误报生态规范形态。
+ * 与 field-label/image-alt 的严格 isNonEmptyString 口径刻意不同：那些规则已按严格口径锁定语料计数，
+ * 绑定面校准是后续独立议题 [假设，P0 校准点]。
+ */
+function isDeclaredAlternative(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '';
 }
 
 /**
@@ -352,5 +393,48 @@ export const BUILTIN_CHECKS: CheckRegistry = {
   'confirmshaming-text': (node: IRNode): boolean => {
     const text = node.props['text'];
     return typeof text === 'string' && text !== '' && textHitsPatterns(text, CONFIRMSHAMING_PATTERNS);
+  },
+  'has-lang': (node: IRNode, path: string, ctx: TreeContext): boolean => {
+    return path === '<root>' && !ctx.hasLang;
+  },
+  'multiple-main': (node: IRNode, path: string, ctx: TreeContext): boolean => {
+    return path === '<root>' && ctx.mains > 1;
+  },
+  'media-description': (node: IRNode): boolean => {
+    if (!A11Y_MEDIA_TYPES.has(node.type)) return false;
+    if (isHiddenFromA11yTree(node)) return false;
+    if (isDeclaredAlternative(node.props['title'])) return false;
+    if (isDeclaredAlternative(node.props['description'])) return false;
+    return !hasA11yLabel(node);
+  },
+  'empty-text': (node: IRNode): boolean => {
+    const text = node.props['text'];
+    return typeof text === 'string' && text.trim() === '';
+  },
+  autofocus: (node: IRNode): boolean => {
+    return node.props['autofocus'] === true || node.props['autoFocus'] === true;
+  },
+  'positive-tabindex': (node: IRNode): boolean => {
+    for (const key of ['tabIndex', 'tabindex']) {
+      const value = node.props[key];
+      if (typeof value === 'number' && value > 0) return true;
+    }
+    return false;
+  },
+  'slider-bad-range': (node: IRNode): boolean => {
+    if (node.type !== 'Slider') return false;
+    const min = node.props['min'];
+    const max = node.props['max'];
+    return typeof min === 'number' && typeof max === 'number' && min >= max;
+  },
+  'choice-empty': (node: IRNode): boolean => {
+    if (node.type !== 'ChoicePicker') return false;
+    const options = node.props['options'] ?? node.props['choices'];
+    return Array.isArray(options) && options.length === 0;
+  },
+  'tabs-empty': (node: IRNode): boolean => {
+    if (node.type !== 'Tabs') return false;
+    const tabs = node.props['tabs'];
+    return Array.isArray(tabs) && tabs.length === 0;
   },
 };

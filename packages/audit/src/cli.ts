@@ -39,14 +39,18 @@ Options:
              Additionally write a self-contained HTML report to <file>:
              inline styles, no scripts, no external resources - safe to
              attach to issues or host anywhere. Stdout is unchanged.
-  --policy <name|file>
-             Evaluate a policy pack against every surface. Builtin packs:
-               a11y          baseline accessibility (heading order, landmarks, focus,
-                             image-alt, interactive-name, field-label)
-               security      prompt injection (text/action payloads) + cloaked text
-               dark-pattern  fake urgency / fake scarcity / confirmshaming (DSA/FTC)
-             All run in shadow mode: hits are recorded, never block.
-             Alternatively pass a path to a custom policy document (JSON).
+   --policy <name|file>
+              Evaluate a policy pack against every surface. Builtin packs:
+                a11y          baseline accessibility (heading order, landmarks, focus,
+                              image-alt, interactive-name, field-label, document lang,
+                              media alt, empty text, autofocus) + enforce: focus hijack,
+                              contradictory slider range, empty choice/tabs controls
+                security      prompt injection (text/action payloads) + cloaked text
+                dark-pattern  fake urgency / fake scarcity / confirmshaming (DSA/FTC)
+              Annotation-dependent rules run in shadow mode: hits are recorded,
+              never block. The a11y pack's four structural-contradiction rules
+              enforce and block (focus hijack, broken controls).
+              Alternatively pass a path to a custom policy document (JSON).
   --help     Show this help and exit
   --version  Print the CLI version and exit
 
