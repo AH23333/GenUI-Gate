@@ -1,0 +1,190 @@
+import { auditExitCode } from '../../audit/src/analyze';
+import { HTML_CSS, renderHtmlBody } from '../../audit/src/html';
+import type { CorpusManifest, CorpusManifestEntry, CorpusSpecimen, SiteFile } from './types';
+
+/**
+ * Corpus-specific additions to the audit report stylesheet: the specimen
+ * table on the index page. Same discipline as HTML_CSS: ASCII-only, no
+ * external URLs, deterministic.
+ */
+const CORPUS_CSS = `table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+th, td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid #8884; vertical-align: top; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.pass { color: #1a7f37; font-weight: 600; }
+td.fail { color: #cf222e; font-weight: 600; }
+@media (prefers-color-scheme: dark) {
+  td.pass { color: #2ea043; }
+  td.fail { color: #f85149; }
+}`;
+
+/** Strips all C0 control characters and DEL from input-derived strings (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F]/g, '');
+}
+
+/** Full HTML entity escaping for text-node content: & < > " '. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Combined pipeline for every input-derived string rendered into corpus pages. */
+function esc(value: string): string {
+  return escapeHtml(safeText(value));
+}
+
+/** Builds the corpus manifest (the committed, drift-checked index). */
+export function buildManifest(specimens: readonly CorpusSpecimen[]): CorpusManifest {
+  const entries = specimens.map(toEntry);
+  return { version: 1, specimenCount: entries.length, specimens: entries };
+}
+
+function toEntry(specimen: CorpusSpecimen): CorpusManifestEntry {
+  const report = specimen.report;
+  return {
+    id: specimen.id,
+    group: specimen.group,
+    file: specimen.file,
+    title: specimen.title,
+    sourceKind: specimen.source.kind,
+    sourceName: specimen.source.name,
+    license: specimen.source.license,
+    inputSha256: report.inputSha256,
+    inputBytes: report.inputBytes,
+    surfaceCount: report.surfaceCount,
+    liveSurfaceCount: report.liveSurfaceCount,
+    blockedSurfaceCount: report.blockedSurfaceCount,
+    totalComponents: report.totalComponents,
+    parseError: report.parseError,
+    exitCode: auditExitCode(report),
+  };
+}
+
+/** Stable JSON serialization of the manifest (two-space indent, trailing newline). */
+export function renderManifestJson(manifest: CorpusManifest): string {
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+/**
+ * The complete corpus site: manifest.json + index.html + one self-contained
+ * report page per specimen. Deterministic and byte-reproducible: no
+ * timestamps, no random ids, no scripts, no external resources.
+ */
+export function buildSite(specimens: readonly CorpusSpecimen[]): SiteFile[] {
+  const files: SiteFile[] = [];
+  files.push({ path: 'manifest.json', content: renderManifestJson(buildManifest(specimens)) });
+  files.push({ path: 'index.html', content: renderIndexHtml(specimens) });
+  for (const specimen of specimens) {
+    files.push({ path: `specimens/${specimen.id}.html`, content: renderSpecimenHtml(specimen) });
+  }
+  return files;
+}
+
+function renderIndexHtml(specimens: readonly CorpusSpecimen[]): string {
+  let surfaces = 0;
+  let live = 0;
+  let blocked = 0;
+  let parseErrors = 0;
+  let totalBytes = 0;
+  for (const specimen of specimens) {
+    const report = specimen.report;
+    surfaces += report.surfaceCount;
+    live += report.liveSurfaceCount;
+    blocked += report.blockedSurfaceCount;
+    if (report.parseError) parseErrors += 1;
+    totalBytes += report.inputBytes;
+  }
+  const parts: string[] = [];
+  parts.push('<!DOCTYPE html>');
+  parts.push('<html lang="en">');
+  parts.push('<head>');
+  parts.push('<meta charset="utf-8">');
+  parts.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
+  parts.push('<title>GenUI Gate corpus</title>');
+  parts.push(`<style>${HTML_CSS}${CORPUS_CSS}</style>`);
+  parts.push('</head>');
+  parts.push('<body>');
+  parts.push('<main>');
+  parts.push('<h1>GenUI Gate corpus</h1>');
+  parts.push(
+    '<p>Open corpus of real agent-generated UI specs (A2UI protocol). Every specimen is audited by the structural gate — parse + adapt + gate, no policy pack — and locked by a committed manifest (<code>packages/corpus/manifest.json</code>). Official specimens are referenced in place and never modified; community specimens carry provenance sidecars.</p>',
+  );
+  parts.push('<section>');
+  parts.push('<h2>Summary</h2>');
+  parts.push('<dl>');
+  parts.push(`<dt>Specimens</dt><dd>${specimens.length}</dd>`);
+  parts.push(`<dt>Surfaces</dt><dd>${surfaces} (${live} live, ${blocked} blocked)</dd>`);
+  parts.push(`<dt>Parse errors</dt><dd>${parseErrors}</dd>`);
+  parts.push(`<dt>Total input bytes</dt><dd>${totalBytes}</dd>`);
+  parts.push('</dl>');
+  parts.push('</section>');
+  parts.push('<section>');
+  parts.push('<h2>Specimens</h2>');
+  parts.push('<table>');
+  parts.push(
+    '<tr><th>Specimen</th><th>Group</th><th>Source</th><th>License</th><th>Result</th><th class="num">Surfaces</th><th class="num">Components</th><th class="num">Bytes</th><th>sha256</th></tr>',
+  );
+  for (const specimen of specimens) {
+    const report = specimen.report;
+    const pass = auditExitCode(report) === 0;
+    const sourceKind = esc(specimen.source.kind);
+    const sourceName = esc(specimen.source.name);
+    parts.push(
+      `<tr><td><a href="specimens/${encodeURIComponent(specimen.id)}.html"><code>${esc(specimen.id)}</code></a></td>` +
+        `<td>${esc(specimen.group)}</td>` +
+        `<td>${sourceName} (${sourceKind})</td>` +
+        `<td>${esc(specimen.source.license)}</td>` +
+        `<td class="${pass ? 'pass' : 'fail'}">${pass ? 'PASS' : 'BLOCK'}</td>` +
+        `<td class="num">${report.surfaceCount}</td>` +
+        `<td class="num">${report.totalComponents}</td>` +
+        `<td class="num">${report.inputBytes}</td>` +
+        `<td><code>${esc(report.inputSha256.slice(0, 12))}</code></td></tr>`,
+    );
+  }
+  parts.push('</table>');
+  parts.push('</section>');
+  parts.push(
+    '<p class="footer">Generated by the GenUI Gate corpus build - deterministic output: zero scripts, zero external resources, zero network.</p>',
+  );
+  parts.push('</main>');
+  parts.push('</body>');
+  parts.push('</html>');
+  return `${parts.join('\n')}\n`;
+}
+
+function renderSpecimenHtml(specimen: CorpusSpecimen): string {
+  const parts: string[] = [];
+  parts.push('<!DOCTYPE html>');
+  parts.push('<html lang="en">');
+  parts.push('<head>');
+  parts.push('<meta charset="utf-8">');
+  parts.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
+  parts.push(`<title>GenUI Gate corpus - ${esc(specimen.id)}</title>`);
+  parts.push(`<style>${HTML_CSS}${CORPUS_CSS}</style>`);
+  parts.push('</head>');
+  parts.push('<body>');
+  parts.push('<p><a href="../index.html">&larr; Corpus index</a></p>');
+  parts.push('<section>');
+  parts.push(`<h1>Corpus specimen <code>${esc(specimen.id)}</code></h1>`);
+  parts.push('<dl>');
+  parts.push(`<dt>Group</dt><dd>${esc(specimen.group)}</dd>`);
+  parts.push(`<dt>Source</dt><dd>${esc(specimen.source.name)} (${esc(specimen.source.kind)})</dd>`);
+  parts.push(`<dt>License</dt><dd>${esc(specimen.source.license)}</dd>`);
+  parts.push(`<dt>File</dt><dd><code>${esc(specimen.file)}</code></dd>`);
+  if (specimen.source.url !== undefined) {
+    parts.push(`<dt>Upstream</dt><dd>${esc(specimen.source.url)}</dd>`);
+  }
+  if (specimen.source.capturedAt !== undefined) {
+    parts.push(`<dt>Captured</dt><dd>${esc(specimen.source.capturedAt)}</dd>`);
+  }
+  parts.push('</dl>');
+  parts.push('</section>');
+  parts.push(renderHtmlBody(specimen.report));
+  parts.push('</body>');
+  parts.push('</html>');
+  return `${parts.join('\n')}\n`;
+}

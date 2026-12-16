@@ -133,6 +133,12 @@ importers:
         specifier: ^4.19.0
         version: 4.23.15
 
+  packages/corpus:
+    devDependencies:
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+
   packages/demo-app:
     dependencies:
       '@genui/gate-react':

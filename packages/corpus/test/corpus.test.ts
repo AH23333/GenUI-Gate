@@ -1,0 +1,337 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { buildManifest, buildSite, renderManifestJson } from '../src/build';
+import type { CorpusIo, CorpusRoots } from '../src/load';
+import { loadCorpus } from '../src/load';
+import type { CorpusSpecimen } from '../src/types';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const packageDir = join(here, '..');
+const repoRoot = join(packageDir, '..', '..');
+
+function toPosix(p: string): string {
+  return p.split(sep).join('/');
+}
+
+function walk(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      for (const nested of walk(join(dir, entry.name))) {
+        files.push(`${entry.name}/${nested}`);
+      }
+    } else if (entry.isFile()) {
+      files.push(entry.name);
+    }
+  }
+  files.sort();
+  return files;
+}
+
+const REAL_ROOTS: CorpusRoots = {
+  officialRoot: join(repoRoot, 'packages', 'adapter-a2ui', 'test', 'fixtures', 'official'),
+  communityRoot: join(packageDir, 'corpus'),
+  officialDisplay: 'packages/adapter-a2ui/test/fixtures/official',
+  communityDisplay: 'packages/corpus/corpus',
+};
+
+const realIo: CorpusIo = {
+  read(path) {
+    return readFileSync(path, 'utf8');
+  },
+  list(dir) {
+    return walk(dir);
+  },
+  exists(path) {
+    return existsSync(path);
+  },
+};
+
+/**
+ * 语料级锁（方向清单 ⑦ 第一片）：官方语料 53 件原地入册（ATTRIBUTION.md
+ * 纪律：不得修改上游文件），manifest 提交入库并锁字节漂移，站点确定性
+ * 生成。任何语料增删/审计语义变化都会让这里失败，强制重新校准。
+ */
+describe('corpus loader (official fixtures)', () => {
+  const specimens = loadCorpus(realIo, REAL_ROOTS);
+
+  it('locks the corpus at 53 official specimens across three groups', () => {
+    expect(specimens).toHaveLength(53);
+    const groups = new Map<string, number>();
+    for (const specimen of specimens) {
+      groups.set(specimen.group, (groups.get(specimen.group) ?? 0) + 1);
+    }
+    expect(groups.get('basic-v1')).toBe(43);
+    expect(groups.get('eval-payloads')).toBe(8);
+    expect(groups.get('spec-cases')).toBe(2);
+    expect(specimens.filter((s) => s.source.kind === 'a2ui-official')).toHaveLength(53);
+  });
+
+  it('gives every specimen a unique, group-prefixed id and a repo-relative file path', () => {
+    const ids = new Set(specimens.map((s) => s.id));
+    expect(ids.size).toBe(53);
+    for (const specimen of specimens) {
+      expect(specimen.id.startsWith(`${specimen.group}-`)).toBe(true);
+      expect(specimen.id).not.toContain('/');
+      expect(specimen.file.startsWith('packages/adapter-a2ui/test/fixtures/official/')).toBe(true);
+      expect(specimen.file.endsWith('.json') || specimen.file.endsWith('.jsonl')).toBe(true);
+      expect(specimen.file.endsWith(`/${specimen.title}.json`) || specimen.file.endsWith(`/${specimen.title}.jsonl`)).toBe(true);
+    }
+  });
+
+  it('audits the raw text so that inputSha256 matches a recomputed hash', () => {
+    for (const specimen of specimens) {
+      expect(createHash('sha256').update(specimen.raw, 'utf8').digest('hex')).toBe(
+        specimen.report.inputSha256,
+      );
+      expect(specimen.raw.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('carries Apache-2.0 provenance and audits without a policy pack', () => {
+    for (const specimen of specimens) {
+      expect(specimen.source.license).toBe('Apache-2.0');
+      expect(specimen.source.name).toBe('a2ui-project/a2ui');
+      expect(specimen.source.url).toBe('https://github.com/a2ui-project/a2ui');
+      expect(specimen.report.policy).toBeUndefined();
+    }
+  });
+
+  it('passes the whole official corpus through the structural gate', () => {
+    for (const specimen of specimens) {
+      expect(specimen.report.parseError).toBe(false);
+      expect(specimen.report.blockedSurfaceCount).toBe(0);
+      expect(specimen.report.surfaceCount).toBeGreaterThan(0);
+    }
+  });
+
+  it('returns specimens sorted by id (deterministic order)', () => {
+    const ids = specimens.map((s) => s.id);
+    expect([...ids].sort()).toEqual(ids);
+  });
+});
+
+describe('corpus manifest', () => {
+  const specimens = loadCorpus(realIo, REAL_ROOTS);
+
+  it('indexes all 53 specimens with audit facts', () => {
+    const manifest = buildManifest(specimens);
+    expect(manifest.version).toBe(1);
+    expect(manifest.specimenCount).toBe(53);
+    expect(manifest.specimens).toHaveLength(53);
+    expect(manifest.specimens.map((entry) => entry.id)).toEqual(specimens.map((s) => s.id));
+    const firstEntry = manifest.specimens[0];
+    const firstSpec = specimens[0];
+    if (firstEntry === undefined || firstSpec === undefined) {
+      throw new Error('manifest unexpectedly empty');
+    }
+    expect(firstEntry.inputSha256).toBe(firstSpec.report.inputSha256);
+    expect(firstEntry.inputBytes).toBe(firstSpec.report.inputBytes);
+    expect(firstEntry.exitCode).toBe(0);
+    expect(firstEntry.sourceKind).toBe('a2ui-official');
+  });
+
+  it('is deterministic: identical specimens build identical manifests', () => {
+    const manifest = buildManifest(specimens);
+    expect(buildManifest(specimens)).toEqual(manifest);
+    expect(renderManifestJson(buildManifest(specimens))).toBe(renderManifestJson(manifest));
+  });
+
+  it('locks the committed manifest.json byte-for-byte (drift guard)', () => {
+    const committed = readFileSync(join(packageDir, 'manifest.json'), 'utf8');
+    expect(committed).toBe(renderManifestJson(buildManifest(specimens)));
+  });
+});
+
+describe('corpus site', () => {
+  const specimens = loadCorpus(realIo, REAL_ROOTS);
+  const files = buildSite(specimens);
+  const byPath = new Map(files.map((file) => [file.path, file.content]));
+
+  it('emits manifest.json + index.html + one page per specimen', () => {
+    expect(files).toHaveLength(2 + 53);
+    expect(byPath.get('manifest.json')).toBe(renderManifestJson(buildManifest(specimens)));
+    const index = byPath.get('index.html') ?? '';
+    expect(index).toContain('<!DOCTYPE html>');
+    expect(index).toContain('<title>GenUI Gate corpus</title>');
+    expect(index).toContain('<dt>Specimens</dt><dd>53</dd>');
+    for (const specimen of specimens) {
+      expect(index).toContain(`specimens/${specimen.id}.html`);
+      const page = byPath.get(`specimens/${specimen.id}.html`);
+      expect(page).toBeDefined();
+      const html = page ?? '';
+      expect(html).toContain('<!DOCTYPE html>');
+      expect(html).toContain('<a href="../index.html">');
+      expect(html).toContain('GenUI Gate audit report');
+      expect(html).toContain('Apache-2.0');
+      expect(html).toContain(toPosix(specimen.file));
+    }
+  });
+
+  it('is deterministic and script-free: byte-reproducible, zero <script>', () => {
+    expect(buildSite(specimens)).toEqual(files);
+    for (const file of files) {
+      expect(file.content).not.toContain('<script');
+    }
+  });
+});
+
+/** In-memory io for sidecar discipline tests: paths are map keys. */
+function fakeIo(files: Record<string, string>): CorpusIo {
+  return {
+    read(path) {
+      const content = files[toPosix(path)];
+      if (content === undefined) throw new Error(`ENOENT: ${path}`);
+      return content;
+    },
+    list(dir) {
+      const prefix = `${toPosix(dir)}/`;
+      return Object.keys(files)
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => key.slice(prefix.length))
+        .sort();
+    },
+    exists(path) {
+      return files[toPosix(path)] !== undefined;
+    },
+  };
+}
+
+const FAKE_ROOTS: CorpusRoots = {
+  officialRoot: 'official-root',
+  communityRoot: 'community-root',
+  officialDisplay: 'packages/adapter-a2ui/test/fixtures/official',
+  communityDisplay: 'packages/corpus/corpus',
+};
+
+const VALID_SPEC = JSON.stringify([
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 's0', components: [{ id: 'root', component: 'Text', text: 'hi' }] },
+  },
+]);
+
+function communityFiles(spec: string, sidecar: string): Record<string, string> {
+  return {
+    'official-root/basic-v1/alpha.json': VALID_SPEC,
+    'community-root/greeting.json': spec,
+    'community-root/greeting.json.meta.json': sidecar,
+  };
+}
+
+describe('community sidecar discipline (fail-loud provenance)', () => {
+  it('loads a valid community specimen with its sidecar provenance', () => {
+    const io = fakeIo(
+      communityFiles(
+        VALID_SPEC,
+        '{"name":"agent-x demo","url":"https://example.com/x","license":"MIT","capturedAt":"2026-12-01"}',
+      ),
+    );
+    const loaded = loadCorpus(io, FAKE_ROOTS);
+    expect(loaded).toHaveLength(2);
+    const community = loaded.find((s) => s.source.kind === 'community');
+    expect(community).toBeDefined();
+    expect(community?.id).toBe('greeting');
+    expect(community?.group).toBe('community');
+    expect(community?.file).toBe('packages/corpus/corpus/greeting.json');
+    expect(community?.source.license).toBe('MIT');
+    expect(community?.source.url).toBe('https://example.com/x');
+    expect(community?.source.capturedAt).toBe('2026-12-01');
+    expect(community?.report.parseError).toBe(false);
+    const page = buildSite(loaded).find((file) => file.path === 'specimens/greeting.html')?.content ?? '';
+    expect(page).toContain('<dt>Upstream</dt><dd>https://example.com/x</dd>');
+    expect(page).toContain('<dt>Captured</dt><dd>2026-12-01</dd>');
+  });
+
+  it('rejects a community specimen without a sidecar', () => {
+    const io = fakeIo({
+      'community-root/greeting.json': VALID_SPEC,
+    });
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/missing provenance sidecar greeting\.json\.meta\.json/);
+  });
+
+  it('rejects a malformed sidecar (not valid JSON)', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{oops'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/sidecar greeting\.json\.meta\.json is not valid JSON/);
+  });
+
+  it('rejects a non-object sidecar', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '[]'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/sidecar must be a JSON object/);
+  });
+
+  it('rejects a sidecar without a license', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"x"}'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"license" must be a non-empty string/);
+  });
+
+  it('rejects a sidecar without a name', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"license":"MIT"}'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"name" must be a non-empty string/);
+  });
+
+  it('rejects unknown sidecar keys (typos fail loud)', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"x","license":"MIT","licence":"MIT"}'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/unknown sidecar key "licence"/);
+  });
+
+  it('rejects a non-string sidecar url', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"x","license":"MIT","url":7}'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"url" must be a non-empty string when present/);
+  });
+
+  it('rejects a non-string sidecar capturedAt', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"x","license":"MIT","capturedAt":7}'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"capturedAt" must be a non-empty string when present/);
+  });
+
+  it('rejects an empty sidecar license', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"x","license":""}'));
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"license" must be a non-empty string/);
+  });
+
+  it('rejects id collisions between roots', () => {
+    const io = fakeIo({
+      'official-root/basic-v1/dupe.json': VALID_SPEC,
+      'community-root/basic-v1-dupe.json': VALID_SPEC,
+      'community-root/basic-v1-dupe.json.meta.json': '{"name":"x","license":"MIT"}',
+    });
+    expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/id collision: basic-v1-dupe/);
+  });
+
+  it('escapes hostile provenance strings in generated pages (PIT-008 discipline)', () => {
+    const io = fakeIo(
+      communityFiles(
+        VALID_SPEC,
+        '{"name":"<script>alert(1)</script>","license":"MIT","url":"https://ex.com/\\u003cscript\\u003e"}',
+      ),
+    );
+    const loaded = loadCorpus(io, FAKE_ROOTS);
+    const files = buildSite(loaded);
+    for (const file of files) {
+      if (!file.path.endsWith('.html')) continue; // manifest.json is data, not a rendered page
+      expect(file.content).not.toContain('<script>alert');
+    }
+    const hostilePage = files.find((file) => file.path === 'specimens/greeting.html')?.content ?? '';
+    const indexPage = files.find((file) => file.path === 'index.html')?.content ?? '';
+    expect(hostilePage).toContain('&lt;script&gt;');
+    expect(indexPage).toContain('&lt;script&gt;');
+  });
+
+  it('renders a BLOCK row for a specimen that fails the structural gate', () => {
+    const io = fakeIo(communityFiles('garbage', '{"name":"broken capture","license":"MIT"}'));
+    const loaded = loadCorpus(io, FAKE_ROOTS);
+    const community = loaded.find((s) => s.source.kind === 'community');
+    expect(community?.report.parseError).toBe(true);
+    const files = buildSite(loaded);
+    const index = files.find((file) => file.path === 'index.html')?.content ?? '';
+    expect(index).toContain('>BLOCK</td>');
+    const manifest = buildManifest(loaded);
+    const entry = manifest.specimens.find((e) => e.id === 'greeting');
+    expect(entry?.exitCode).toBe(2);
+    expect(entry?.parseError).toBe(true);
+  });
+});

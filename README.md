@@ -220,6 +220,14 @@ A deterministic repair-track benchmark for generated-UI fixing agents: [`package
 - **Modes**: `--list` (corpus table), `--self-test` (corpus integrity — seed labels re-verified live, drift exits 1), `--dir <dir> [--json]` (score `<taskId>.json|.jsonl|.txt` submissions; missing tasks are counted separately, excluded from the score denominator).
 - Same "determinism is the product" philosophy applied to the evaluation layer: identical submissions always produce identical scores.
 
+## Open corpus
+
+An open corpus of real agent-generated UI specs (A2UI protocol) — research asset and repair-benchmark fuel: [`packages/corpus`](packages/corpus) (`pnpm corpus`).
+
+- **53 official A2UI specimens** (43 basic-v1 examples, 8 eval payloads, 2 spec test cases) referenced in place from `packages/adapter-a2ui/test/fixtures/official/` — upstream Apache-2.0, verbatim, never modified.
+- **Per-specimen report pages**: every specimen is audited by the structural gate (parse + adapt + gate, no policy pack — the corpus documents, it does not gate) and published as a self-contained HTML page; an index page plus `manifest.json` make the whole corpus browsable at `/corpus/` on GitHub Pages.
+- **Provenance discipline**: community specimens live in `packages/corpus/corpus/` and each requires a strict `<file>.meta.json` sidecar (`name` + `license` required, unknown keys rejected — no silent provenance loss); the committed `manifest.json` is drift-locked byte-for-byte by the test suite (`pnpm corpus validate`).
+
 ## Repository layout
 
 ```
@@ -240,6 +248,7 @@ packages/
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
      attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
     bench/             @genui/bench GenUI-Bench repair-track benchmark (21-task corpus, multi-round repair evaluation; pnpm genui-bench)
+    corpus/            @genui/corpus open corpus of real agent UI specs (53 official + community sidecars; manifest-locked; report site at /corpus/ on Pages; pnpm corpus)
    e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
    playground/       @genui/playground static in-browser audit page (zero network, esbuild bundle; pnpm playground)
    cdn/              @genui/cdn single-file IIFE bundle of the audit pipeline (global GenUIGate; served at /cdn/ on Pages)
@@ -254,11 +263,12 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1278 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1311 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
 pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --dir <dir>)
+pnpm corpus     # open corpus CLI (list / validate / build: 53 official + community specimens, manifest + report pages)
 pnpm typecheck   # tsc --noEmit (six segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
 pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
