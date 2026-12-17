@@ -22,7 +22,12 @@ export function pointerTokens(pointer: string): string[] {
   if (raw.length > POINTER_MAX_TOKENS) {
     throw new PointerError(`pointer has more than ${POINTER_MAX_TOKENS} tokens: ${pointer}`);
   }
-  return raw.map((token) => token.replace(/~1/g, '/').replace(/~0/g, '~'));
+  return raw.map((token) => {
+    if (/~(?:[^01]|$)/.test(token)) {
+      throw new PointerError(`pointer token contains an invalid "~" escape sequence: ${token}`);
+    }
+    return token.replace(/~1/g, '/').replace(/~0/g, '~');
+  });
 }
 
 interface Cursor {

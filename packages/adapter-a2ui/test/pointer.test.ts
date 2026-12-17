@@ -25,6 +25,14 @@ describe('pointerTokens', () => {
     expect(() => pointerTokens('user/name')).toThrow(PointerError);
     expect(() => pointerTokens('noslash')).toThrow(PointerError);
   });
+
+  it('rejects malformed RFC 6901 escape sequences instead of preserving them literally', () => {
+    expect(() => pointerTokens('/a~2b')).toThrow(PointerError);
+    expect(() => pointerTokens('/a~')).toThrow(PointerError);
+    expect(() => pointerTokens('/~~0')).toThrow(PointerError);
+    expect(() => pointerGet({}, '/a~2b')).toThrow(PointerError);
+    expect(() => pointerSet({}, '/a~2b', 1)).toThrow(PointerError);
+  });
 });
 
 describe('pointerGet', () => {
