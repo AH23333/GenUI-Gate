@@ -90,10 +90,57 @@ function assertLimitsAndBudgets(limits: Limits, budgets: Budgets): void {
   for (const key of BUDGET_KEYS) assertFiniteNonNegative(`budget.${key}`, budgets[key]);
 }
 
+interface CycleFrame {
+  kind: 'enter' | 'exit';
+  node: IRNode;
+  path: string;
+}
+
+function findSlotCycle(root: IRNode): string | null {
+  const onPath = new Set<IRNode>();
+  const stack: CycleFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    if (frame.kind === 'exit') {
+      onPath.delete(frame.node);
+      continue;
+    }
+    if (onPath.has(frame.node)) return frame.path;
+    onPath.add(frame.node);
+    stack.push({ kind: 'exit', node: frame.node, path: frame.path });
+    const slotNames = Object.keys(frame.node.slots);
+    for (let i = slotNames.length - 1; i >= 0; i--) {
+      const slotName = slotNames[i]!;
+      const children = frame.node.slots[slotName]!;
+      for (let j = children.length - 1; j >= 0; j--) {
+        stack.push({ kind: 'enter', node: children[j]!, path: `${frame.path}/slots.${slotName}[${j}]` });
+      }
+    }
+  }
+  return null;
+}
+
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, options.limits);
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, options.budget);
   assertLimitsAndBudgets(limits, budgets);
+  const cyclePath = findSlotCycle(ir);
+  if (cyclePath !== null) {
+    // 环状 IR 不是树：任由后续 schema/whitelist/policy/budget 遍历会无限循环。
+    return {
+      ir,
+      verdict: 'block',
+      trace: [
+        {
+          ruleId: 'limits.tree-cycle',
+          severity: 'critical',
+          action: 'block',
+          nodePath: cyclePath,
+          message: `slot cycle detected at ${cyclePath}; recursive IR is not allowed`,
+        },
+      ],
+    };
+  }
   const trace: TraceEntry[] = checkLimits(ir, limits);
   if (options.catalog !== undefined) {
     validateCatalog(options.catalog);

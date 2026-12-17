@@ -181,7 +181,25 @@ describe('gate pipeline with budget stage', () => {
     expect(violations.some((v) => v.ruleId === 'budget.tree-cycle' && v.action === 'block')).toBe(true);
     const result = gate(a);
     expect(result.verdict).toBe('block');
-    expect(result.trace.some((e) => e.ruleId === 'budget.tree-cycle')).toBe(true);
+    expect(result.trace.some((e) => e.ruleId === 'limits.tree-cycle')).toBe(true);
+  });
+
+  it('gate rejects cyclic IR before catalog/policy traversals can loop forever', () => {
+    const a = node('a', {});
+    const b = node('b', {}, { default: [a] });
+    a.slots = { default: [b] };
+    let policyCalls = 0;
+    const result = gate(a, {
+      catalog: { Text: { propsSchema: { type: 'object' } } },
+      policy: () => {
+        policyCalls += 1;
+        return { entries: [], fixRequests: [] };
+      },
+    });
+    expect(result.verdict).toBe('block');
+    expect(policyCalls).toBe(0);
+    expect(result.trace).toHaveLength(1);
+    expect(result.trace[0]).toMatchObject({ ruleId: 'limits.tree-cycle', action: 'block' });
   });
 
   it('budgets are configurable through gate options', () => {
