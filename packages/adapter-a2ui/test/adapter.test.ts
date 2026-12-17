@@ -325,6 +325,39 @@ describe('A2UISession', () => {
     expect(JSON.stringify(first)).toBe(JSON.stringify(second));
     expect(adaptA2UIMessages(parseA2UISpec(source).messages).surfaces).toEqual(first.surfaces);
   });
+
+  it('isolates snapshots and stored components from caller mutation', () => {
+    const dataModel = { rows: [{ name: 'x' }] };
+    const config = { labels: ['a'] };
+    const template = { path: '/rows' };
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        dataModel,
+        components: [{ id: 'root', component: 'Row', config, children: template }],
+      },
+    });
+    const snap1 = session.snapshot();
+    expect(snap1.issues).toEqual([]);
+    expect(snap1.surfaces[0]!.ir!.props['children']).toEqual({ path: '/rows' });
+
+    // Mutate the first snapshot returned to the caller.
+    (snap1.surfaces[0]!.dataModel['rows'] as unknown[]).push({ name: 'snapshot' });
+    (snap1.surfaces[0]!.ir!.props['config'] as { labels: string[] }).labels.push('snapshot');
+    (snap1.surfaces[0]!.ir!.props['children'] as { path: string }).path = '/snapshot';
+
+    // Mutate the original caller-owned values after apply().
+    dataModel.rows.push({ name: 'caller' });
+    config.labels.push('caller');
+    template.path = '/caller';
+
+    const snap2 = session.snapshot();
+    expect(snap2.surfaces[0]!.dataModel).toEqual({ rows: [{ name: 'x' }] });
+    expect(snap2.surfaces[0]!.ir!.props['config']).toEqual({ labels: ['a'] });
+    expect(snap2.surfaces[0]!.ir!.props['children']).toEqual({ path: '/rows' });
+  });
 });
 
 describe('input boundary hardening (adapter-side TD-004, v2 §14 adapter row)', () => {

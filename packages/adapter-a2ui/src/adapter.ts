@@ -77,7 +77,7 @@ function buildProps(raw: RawComponent): JsonObject {
     // 若走赋值会触发 Object.prototype 的 __proto__ setter——prop 丢失且 props 原型被换，
     // 策略检查读到原型链上的幻影 prop（PIT-009 同类）。
     Object.defineProperty(props, key, {
-      value: value as JsonValue,
+      value: clone(value as JsonValue),
       writable: true,
       enumerable: true,
       configurable: true,
@@ -159,7 +159,7 @@ function buildTree(
       childrenRaw !== null &&
       !Array.isArray(childrenRaw)
     ) {
-      props['children'] = childrenRaw as JsonValue;
+      props['children'] = clone(childrenRaw as JsonValue);
     }
     const node: IRNode = { id, type, props, slots: {} };
     const bindings = collectNodeBindings(node, raw, surfaceId);
@@ -338,7 +338,7 @@ export class A2UISession {
         surfaceId: state.surfaceId,
         ...(state.catalogId !== undefined ? { catalogId: state.catalogId } : {}),
         versions: [...state.versions],
-        dataModel: state.dataModel,
+        dataModel: clone(state.dataModel as JsonValue) as Record<string, unknown>,
         ir,
         deleted: state.deleted,
         componentCount: state.components.size,
@@ -564,7 +564,7 @@ export class A2UISession {
         });
       }
       seen.add(id);
-      state.components.set(id, component);
+      state.components.set(id, clone(component as JsonValue) as RawComponent);
     }
   }
 
