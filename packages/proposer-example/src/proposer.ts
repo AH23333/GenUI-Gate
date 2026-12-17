@@ -1,11 +1,86 @@
 import type { A2UIMessage } from '@genui/adapter-a2ui';
-import type { JsonObject } from '@genui/ir';
+import { canonicalize, isJsonValue } from '@genui/ir';
+import type { JsonObject, JsonValue } from '@genui/ir';
 import type { ProposerGoal, ProposerRule } from './types';
 
-function isJsonObject(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+interface OwnField {
+  readonly present: boolean;
+  readonly readable: boolean;
+  readonly value: unknown;
+}
+
+function readOwnField(object: object, key: string): OwnField {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+    if (descriptor === undefined) return { present: false, readable: true, value: undefined };
+    if (!('value' in descriptor)) return { present: true, readable: false, value: undefined };
+    return { present: true, readable: true, value: descriptor.value };
+  } catch {
+    return { present: false, readable: false, value: undefined };
+  }
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
+function snapshotJsonObject(value: unknown): JsonObject | null {
+  if (!isJsonObject(value)) return null;
+  try {
+    if (!isJsonValue(value)) return null;
+    return JSON.parse(canonicalize(value as JsonValue)) as JsonObject;
+  } catch {
+    return null;
+  }
+}
+
+function snapshotRuleList(rules: unknown): unknown[] {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(rules);
+  } catch {
+    throw new TypeError('rules must be an array of ProposerRule');
+  }
+  if (!isArray) throw new TypeError('rules must be an array of ProposerRule');
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(rules, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      throw new TypeError('rules must be an array of ProposerRule');
+    }
+    length = descriptor.value;
+  } catch (error) {
+    if (error instanceof TypeError) throw error;
+    throw new TypeError('rules must be an array of ProposerRule');
+  }
+  const list: unknown[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(rules, String(i));
+    } catch {
+      throw new TypeError('rules must be an array of ProposerRule');
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      list.push(undefined);
+      continue;
+    }
+    list.push(descriptor.value);
+  }
+  return list;
 }
 
 /**
@@ -19,26 +94,31 @@ export class RuleProposer {
   private readonly rules = new Map<string, ProposerRule>();
 
   constructor(rules: readonly ProposerRule[]) {
-    if (!Array.isArray(rules)) {
-      throw new TypeError('rules must be an array of ProposerRule');
-    }
-    for (const rule of rules) {
+    for (const rule of snapshotRuleList(rules)) {
       if (!isJsonObject(rule)) {
         throw new TypeError('each rule must be an object');
       }
-      if (typeof rule.id !== 'string' || rule.id === '') {
+      const idField = readOwnField(rule, 'id');
+      if (!idField.readable || typeof idField.value !== 'string' || idField.value === '') {
         throw new RangeError('rule.id must be a non-empty string');
       }
-      if (typeof rule.description !== 'string') {
-        throw new TypeError(`rule "${rule.id}": description must be a string`);
+      const id = idField.value;
+      const descriptionField = readOwnField(rule, 'description');
+      if (!descriptionField.readable || typeof descriptionField.value !== 'string') {
+        throw new TypeError(`rule "${id}": description must be a string`);
       }
-      if (typeof rule.instantiate !== 'function') {
-        throw new TypeError(`rule "${rule.id}": instantiate must be a function`);
+      const instantiateField = readOwnField(rule, 'instantiate');
+      if (!instantiateField.readable || typeof instantiateField.value !== 'function') {
+        throw new TypeError(`rule "${id}": instantiate must be a function`);
       }
-      if (this.rules.has(rule.id)) {
-        throw new RangeError(`duplicate rule id "${rule.id}"`);
+      if (this.rules.has(id)) {
+        throw new RangeError(`duplicate rule id "${id}"`);
       }
-      this.rules.set(rule.id, rule);
+      this.rules.set(id, {
+        id,
+        description: descriptionField.value,
+        instantiate: instantiateField.value as ProposerRule['instantiate'],
+      });
     }
   }
 
@@ -56,16 +136,27 @@ export class RuleProposer {
     if (!isJsonObject(goal)) {
       throw new TypeError('goal must be an object');
     }
-    if (typeof goal.ruleId !== 'string' || goal.ruleId === '') {
+    const ruleIdField = readOwnField(goal, 'ruleId');
+    if (!ruleIdField.readable || typeof ruleIdField.value !== 'string' || ruleIdField.value === '') {
       throw new RangeError('goal.ruleId must be a non-empty string');
     }
-    if (goal.params !== undefined && !isJsonObject(goal.params)) {
+    const ruleId = ruleIdField.value;
+    const paramsField = readOwnField(goal, 'params');
+    if (!paramsField.readable) {
       throw new RangeError('goal.params must be a JSON object when provided');
     }
-    const rule = this.rules.get(goal.ruleId);
-    if (rule === undefined) {
-      throw new RangeError(`unknown rule "${goal.ruleId}"`);
+    let params: JsonObject = {};
+    if (paramsField.present && paramsField.value !== undefined) {
+      const snapshot = snapshotJsonObject(paramsField.value);
+      if (snapshot === null) {
+        throw new RangeError('goal.params must be a JSON object when provided');
+      }
+      params = snapshot;
     }
-    return rule.instantiate(goal.params ?? {});
+    const rule = this.rules.get(ruleId);
+    if (rule === undefined) {
+      throw new RangeError(`unknown rule "${ruleId}"`);
+    }
+    return rule.instantiate(params);
   }
 }

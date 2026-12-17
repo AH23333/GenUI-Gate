@@ -73,6 +73,81 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
       }),
     ).toThrow(RangeError);
   });
+
+  it('fails closed on hostile proxies and never invokes accessors', () => {
+    let reads = 0;
+    const accessorRule = CHIP_RULE();
+    Object.defineProperty(accessorRule, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('rule id getter must not run');
+      },
+    });
+    expect(() => new RuleProposer([accessorRule])).toThrow(RangeError);
+    expect(() =>
+      new RuleProposer([
+        new Proxy({}, {
+          getPrototypeOf() {
+            throw new Error('prototype trap');
+          },
+        }) as unknown as ProposerRule,
+      ]),
+    ).toThrow(TypeError);
+    expect(() =>
+      new RuleProposer(new Proxy([], {
+        getOwnPropertyDescriptor() {
+          throw new Error('rules length trap');
+        },
+      }) as unknown as readonly ProposerRule[]),
+    ).toThrow(TypeError);
+
+    const proposer = new RuleProposer(createDemoRules());
+    const accessorGoal: Record<string, unknown> = {};
+    Object.defineProperty(accessorGoal, 'ruleId', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('goal ruleId getter must not run');
+      },
+    });
+    expect(() => proposer.propose(accessorGoal as unknown as ProposerGoal)).toThrow(RangeError);
+
+    const accessorParamsGoal: Record<string, unknown> = { ruleId: 'add-filter-chip' };
+    Object.defineProperty(accessorParamsGoal, 'params', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('goal params getter must not run');
+      },
+    });
+    expect(() => proposer.propose(accessorParamsGoal as unknown as ProposerGoal)).toThrow(RangeError);
+
+    const nestedParams: Record<string, unknown> = {};
+    Object.defineProperty(nestedParams, 'label', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('nested param getter must not run');
+      },
+    });
+    expect(() =>
+      proposer.propose({
+        ruleId: 'add-filter-chip',
+        params: nestedParams as unknown as ProposerGoal['params'],
+      }),
+    ).toThrow(RangeError);
+
+    const hostileParamsProxy = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('params prototype trap');
+      },
+    });
+    expect(() =>
+      proposer.propose({ ruleId: 'add-filter-chip', params: hostileParamsProxy }),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });
 
 function CHIP_RULE(): ProposerRule {
