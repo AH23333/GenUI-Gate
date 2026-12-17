@@ -72,6 +72,18 @@ describe('pointerSet', () => {
     expect(items[3]).toEqual({ id: 4, label: 'four' });
   });
 
+  it('pads intermediate array holes with null when upserting through a sparse index', () => {
+    const root: Record<string, unknown> = { items: [] };
+    pointerSet(root, '/items/2/name', 'x');
+    const items = root['items'] as unknown[];
+    expect(items).toHaveLength(3);
+    expect(Object.hasOwn(items, 0)).toBe(true);
+    expect(Object.hasOwn(items, 1)).toBe(true);
+    expect(items[0]).toBeNull();
+    expect(items[1]).toBeNull();
+    expect(items[2]).toEqual({ name: 'x' });
+  });
+
   it('deletes the key when value is null', () => {
     const root = model();
     pointerSet(root, '/user/name', null);

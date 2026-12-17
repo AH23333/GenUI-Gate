@@ -60,6 +60,9 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
       if (index >= POINTER_MAX_ARRAY_LENGTH) {
         throw new PointerError(`array index "${token}" exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
       }
+      if (index > container.length) {
+        for (let i = container.length; i < index; i++) container[i] = null;
+      }
       if (container[index] === undefined || container[index] === null) {
         container[index] = {};
       }
