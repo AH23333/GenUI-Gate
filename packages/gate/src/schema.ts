@@ -220,7 +220,7 @@ function validateStringLengths(schema: JsonSchemaSubset, value: string, path: st
 }
 
 function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string, unknown>, path: string, issues: SchemaIssue[], depth: number): void {
-  const properties = schema.properties!;
+  const properties = schema.properties ?? {};
   for (const key of schema.required ?? []) {
     if (!Object.hasOwn(value, key)) {
       issues.push({ path, keyword: 'required', message: `missing required property "${key}"` });
@@ -264,7 +264,10 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
   if (Array.isArray(value) && schema.maxItems !== undefined && value.length > schema.maxItems) {
     issues.push({ path, keyword: 'maxItems', message: `array has ${value.length} items, maxItems ${schema.maxItems}` });
   }
-  if (isPlainObject(value) && schema.properties !== undefined) {
+  if (
+    isPlainObject(value) &&
+    (schema.properties !== undefined || schema.required !== undefined || schema.additionalProperties === false)
+  ) {
     validateObjectProperties(schema, value, path, issues, depth);
   }
 }

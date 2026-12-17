@@ -205,6 +205,30 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(issues[0]).toMatchObject({ keyword: 'type' });
   });
 
+  it('enforces nested required/additionalProperties even when properties is omitted', () => {
+    const requiredOnly: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        meta: { type: 'object', required: ['id'] },
+      },
+    };
+    expect(validateProps(requiredOnly, { meta: { id: 'x' } })).toEqual([]);
+    expect(validateProps(requiredOnly, { meta: {} })).toEqual([
+      { path: 'meta', keyword: 'required', message: 'missing required property "id"' },
+    ]);
+
+    const closedEmpty: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        meta: { type: 'object', additionalProperties: false },
+      },
+    };
+    expect(validateProps(closedEmpty, { meta: {} })).toEqual([]);
+    expect(validateProps(closedEmpty, { meta: { extra: 1 } })).toEqual([
+      { path: 'meta.extra', keyword: 'additionalProperties', message: 'property "extra" is not allowed' },
+    ]);
+  });
+
   it('rejects unknown keys in nested objects when additionalProperties is false', () => {
     const schema: JsonSchemaSubset = {
       type: 'object',
