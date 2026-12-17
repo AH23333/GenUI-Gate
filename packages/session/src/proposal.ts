@@ -105,6 +105,15 @@ export class ProposalSession {
       this.emit({ kind: 'stage-denied', zone, reason: 'user-lock', seq: this.nextSeq });
       return { status: 'denied-user-lock', proposal: null, abortedPreviousId: null, arbitration };
     }
+    const verdict: unknown =
+      gateResult !== null && typeof gateResult === 'object'
+        ? (gateResult as { verdict?: unknown }).verdict
+        : undefined;
+    if (verdict !== 'pass' && verdict !== 'transform' && verdict !== 'requireApproval' && verdict !== 'block') {
+      // 未知 verdict 不能落到「既非 block 也非 requireApproval」的默认分支：
+      // 拼写错误（如 'REQUIRE_APPROVAL'）会绕过 commit 的确认把门。
+      throw new RangeError(`gateResult.verdict must be pass, transform, requireApproval, or block; got ${String(verdict)}`);
+    }
     if (gateResult.verdict === 'block') {
       this.emit({ kind: 'stage-denied', zone, reason: 'blocked', seq: this.nextSeq });
       return { status: 'denied-blocked', proposal: null, abortedPreviousId: null, arbitration };

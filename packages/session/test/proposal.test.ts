@@ -191,6 +191,17 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(second.proposal!.diff.added).toEqual([]);
   });
 
+  it('invalid gate verdict fails closed before any state/event mutation', () => {
+    const { session, events } = newSession();
+    const bad = { ...mkGate(T1, 'pass'), verdict: 'REQUIRE_APPROVAL' } as unknown as GateResult;
+    expect(() => session.stage('z', bad, { agentRequest: 'auto' })).toThrow(RangeError);
+    expect(() => session.stage('z', null as unknown as GateResult, { agentRequest: 'auto' })).toThrow(RangeError);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+    expect(session.getHistory('z')).toEqual([]);
+    expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);
