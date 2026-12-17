@@ -34,7 +34,29 @@ export const TREE_EXPANSION_BUDGET = 100_000;
 const PROPS_EXCLUDED = new Set(['id', 'component', 'child', 'children']);
 
 function clone(value: JsonValue): JsonValue {
-  return JSON.parse(JSON.stringify(value)) as JsonValue;
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    const length = readOwnData(value, 'length');
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return [];
+    const items: JsonValue[] = [];
+    for (let i = 0; i < length; i++) {
+      items.push(clone(readOwnData(value, String(i)) as JsonValue));
+    }
+    return items;
+  }
+  const record = value as Record<string, JsonValue>;
+  const copy: Record<string, JsonValue> = {};
+  for (const key of Object.keys(record)) {
+    const field = readOwnData(record, key);
+    if (field === undefined) continue;
+    Object.defineProperty(copy, key, {
+      value: clone(field as JsonValue),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return copy;
 }
 
 function toJsonObject(value: unknown): JsonObject | null {

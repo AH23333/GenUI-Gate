@@ -635,4 +635,33 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(session.snapshot().issues.some((issue) => issue.code === 'invalid-components')).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('ignores hidden non-enumerable toJSON getters when snapshotting JSON values', () => {
+    let reads = 0;
+    const hostile = { user: 'Ada' } as Record<string, unknown>;
+    Object.defineProperty(hostile, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const session = new A2UISession();
+    expect(() =>
+      session.apply({
+        kind: 'createSurface',
+        payload: {
+          surfaceId: 's',
+          dataModel: hostile,
+          components: [{ id: 'root', component: 'Text', text: hostile }],
+        },
+      }),
+    ).not.toThrow();
+    const snapshot = session.snapshot();
+    expect(reads).toBe(0);
+    expect(snapshot.issues).toEqual([]);
+    expect(snapshot.surfaces).toHaveLength(1);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ user: 'Ada' });
+    expect(snapshot.surfaces[0]!.ir?.props).toEqual({ text: { user: 'Ada' } });
+  });
 });
