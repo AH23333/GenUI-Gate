@@ -280,6 +280,22 @@ describe('checkSchema (IR walk)', () => {
       expect(checkSchema(leaf('r', hostile, { anything: 1 }), catalog)).toEqual([]);
     }
   });
+
+  it('detects slot cycles instead of looping forever and does not flag shared DAG nodes', () => {
+    const a = leaf('a', 'Text', { content: 'ok' });
+    a.slots = { default: [a] };
+    const cyclic = checkSchema(a, catalog);
+    expect(cyclic).toHaveLength(1);
+    expect(cyclic[0]).toMatchObject({
+      ruleId: 'limits.tree-cycle',
+      severity: 'critical',
+      action: 'block',
+      nodePath: '<root>/slots.default[0]',
+    });
+    const shared = leaf('shared', 'Text', { content: 'ok' });
+    const dag: IRNode = { id: 'root', type: 'Row', props: {}, slots: { default: [shared, shared] } };
+    expect(checkSchema(dag, catalog)).toEqual([]);
+  });
 });
 
 describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
