@@ -402,7 +402,13 @@ export class A2UISession {
   private readonly issues: AdapterIssue[] = [];
 
   apply(message: A2UIMessage): void {
-    if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+    let messageIsArray: boolean;
+    try {
+      messageIsArray = Array.isArray(message);
+    } catch {
+      messageIsArray = true;
+    }
+    if (typeof message !== 'object' || message === null || messageIsArray) {
       this.issues.push({
         code: 'invalid-message-payload',
         message: 'message is not a JSON object',

@@ -664,4 +664,14 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.dataModel).toEqual({ user: 'Ada' });
     expect(snapshot.surfaces[0]!.ir?.props).toEqual({ text: { user: 'Ada' } });
   });
+
+  it('reports revoked proxy messages as invalid-message-payload without throwing', () => {
+    const revocable = Proxy.revocable({ kind: 'deleteSurface', payload: { surfaceId: 's' } }, {});
+    revocable.revoke();
+    const session = new A2UISession();
+    expect(() => session.apply(revocable.proxy as unknown as A2UIMessage)).not.toThrow();
+    expect(session.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: 'message is not a JSON object' },
+    ]);
+  });
 });
