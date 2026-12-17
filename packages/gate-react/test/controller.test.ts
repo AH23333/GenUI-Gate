@@ -157,6 +157,31 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
     expect(state.staged?.irPrime.id).toBe('n3');
   });
 
+  it('stage 抛错（畸形 GateResult）：单帧 quarantine（gate-error），队列继续', () => {
+    const session = new ProposalSession();
+    const evaluate = (payload: JsonValue): GateResult => {
+      const n = typeof payload === 'object' && payload !== null ? (payload as { n?: unknown }).n : undefined;
+      if (n === 1 || n === 3) {
+        return {
+          ir: { id: `bad${n}`, type: 'Panel', props: { v: Number.NaN }, slots: {} } as IRNode,
+          verdict: 'pass',
+          trace: [],
+        };
+      }
+      return specEvaluate(payload);
+    };
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate });
+    controller.ingestFrame(frame(1, 'pass'));
+    controller.ingestFrame(frame(2, 'pass'));
+    controller.ingestFrame(frame(3, 'pass'));
+    expect(controller.processQueue()).toBe(3);
+    const state = controller.getSnapshot();
+    expect(state.queueFrames).toBe(0);
+    expect(state.staged?.irPrime.id).toBe('n2');
+    expect(state.denied?.reason).toBe('gate-error');
+    expect(state.denied?.message).toContain('Gate staging failed:');
+  });
+
   it('非 Error 抛出物也有确定性信息', () => {
     const session = new ProposalSession();
     const controller = new GateSurfaceController({

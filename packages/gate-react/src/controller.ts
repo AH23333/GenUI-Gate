@@ -9,6 +9,7 @@ import type {
   IngestResult,
   ProposalSession,
   RevertResult,
+  StageResult,
   StagedProposal,
 } from '@genui/session';
 
@@ -217,7 +218,15 @@ export class GateSurfaceController implements SurfaceController {
       this.denied = { reason: 'gate-error', message: `Gate evaluation failed: ${errorMessage(error)}` };
       return;
     }
-    const staged = this.session.stage(this.zone, gateResult, this.arbitration);
+    let staged: StageResult;
+    try {
+      staged = this.session.stage(this.zone, gateResult, this.arbitration);
+    } catch (error) {
+      // 单帧隔离不止 evaluate：畸形 GateResult（非 JSON IR 等）会让 stage 抛错，
+      // 不捕获会中断 processQueue 丢下后续帧且无 denied 观测。
+      this.denied = { reason: 'gate-error', message: `Gate staging failed: ${errorMessage(error)}` };
+      return;
+    }
     if (staged.status === 'denied-blocked') {
       this.denied = { reason: 'blocked', message: 'Proposal blocked by gate' };
       return;
