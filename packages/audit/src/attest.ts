@@ -77,9 +77,17 @@ export type AuditBundleCheck =
       message: string;
     };
 
+function isArrayValue(value: unknown): boolean {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 /** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value === null || typeof value !== 'object' || isArrayValue(value)) return false;
   try {
     const proto = Object.getPrototypeOf(value);
     return proto === Object.prototype || proto === null;
@@ -142,7 +150,7 @@ function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
     return null;
   }
   const attestationsField = ownDataProperty(value, 'attestations');
-  if (!attestationsField.present || !Array.isArray(attestationsField.value)) return null;
+  if (!attestationsField.present || !isArrayValue(attestationsField.value)) return null;
   const items = attestationsField.value as unknown[];
   const lengthField = ownDataProperty(items, 'length');
   if (

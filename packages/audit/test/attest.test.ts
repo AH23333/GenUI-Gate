@@ -275,6 +275,32 @@ describe('audit attestation bundles', () => {
       ok: false,
       reason: 'bad-format',
     });
+
+    const revokedBundle = Proxy.revocable(signed, {});
+    revokedBundle.revoke();
+    expect(isAuditBundle(revokedBundle.proxy)).toBe(false);
+    expect(verifyAuditBundle(revokedBundle.proxy, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const revokedArray = Proxy.revocable([...signed.attestations], {});
+    revokedArray.revoke();
+    const revokedArrayCandidate = { ...signed, attestations: revokedArray.proxy };
+    expect(isAuditBundle(revokedArrayCandidate)).toBe(false);
+    expect(verifyAuditBundle(revokedArrayCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const revokedEntry = Proxy.revocable(validEntry, {});
+    revokedEntry.revoke();
+    const revokedEntryCandidate = { ...signed, attestations: [revokedEntry.proxy] };
+    expect(isAuditBundle(revokedEntryCandidate)).toBe(false);
+    expect(verifyAuditBundle(revokedEntryCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
   });
 
   it('rejects bundles and entries whose fields are only inherited from a prototype', () => {
