@@ -40,6 +40,14 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue()).not.toThrow();
     expect(() => new PendingFrameQueue({ maxQueueFrames: 1 })).not.toThrow();
     expect(() => new PendingFrameQueue({ maxFrameBytes: 256, maxQueueBytes: 256 })).not.toThrow();
+    expect(
+      () =>
+        new PendingFrameQueue({
+          maxQueueFrames: undefined,
+          maxQueueBytes: undefined,
+          maxFrameBytes: undefined,
+        }),
+    ).not.toThrow();
   });
 
   it('rejects non-positive, fractional, NaN limits and frame > queue bytes', () => {

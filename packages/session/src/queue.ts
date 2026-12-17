@@ -85,7 +85,15 @@ export class PendingFrameQueue {
   private resyncFlag = false;
 
   constructor(limits: Partial<SessionLimits> = {}) {
-    const merged: SessionLimits = { ...DEFAULT_SESSION_LIMITS, ...limits };
+    // 显式 undefined 的键视作未指定并回落默认（对象展开会让 undefined 覆盖默认值）。
+    const merged: SessionLimits = {
+      maxQueueFrames:
+        limits.maxQueueFrames === undefined ? DEFAULT_SESSION_LIMITS.maxQueueFrames : limits.maxQueueFrames,
+      maxQueueBytes:
+        limits.maxQueueBytes === undefined ? DEFAULT_SESSION_LIMITS.maxQueueBytes : limits.maxQueueBytes,
+      maxFrameBytes:
+        limits.maxFrameBytes === undefined ? DEFAULT_SESSION_LIMITS.maxFrameBytes : limits.maxFrameBytes,
+    };
     validateLimits(merged);
     this.limits = merged;
   }
