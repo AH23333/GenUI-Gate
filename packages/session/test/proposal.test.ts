@@ -600,6 +600,17 @@ describe('zone 参数校验与 getZones', () => {
     expect(() => session.registerInflight('', new SpyToken())).toThrow(RangeError);
   });
 
+  it("保留 zone '*' → RangeError 且不产生状态/事件（与 SessionMetrics 全局标签契约一致）", () => {
+    const { session, events } = newSession();
+    expect(() => session.stage('*', mkGate(T1, 'pass'), {})).toThrow(RangeError);
+    expect(() => session.commit('*', { confirmed: true })).toThrow(RangeError);
+    expect(() => session.lockZone('*')).toThrow(RangeError);
+    expect(() => session.unlockZone('*')).toThrow(RangeError);
+    expect(() => session.getApplied('*')).toThrow(RangeError);
+    expect(session.getZones()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
   it('getZones 按字典序', () => {
     const { session } = newSession();
     session.stage('b', mkGate(T1, 'pass'), {});
