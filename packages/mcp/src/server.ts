@@ -120,8 +120,16 @@ const INVALID_REQUEST = -32600;
 const INVALID_PARAMS = -32602;
 const METHOD_NOT_FOUND = -32601;
 
-function isJsonObject(value: unknown): value is JsonObject {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  if (!isRecord(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  // JSON objects are plain data (or null-prototype maps); a custom prototype could
+  // smuggle inherited params/arguments fields past explicit JSON shape checks.
+  return proto === Object.prototype || proto === null;
 }
 
 function okResponse(id: JsonRpcId, result: McpResult): JsonRpcSuccessResponse {
@@ -150,7 +158,7 @@ export function handleMcpLine(line: string, deps: McpServerDeps): JsonRpcRespons
 }
 
 export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpcResponse | undefined {
-  if (!isJsonObject(message)) {
+  if (!isRecord(message)) {
     return errorResponse(null, INVALID_REQUEST, 'Invalid Request: expected a JSON-RPC 2.0 object');
   }
   // Notifications (no own id member) never get a reply, even when malformed.

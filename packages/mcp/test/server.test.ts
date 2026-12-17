@@ -194,6 +194,21 @@ describe('handleMcpLine: other methods', () => {
       method: 'tools/call',
     });
     expect(expectError(handleMcpMessage(inheritedParams, stubDeps)).error.code).toBe(-32602);
+
+    const customParams = Object.assign(Object.create({ name: 'genui_hello' }), {
+      arguments: { protocolVersions: ['0.1'] },
+    });
+    expect(expectError(handleMcpMessage({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: customParams }, stubDeps)).error.code).toBe(-32600);
+
+    const customArgs = Object.create({ protocolVersions: ['0.1'] });
+    expect(
+      expectError(
+        handleMcpMessage(
+          { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'genui_hello', arguments: customArgs } },
+          stubDeps,
+        ),
+      ).error.code,
+    ).toBe(-32602);
   });
 
   it('rejects unknown request methods with -32601', () => {
