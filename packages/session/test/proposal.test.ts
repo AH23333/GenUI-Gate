@@ -407,6 +407,33 @@ describe('revert (v2 §10 回滚)', () => {
     expect(session.revert('z').cancelledInflight).toBe(0);
   });
 
+  it('throwing abort() on one inflight token does not block revert or skip remaining tokens', () => {
+    const { session } = newSession();
+    const calls: string[] = [];
+    const throwing: AbortToken = {
+      abort() {
+        calls.push('throwing');
+        throw new Error('abort failed');
+      },
+    };
+    const healthy: AbortToken = {
+      abort() {
+        calls.push('healthy');
+      },
+    };
+    session.registerInflight('z', throwing);
+    session.registerInflight('z', healthy);
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    session.commit('z', {});
+    session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' });
+    session.commit('z', {});
+    const result = session.revert('z');
+    expect(result.status).toBe('reverted');
+    expect(result.cancelledInflight).toBe(2);
+    expect(calls).toEqual(['throwing', 'healthy']);
+    expect(session.revert('z').cancelledInflight).toBe(0);
+  });
+
   it('registerInflight 校验 token.abort 必须是函数', () => {
     const { session } = newSession();
     const bad: AbortToken = { abort: () => {} };

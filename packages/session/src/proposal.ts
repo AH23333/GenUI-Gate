@@ -369,10 +369,18 @@ export class ProposalSession {
   }
 
   private cancelInflight(state: ZoneState): number {
-    const count = state.inflight.length;
-    for (const token of state.inflight) token.abort();
-    state.inflight.length = 0;
-    return count;
+    const tokens = state.inflight;
+    state.inflight = [];
+    // Best-effort: a hostile/failing abort() must not block the rollback or
+    // leave the remaining in-flight requests uncancelled.
+    for (const token of tokens) {
+      try {
+        token.abort();
+      } catch {
+        // Keep cancelling the rest; rollback proceeds regardless.
+      }
+    }
+    return tokens.length;
   }
 
   private emit(event: SessionEvent): void {
