@@ -144,11 +144,15 @@ function requireDescribe(payload: Record<string, JsonValue>, key: string, seq: n
 }
 
 function txNumberOf(txId: string, seq: number): number {
-  const match = /^t(\d+)$/.exec(txId);
+  const match = /^t([1-9]\d*)$/.exec(txId);
   if (match === null) {
     throw new RangeError(`ledger entry ${seq}: malformed txId ${JSON.stringify(txId)}`);
   }
-  return Number(match[1]!);
+  const value = Number(match[1]!);
+  if (!Number.isSafeInteger(value) || !Number.isSafeInteger(value + 1)) {
+    throw new RangeError(`ledger entry ${seq}: malformed txId ${JSON.stringify(txId)}`);
+  }
+  return value;
 }
 
 /** 未解析动作的占位实现：apply/rollback 共用一个确定性抛错——回滚停在该单元（复用既有 revert-failed 停链机制），账本记录原因；报告已预先告知宿主 */
@@ -721,13 +725,22 @@ export class TxSession {
     this.ledger.append('unlock', {});
   }
 
+  /** 分配下一个规范 txId；号段到达安全整数上界时 fail-loud，避免生成重建拒收的 id */
+  private allocateTxId(): string {
+    if (!Number.isSafeInteger(this.nextTxNumber) || this.nextTxNumber >= Number.MAX_SAFE_INTEGER) {
+      throw new RangeError('transaction id space exhausted');
+    }
+    const id = `t${this.nextTxNumber}`;
+    this.nextTxNumber += 1;
+    return id;
+  }
+
   /** 单笔 stage（切片 2 语义不变） */
   stage(action: TxAction): StageTxResult {
     assertActionShape(action);
     this.assertNotMutating('stage');
     // 每次 stage 尝试消费一个 id（denied 尝试也入账——取证链上 txId 无歧义）
-    const id = `t${this.nextTxNumber}`;
-    this.nextTxNumber += 1;
+    const id = this.allocateTxId();
     const tx: StagedTx = {
       unit: 'single',
       id,
@@ -788,8 +801,7 @@ export class TxSession {
       assertActionShape(action);
     }
     this.assertNotMutating('stageBatch');
-    const id = `t${this.nextTxNumber}`;
-    this.nextTxNumber += 1;
+    const id = this.allocateTxId();
     const tx: StagedBatch = {
       unit: 'batch',
       id,

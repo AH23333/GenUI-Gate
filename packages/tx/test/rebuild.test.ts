@@ -129,6 +129,20 @@ describe('TxSession.rebuild（切片 6b：会话重建）', () => {
     expect(rebuilt.getLedger().verify()).toEqual({ ok: true, firstBrokenIndex: null });
   });
 
+  it('txId 号段到安全整数上界后拒绝分配新 id（避免发出重建拒收的畸形 id）', () => {
+    const ledger = new TxLedger();
+    ledger.append('stage-denied', {
+      txId: 't9007199254740990',
+      reason: 'locked',
+      unitType: 'single',
+      actionKind: 'a',
+    });
+    const { session: rebuilt, report } = TxSession.rebuild(ledger, resolverFrom());
+    expect(report.nextTxId).toBe('t9007199254740991');
+    expect(() => rebuilt.stage(sourceAction('x'))).toThrow('transaction id space exhausted');
+    expect(() => rebuilt.stageBatch([sourceAction('x')])).toThrow('transaction id space exhausted');
+  });
+
   it('部分补偿崩溃续滚：重试跳过已补偿动作，只补剩余', async () => {
     const session = new TxSession();
     session.stageBatch([
@@ -564,6 +578,30 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       name: 'stage txId 畸形',
       build: (ledger) =>
         ledger.append('stage', { txId: 'tx', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: 'malformed txId',
+    },
+    {
+      name: 'stage txId 非正规范式 t0',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't0', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: 'malformed txId',
+    },
+    {
+      name: 'stage txId 非正规范式前导零',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't01', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: 'malformed txId',
+    },
+    {
+      name: 'stage txId 超出安全整数',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't9007199254740993', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
+      message: 'malformed txId',
+    },
+    {
+      name: 'stage txId 处于安全整数上界无法续号',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't9007199254740991', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: false }),
       message: 'malformed txId',
     },
     {
