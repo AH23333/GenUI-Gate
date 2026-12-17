@@ -88,6 +88,15 @@ describe('genui-bench CLI', () => {
     expect(code).toBe(1);
   });
 
+  it('--dir rejects a following flag instead of using it as the directory', () => {
+    for (const argv of [['--dir', '--json'], ['--dir', '--help'], ['--dir', '-h'], ['--dir', '--list'], ['--dir', '']]) {
+      const { code, captured } = run(argv);
+      expect(code, argv.join(' ')).toBe(1);
+      expect(captured.err, argv.join(' ')).toContain('--dir requires a directory path');
+      expect(captured.out, argv.join(' ')).toBe('');
+    }
+  });
+
   it('two mode flags are a usage error', () => {
     const { code, captured } = run(['--list', '--self-test']);
     expect(code).toBe(1);

@@ -255,7 +255,7 @@ export function runBenchCli(
         return 1;
       }
       const value = argv[i + 1];
-      if (value === undefined || value === '') {
+      if (value === undefined || value === '' || value.startsWith('-')) {
         io.stderr('genui-bench: --dir requires a directory path\n');
         return 1;
       }
