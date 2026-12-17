@@ -54,8 +54,16 @@ const ALLOWED_KEYWORDS = new Set([
 
 const SCHEMA_TYPES = new Set<SchemaType>(['object', 'array', 'string', 'number', 'boolean', 'null']);
 
+function isArrayValue(value: unknown): boolean {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (typeof value !== 'object' || value === null || isArrayValue(value)) return false;
   try {
     const proto = Object.getPrototypeOf(value);
     // Manifests are plain JSON data: Object.keys only sees own keys, so a custom
@@ -82,11 +90,31 @@ function readOwnDataField(target: object, key: string): OwnDataRead {
   }
 }
 
+function snapshotDataArray(value: unknown): unknown[] | null {
+  if (!isArrayValue(value)) return null;
+  const lengthRead = readOwnDataField(value as object, 'length');
+  if (
+    lengthRead.kind !== 'data' ||
+    typeof lengthRead.value !== 'number' ||
+    !Number.isSafeInteger(lengthRead.value) ||
+    lengthRead.value < 0
+  ) {
+    return null;
+  }
+  const items: unknown[] = [];
+  for (let index = 0; index < lengthRead.value; index++) {
+    const read = readOwnDataField(value as object, String(index));
+    items.push(read.kind === 'data' ? read.value : undefined);
+  }
+  return items;
+}
+
 function checkEnumKeyword(value: unknown, path: string, errors: string[]): void {
   if (value === undefined) return;
-  if (!Array.isArray(value) || value.length === 0) {
+  const items = snapshotDataArray(value);
+  if (items === null || items.length === 0) {
     errors.push(`${path}.enum: must be a non-empty array`);
-  } else if (!Array.from(value).every((candidate) => isJsonValue(candidate))) {
+  } else if (!items.every((candidate) => isJsonValue(candidate))) {
     errors.push(`${path}.enum: entries must be JSON values`);
   }
 }
@@ -100,9 +128,10 @@ function checkConstKeyword(value: unknown, path: string, errors: string[]): void
 
 function checkRequiredKeyword(value: unknown, path: string, errors: string[]): void {
   if (value === undefined) return;
-  if (!Array.isArray(value) || value.length === 0) {
+  const items = snapshotDataArray(value);
+  if (items === null || items.length === 0) {
     errors.push(`${path}.required: must be a non-empty array`);
-  } else if (!Array.from(value).every((key) => typeof key === 'string' && key.length > 0)) {
+  } else if (!items.every((key) => typeof key === 'string' && key.length > 0)) {
     errors.push(`${path}.required: entries must be non-empty strings`);
   }
 }

@@ -156,6 +156,55 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     const badProtoSchema = new Proxy({}, { getPrototypeOf: () => { throw new Error('schema proto boom'); } });
     expect(() => validateCatalog({ X: { propsSchema: badProtoSchema as never } })).toThrow(SchemaManifestError);
 
+    const revokedCatalog = Proxy.revocable({}, {});
+    revokedCatalog.revoke();
+    expect(() => validateCatalog(revokedCatalog.proxy as Catalog)).toThrow(SchemaManifestError);
+    const revokedEntry = Proxy.revocable({}, {});
+    revokedEntry.revoke();
+    expect(() => validateCatalog({ X: revokedEntry.proxy as never })).toThrow(SchemaManifestError);
+    const revokedSchema = Proxy.revocable({}, {});
+    revokedSchema.revoke();
+    expect(() => validateCatalog({ X: { propsSchema: revokedSchema.proxy as never } })).toThrow(
+      SchemaManifestError,
+    );
+    const revokedEnum = Proxy.revocable([], {});
+    revokedEnum.revoke();
+    expect(() =>
+      validateCatalog({ X: { propsSchema: { enum: revokedEnum.proxy as never } } }),
+    ).toThrow(SchemaManifestError);
+    const revokedRequired = Proxy.revocable([], {});
+    revokedRequired.revoke();
+    expect(() =>
+      validateCatalog({ X: { propsSchema: { required: revokedRequired.proxy as never } } }),
+    ).toThrow(SchemaManifestError);
+
+    let enumReads = 0;
+    const accessorEnum: unknown[] = [];
+    Object.defineProperty(accessorEnum, '0', {
+      enumerable: true,
+      get() {
+        enumReads += 1;
+        throw new Error('enum entry getter boom');
+      },
+    });
+    accessorEnum.length = 1;
+    expect(() =>
+      validateCatalog({ X: { propsSchema: { enum: accessorEnum as never } } }),
+    ).toThrow(SchemaManifestError);
+    const accessorRequired: unknown[] = [];
+    Object.defineProperty(accessorRequired, '0', {
+      enumerable: true,
+      get() {
+        enumReads += 1;
+        throw new Error('required entry getter boom');
+      },
+    });
+    accessorRequired.length = 1;
+    expect(() =>
+      validateCatalog({ X: { propsSchema: { required: accessorRequired as never } } }),
+    ).toThrow(SchemaManifestError);
+    expect(enumReads).toBe(0);
+
     let propReads = 0;
     const props: Record<string, unknown> = {};
     Object.defineProperty(props, 'label', {
