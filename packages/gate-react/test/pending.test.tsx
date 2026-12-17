@@ -189,6 +189,21 @@ describe('pending 渲染态（v2 §5.2）', () => {
     }
   });
 
+  it('capture swallow cancels native default actions inside the pending subtree', () => {
+    const onChange = vi.fn();
+    render(
+      <PendingBoundary>
+        <input type="checkbox" aria-label="pending-check" onChange={onChange} />
+      </PendingBoundary>,
+    );
+    const checkbox = screen.getByLabelText('pending-check') as HTMLInputElement;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    fireEvent(checkbox, click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(checkbox.checked).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('对照组：PendingBoundary 之外事件正常派发', () => {
     const clickSpy = vi.fn();
     render(

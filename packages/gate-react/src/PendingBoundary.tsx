@@ -7,8 +7,9 @@ export interface PendingBoundaryProps {
   readonly badge?: string;
 }
 
-/** capture 段拦截：pending 子树内的 React 事件不抵达目标 handlers（零事件派发） */
+/** capture 段拦截：pending 子树内的 React 事件不抵达目标 handlers（零事件派发，且取消原生默认行为） */
 function swallow(event: SyntheticEvent): void {
+  event.preventDefault();
   event.stopPropagation();
 }
 
