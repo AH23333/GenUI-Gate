@@ -128,7 +128,10 @@ export class ProposalSession {
     const diff = diffTrees(baseline, gateResult.ir);
     const trace = [...gateResult.trace, ...arbitrationTraceEntries(zone, arbitration)];
     const seq = this.nextSeq;
-    const proposal: StagedProposal = {
+    // 顶层冻结：确认把门与快照字段是安全边界，调用方拿到 stage/commit 返回值
+    // 或 getStaged/getApplied 引用后不得篡改 verdict/confirmation/committedSeq
+    // （嵌套 irPrime/diff 仍保持共享与既有编辑能力，这里只锁结构字段）。
+    const proposal: StagedProposal = Object.freeze({
       id: `p${seq}`,
       zone,
       seq,
@@ -139,7 +142,7 @@ export class ProposalSession {
       arbitration,
       confirmation: arbitration.confirmation,
       diff,
-    };
+    });
     const abortedPrevious = state.staged;
     const abortedPreviousId = abortedPrevious?.id ?? null;
     if (abortedPrevious !== null) {
@@ -177,12 +180,12 @@ export class ProposalSession {
     const previous = this.currentApplied(state);
     const committedSeq = this.nextSeq;
     this.nextSeq += 1;
-    const committed: CommittedProposal = {
+    const committed: CommittedProposal = Object.freeze({
       ...staged,
       committedSeq,
       focusHint: options.focusHint ?? null,
       inflightCount: state.inflight.length,
-    };
+    });
 
     // 仅 commit 边界落快照：截断 cursor 之后的重做尾巴，追加，超容量逐出最旧（环形 N）
     state.ring.length = state.cursor + 1;

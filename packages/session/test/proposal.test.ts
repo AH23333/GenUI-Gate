@@ -256,6 +256,28 @@ describe('commit (v2 §9.1 两阶段提交)', () => {
     expect(session.commit('z', {}).status).toBe('no-staged');
   });
 
+  it('staged/committed 顶层冻结：篡改 verdict/confirmation 不能绕过确认把门', () => {
+    const { session } = newSession();
+    const staged = session.stage('z', mkGate(T1, 'requireApproval'), { agentRequest: 'never' });
+    const proposal = staged.proposal!;
+    expect(Object.isFrozen(proposal)).toBe(true);
+    expect(() => {
+      (proposal as unknown as { verdict: VerdictAction }).verdict = 'pass';
+    }).toThrow(TypeError);
+    expect(() => {
+      (proposal as unknown as { confirmation: ConfirmationPolicy }).confirmation = 'never';
+    }).toThrow(TypeError);
+    expect(session.getStaged('z')!.verdict).toBe('requireApproval');
+    expect(session.commit('z', {}).status).toBe('confirmation-required');
+    const committed = session.commit('z', { confirmed: true });
+    expect(committed.status).toBe('committed');
+    expect(Object.isFrozen(committed.proposal)).toBe(true);
+    expect(() => {
+      (committed.proposal as unknown as { committedSeq: number }).committedSeq = 999;
+    }).toThrow(TypeError);
+    expect(session.getApplied('z')!.committedSeq).toBe(committed.proposal!.committedSeq);
+  });
+
   it('supersededId 链：首个 commit 为 null，后续指向前一 applied', () => {
     const { session, events } = newSession();
     session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
