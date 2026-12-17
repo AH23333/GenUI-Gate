@@ -387,6 +387,25 @@ describe('revert (v2 §10 回滚)', () => {
     expect(session.commit('z', {}).status).toBe('committed');
   });
 
+  it('防投毒：非 JSON 污染的 irPrime 也让 revert 以 snapshot-corrupted 收口而不是抛错', () => {
+    const poisonTree = node('poison', 'Column', { v: 1 });
+    const { session, events } = newSession();
+    session.stage('z', mkGate(poisonTree, 'pass'), { agentRequest: 'auto' });
+    session.commit('z', {});
+    session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' });
+    const c2 = session.commit('z', {});
+    // NaN 不是 JSON 值：specHash 会抛 CanonicalizationError
+    poisonTree.props.v = Number.NaN;
+    const result = session.revert('z');
+    expect(result.status).toBe('snapshot-corrupted');
+    expect(result.snapshot).toBeNull();
+    expect(session.getApplied('z')).toBe(c2.proposal);
+    expect(session.getRevertDepth('z')).toBe(0);
+    expect(events.at(-1)).toMatchObject({ kind: 'revert-failed', reason: 'snapshot-corrupted' });
+    session.stage('z', mkGate(T3, 'pass'), { agentRequest: 'auto' });
+    expect(session.commit('z', {}).status).toBe('committed');
+  });
+
   it('防投毒（深层）：目标快照被污染时丢弃该条，applied 保持不变', () => {
     const poisonTree = node('p0', 'Stack', { v: 0 });
     const { session } = newSession(3);

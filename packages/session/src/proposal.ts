@@ -219,8 +219,16 @@ export class ProposalSession {
     }
     const target = state.ring[targetIndex]!;
 
-    // 防投毒（v2 §10）：恢复前校验 irPrimeHash，不匹配即丢弃该快照（本条移出环形）
-    if (specHash(target.irPrime) !== target.irPrimeHash) {
+    // 防投毒（v2 §10）：恢复前校验 irPrimeHash，不匹配即丢弃该快照（本条移出环形）。
+    // 被投毒的 irPrime 可能含非 JSON 值（NaN/函数/循环引用），specHash 会抛
+    // CanonicalizationError——同样按损坏快照 fail-closed 处理，不能让 revert 崩掉。
+    let intact: boolean;
+    try {
+      intact = specHash(target.irPrime) === target.irPrimeHash;
+    } catch {
+      intact = false;
+    }
+    if (!intact) {
       state.ring.splice(targetIndex, 1);
       state.cursor -= 1;
       this.emit({ kind: 'revert-failed', zone, reason: 'snapshot-corrupted', steps });
