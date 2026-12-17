@@ -73,7 +73,15 @@ function buildProps(raw: RawComponent): JsonObject {
     if (PROPS_EXCLUDED.has(key)) continue;
     const value = raw[key];
     if (value === undefined) continue;
-    props[key] = value as JsonValue;
+    // defineProperty：component 自带的 "__proto__" 键（JSON.parse 产出的自有 JSON 键）
+    // 若走赋值会触发 Object.prototype 的 __proto__ setter——prop 丢失且 props 原型被换，
+    // 策略检查读到原型链上的幻影 prop（PIT-009 同类）。
+    Object.defineProperty(props, key, {
+      value: value as JsonValue,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
   return props;
 }

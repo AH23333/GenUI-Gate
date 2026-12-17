@@ -395,6 +395,20 @@ describe('input boundary hardening (adapter-side TD-004, v2 §14 adapter row)', 
     expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
 
+  it('keeps a "__proto__" component property as an own JSON key (no props prototype swap)', () => {
+    const spec =
+      '{"createSurface":{"surfaceId":"s","components":[{"id":"root","component":"Text",' +
+      '"__proto__":{"text":"phantom","action":{"event":{"name":"x"}}}}]}}';
+    const result = adaptA2UI(spec);
+    expect(result.issues).toEqual([]);
+    const props = result.surfaces[0]!.ir!.props;
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype);
+    expect(Object.keys(props)).toEqual(['__proto__']);
+    expect(Object.hasOwn(props, '__proto__')).toBe(true);
+    expect(props['text']).toBeUndefined();
+    expect(props['action']).toBeUndefined();
+  });
+
   it('boundary rejects are deterministic across runs', () => {
     const run = (): string => {
       const cyclic: Record<string, unknown> = { self: null };
