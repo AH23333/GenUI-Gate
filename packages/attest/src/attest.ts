@@ -184,6 +184,9 @@ export function signLedgerAnchor(
   if (typeof entryCount !== 'number' || !Number.isInteger(entryCount) || entryCount < 0) {
     throw new RangeError('entryCount must be a non-negative integer');
   }
+  if ((tipHash === '') !== (entryCount === 0)) {
+    throw new RangeError("tipHash '' and entryCount 0 describe the empty ledger and must go together");
+  }
   if (typeof options.gateVersion !== 'string' || options.gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
@@ -215,9 +218,11 @@ export function isLedgerAnchor(value: unknown): value is LedgerAnchor {
     typeof candidate['gateVersion'] === 'string' &&
     candidate['gateVersion'].length > 0 &&
     typeof candidate['tipHash'] === 'string' &&
+    TIP_HASH_PATTERN.test(candidate['tipHash']) &&
     typeof candidate['entryCount'] === 'number' &&
     Number.isInteger(candidate['entryCount']) &&
     candidate['entryCount'] >= 0 &&
+    (candidate['tipHash'] === '') === (candidate['entryCount'] === 0) &&
     typeof candidate['signature'] === 'string' &&
     candidate['signature'].length > 0
   );

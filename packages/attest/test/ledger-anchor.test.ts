@@ -68,6 +68,11 @@ describe('signLedgerAnchor', () => {
     }
   });
 
+  it('rejects mismatched tipHash/entryCount pairs', () => {
+    expect(() => signLedgerAnchor('', 1, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem })).toThrow(RangeError);
+    expect(() => signLedgerAnchor(TIP, 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem })).toThrow(RangeError);
+  });
+
   it('rejects empty gate versions and unparseable signing keys', () => {
     expect(() => signLedgerAnchor(TIP, 5, { gateVersion: '', privateKeyPem: KEY.privateKeyPem })).toThrow(RangeError);
     expect(() => signLedgerAnchor(TIP, 5, { gateVersion: 'v', privateKeyPem: 'not a pem' })).toThrow(RangeError);
@@ -88,6 +93,11 @@ describe('isLedgerAnchor', () => {
     expect(isLedgerAnchor({ ...anchor(), entryCount: -1 })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), entryCount: 1.5 })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), signature: '' })).toBe(false);
+    expect(isLedgerAnchor({ ...anchor(), tipHash: 'XYZ' })).toBe(false);
+    expect(isLedgerAnchor({ ...anchor(), tipHash: 'A'.repeat(64) })).toBe(false);
+    expect(isLedgerAnchor({ ...anchor(), tipHash: '', entryCount: 0 })).toBe(true);
+    expect(isLedgerAnchor({ ...anchor(), tipHash: '' })).toBe(false);
+    expect(isLedgerAnchor({ ...anchor(), entryCount: 0 })).toBe(false);
   });
 });
 
