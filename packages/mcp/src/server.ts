@@ -153,8 +153,9 @@ export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpc
   if (!isJsonObject(message)) {
     return errorResponse(null, INVALID_REQUEST, 'Invalid Request: expected a JSON-RPC 2.0 object');
   }
-  // Notifications (no id member) never get a reply, even when malformed.
-  if (!('id' in message)) return undefined;
+  // Notifications (no own id member) never get a reply, even when malformed.
+  // JSON is prototype-free, so inherited members must not be treated as request fields.
+  if (!Object.hasOwn(message, 'id')) return undefined;
   const rawId: unknown = message['id'];
   if (
     rawId !== null &&
@@ -164,14 +165,15 @@ export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpc
     return errorResponse(null, INVALID_REQUEST, 'Invalid Request: id must be a string, finite number, or null');
   }
   const id: JsonRpcId = rawId;
-  if (message['jsonrpc'] !== '2.0') {
+  const jsonrpc = Object.hasOwn(message, 'jsonrpc') ? message['jsonrpc'] : undefined;
+  if (jsonrpc !== '2.0') {
     return errorResponse(id, INVALID_REQUEST, 'Invalid Request: jsonrpc must be "2.0"');
   }
-  const method: unknown = message['method'];
+  const method: unknown = Object.hasOwn(message, 'method') ? message['method'] : undefined;
   if (typeof method !== 'string' || method === '') {
     return errorResponse(id, INVALID_REQUEST, 'Invalid Request: missing method');
   }
-  const rawParams: unknown = message['params'];
+  const rawParams: unknown = Object.hasOwn(message, 'params') ? message['params'] : undefined;
   let params: JsonObject | undefined;
   if (rawParams === undefined || rawParams === null) {
     params = undefined;

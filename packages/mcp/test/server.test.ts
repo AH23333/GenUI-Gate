@@ -13,6 +13,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
   TOOL_NAME,
   handleMcpLine,
+  handleMcpMessage,
   type McpServerDeps,
 } from '../src/server';
 import type {
@@ -173,6 +174,26 @@ describe('handleMcpLine: other methods', () => {
   it('never replies to notifications, known or unknown', () => {
     expect(send({ jsonrpc: '2.0', method: 'notifications/initialized' })).toBeUndefined();
     expect(send({ jsonrpc: '2.0', method: 'made/up' })).toBeUndefined();
+  });
+
+  it('does not treat prototype-inherited members as a JSON-RPC request', () => {
+    const inheritedAll = Object.create({ id: 1, jsonrpc: '2.0', method: 'ping' });
+    expect(handleMcpMessage(inheritedAll, stubDeps)).toBeUndefined();
+
+    const inheritedEnvelope = Object.assign(Object.create({ jsonrpc: '2.0', method: 'ping' }), { id: 7 });
+    const invalid = expectError(handleMcpMessage(inheritedEnvelope, stubDeps));
+    expect(invalid.id).toBe(7);
+    expect(invalid.error.code).toBe(-32600);
+
+    const inheritedMethod = Object.assign(Object.create({ method: 'ping' }), { jsonrpc: '2.0', id: 8 });
+    expect(expectError(handleMcpMessage(inheritedMethod, stubDeps)).error.message).toContain('missing method');
+
+    const inheritedParams = Object.assign(Object.create({ params: { name: 'genui_hello' } }), {
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+    });
+    expect(expectError(handleMcpMessage(inheritedParams, stubDeps)).error.code).toBe(-32602);
   });
 
   it('rejects unknown request methods with -32601', () => {
