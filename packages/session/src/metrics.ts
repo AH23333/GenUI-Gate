@@ -166,7 +166,7 @@ interface PerfState {
   samples: number;
   minMs: number;
   maxMs: number;
-  sumMs: number;
+  meanMs: number;
 }
 
 function newZoneState(): ZoneState {
@@ -353,7 +353,7 @@ export class SessionMetrics {
     }
     let p = this.perf.get(label);
     if (p === undefined) {
-      p = { calls: 0, samples: 0, minMs: 0, maxMs: 0, sumMs: 0 };
+      p = { calls: 0, samples: 0, minMs: 0, maxMs: 0, meanMs: 0 };
       this.perf.set(label, p);
     }
     p.calls += 1;
@@ -361,12 +361,15 @@ export class SessionMetrics {
       if (p.samples === 0) {
         p.minMs = ms;
         p.maxMs = ms;
+        p.meanMs = ms;
       } else {
         if (ms < p.minMs) p.minMs = ms;
         if (ms > p.maxMs) p.maxMs = ms;
+        // 增量均值：sumMs += ms 在两次 Number.MAX_VALUE 时溢出为 Infinity，
+        // 经 JSON 序列化静默变 null，破坏 PerfStat.meanMs 恒为有限数的契约。
+        p.meanMs += (ms - p.meanMs) / (p.samples + 1);
       }
       p.samples += 1;
-      p.sumMs += ms;
     }
   }
 
@@ -404,7 +407,7 @@ export class SessionMetrics {
       perf: [...this.perf.keys()].sort().flatMap((label) => {
         const p = this.perf.get(label)!;
         if (p.samples === 0) return [];
-        return [{ label, samples: p.samples, minMs: p.minMs, maxMs: p.maxMs, meanMs: p.sumMs / p.samples }];
+        return [{ label, samples: p.samples, minMs: p.minMs, maxMs: p.maxMs, meanMs: p.meanMs }];
       }),
     };
   }

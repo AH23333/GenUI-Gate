@@ -517,6 +517,18 @@ describe('perf 采样（确定性 every-Nth，无随机）', () => {
     expect(metrics.snapshot().perf[1]!.maxMs).toBe(9);
   });
 
+  it('huge finite samples keep meanMs finite (incremental mean, no sum overflow)', () => {
+    const metrics = new SessionMetrics({ perfSampleEvery: 1 });
+    metrics.notePerfSample('huge', Number.MAX_VALUE);
+    metrics.notePerfSample('huge', Number.MAX_VALUE);
+    const snapshot = metrics.snapshot();
+    const stat = snapshot.perf[0]!;
+    expect(stat.meanMs).toBe(Number.MAX_VALUE);
+    expect(Number.isFinite(stat.meanMs)).toBe(true);
+    const roundTrip = JSON.parse(JSON.stringify(snapshot)) as { perf: Array<{ meanMs: number }> };
+    expect(roundTrip.perf[0]!.meanMs).toBe(Number.MAX_VALUE);
+  });
+
   it('samples=0（未达采样间隔）的 label 不进 perf 报告——meanMs 恒为有限数（KAN-067）', () => {
     // 修复前：snapshot().perf 含 samples=0 条目，meanMs = 0/0 = NaN——
     // JSON 序列化静默变 null，破坏 PerfStat.meanMs: number 契约
