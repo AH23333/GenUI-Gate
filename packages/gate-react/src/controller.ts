@@ -239,7 +239,13 @@ export class GateSurfaceController implements SurfaceController {
     const proposal = staged.proposal;
     if (proposal !== null && this.autoCommit && !needsConfirmation(proposal)) {
       // 低风险自动应用（v2 §5.2）：不带 confirmed → 指标记 autoApplied
-      this.session.commit(this.zone);
+      try {
+        this.session.commit(this.zone);
+      } catch (error) {
+        // 单帧隔离同样覆盖 autoCommit：session 的 onEvent 观察者抛错不能
+        // 中断 processQueue 丢下后续帧；state 已在 session 内落定，refresh 仍会反映。
+        this.denied = { reason: 'gate-error', message: `Commit failed: ${errorMessage(error)}` };
+      }
     }
   }
 

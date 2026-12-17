@@ -241,6 +241,28 @@ describe('autoCommit（v2 §5.2 流式语义：pass/transform 帧边界摘除 in
     expect(state.staged?.irPrime.id).toBe('n1');
     expect(state.applied).toBeNull();
   });
+
+  it('autoCommit 中 session.commit 观察者抛错：单帧 quarantine，队列不中断', () => {
+    const session = new ProposalSession({
+      onEvent: (event) => {
+        if (event.kind === 'committed') throw new Error('observer boom');
+      },
+    });
+    const controller = new GateSurfaceController({
+      zone: 'main',
+      session,
+      evaluate: specEvaluate,
+      autoCommit: true,
+      arbitration: { platformPolicy: 'auto' },
+    });
+    controller.ingestFrame(frame(1, 'pass'));
+    controller.ingestFrame(frame(2, 'pass'));
+    expect(controller.processQueue()).toBe(2);
+    const state = controller.getSnapshot();
+    expect(state.queueFrames).toBe(0);
+    expect(state.applied?.irPrime.id).toBe('n2');
+    expect(state.denied).toEqual({ reason: 'gate-error', message: 'Commit failed: observer boom' });
+  });
 });
 
 describe('人工确认 / 拒绝 / 回滚', () => {
