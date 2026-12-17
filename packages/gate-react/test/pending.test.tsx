@@ -64,6 +64,26 @@ describe('pending 渲染态（v2 §5.2）', () => {
     expect(pendingWrapper().contains(document.activeElement)).toBe(false);
   });
 
+  it('e2e 判定①（§5.2.3）：非 HTMLElement 的可聚焦 SVG 节点同样被弹出焦点', () => {
+    render(
+      <PendingBoundary>
+        <svg>
+          <a href="#" tabIndex={0}>
+            link
+          </a>
+        </svg>
+      </PendingBoundary>,
+    );
+    const link: SVGElement = pendingWrapper().querySelector('svg a') as unknown as SVGElement;
+    expect(link).toBeInstanceOf(SVGElement);
+    expect(link).not.toBeInstanceOf(HTMLElement);
+    act(() => {
+      link.focus();
+    });
+    expect(document.activeElement).not.toBe(link);
+    expect(pendingWrapper().contains(document.activeElement)).toBe(false);
+  });
+
   it('e2e 判定②（§5.2.3）：零事件派发（click/keydown/focus handlers 均不触发）', () => {
     const clickSpy = vi.fn();
     const keySpy = vi.fn();

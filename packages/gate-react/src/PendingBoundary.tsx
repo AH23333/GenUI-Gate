@@ -30,8 +30,12 @@ export function PendingBoundary({ children, badge = 'Pending review' }: PendingB
     const container = containerRef.current;
     if (container === null) return;
     const active = container.ownerDocument.activeElement;
-    if (active instanceof HTMLElement && container.contains(active)) {
-      active.blur();
+    if (
+      active !== null &&
+      container.contains(active) &&
+      typeof (active as { blur?: unknown }).blur === 'function'
+    ) {
+      (active as unknown as { blur(): void }).blur();
     }
   };
 
