@@ -69,7 +69,7 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Appli
     return { node: result.node, before: result.before, after: result.after };
   }
   const seg = segments[0]!;
-  const children = node.slots[seg.slot];
+  const children = Object.hasOwn(node.slots, seg.slot) ? node.slots[seg.slot] : undefined;
   if (children === undefined || seg.index >= children.length) return null;
   const child = children[seg.index]!;
   const applied = applyAtPath(child, segments.slice(1), fixer);

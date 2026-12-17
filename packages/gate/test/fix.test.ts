@@ -184,6 +184,38 @@ describe('applyFixes', () => {
     ).toBe(true);
   });
 
+  it('degrades prototype-chain slot names to error+block (own-property lookup only, no crash)', () => {
+    for (const slot of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const result = applyFixes(
+        root,
+        [request({ nodePath: `<root>/slots.${slot}[0]` })],
+        FIXERS,
+      );
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace).toEqual([
+        {
+          ruleId: 'test.needs-label',
+          severity: 'error',
+          action: 'block',
+          nodePath: `<root>/slots.${slot}[0]`,
+          message: `component needs a label; fixer "ensureLabel" not applicable`,
+        },
+      ]);
+    }
+    expect(root).toEqual(snapshot);
+  });
+
+  it('gate degrades a policy fix request naming a prototype-chain slot (no crash, no corrupted IR)', () => {
+    const evaluation = {
+      entries: [],
+      fixRequests: [request({ nodePath: '<root>/slots.constructor[0]' })],
+    };
+    const result = gate(root, { policy: () => evaluation, fixers: FIXERS });
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(root);
+  });
+
   it('degrades to block when the fixer refuses (completeness fail-closed)', () => {
     const result = applyFixes(root, [request({ nodePath: '<root>' }), request({ nodePath: '<root>' })], FIXERS);
     expect(result.applied).toBe(1);
