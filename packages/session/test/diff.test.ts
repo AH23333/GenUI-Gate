@@ -66,6 +66,52 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     expect(() => diffTrees(null, a)).toThrow('slot cycle detected at <root>/slots.default[0]/slots.default[0]');
   });
 
+  it('rejects hostile node/slot descriptors and revoked proxies with RangeError without invoking getters', () => {
+    let reads = 0;
+    const withGetter: IRNode = node('root', 'Column', { content: 'ok' });
+    const props = { content: 'ok' };
+    Object.defineProperty(props, 'content', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'ok';
+      },
+    });
+    withGetter.props = props;
+    expect(() => diffTrees(null, withGetter)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const slotsGetter = node('root', 'Column');
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'default', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [node('c1', 'Text')];
+      },
+    });
+    slotsGetter.slots = slots;
+    expect(() => diffTrees(null, slotsGetter)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const children: IRNode[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return node('c1', 'Text');
+      },
+    });
+    children.length = 1;
+    const arrayGetter = node('root', 'Column', {}, { default: children });
+    expect(() => diffTrees(null, arrayGetter)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const revoked = Proxy.revocable(node('root', 'Text'), {});
+    revoked.revoke();
+    expect(() => diffTrees(null, revoked.proxy)).toThrow(RangeError);
+  });
+
   it('does not mistake a shared DAG node in sibling slots for a cycle', () => {
     const shared = node('shared', 'Text', { c: 'x' });
     const root = node('root', 'Column', {}, { default: [shared, shared] });

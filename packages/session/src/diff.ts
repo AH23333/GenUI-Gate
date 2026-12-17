@@ -38,31 +38,107 @@ interface CollectFrame {
  * 环状 slots（如被投毒的调试快照）不能无限展开：祖先路径上重现同一节点引用
  * 即抛 RangeError，由调用方决定按损坏快照处理（buildTimeline 的 safeCounts 捕获）。
  */
+function isObjectLike(value: unknown): value is object {
+  return value !== null && (typeof value === 'object' || typeof value === 'function');
+}
+
+function readOwnData(target: unknown, key: string, where: string): unknown {
+  if (!isObjectLike(target)) {
+    throw new RangeError(`diffTrees: invalid node at ${where}`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError(`diffTrees: unreadable node at ${where}`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`diffTrees: ${where}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function isArraySafe(value: unknown, where: string): value is unknown[] {
+  try {
+    if (Array.isArray(value)) return true;
+  } catch {
+    throw new RangeError(`diffTrees: unreadable value at ${where}`);
+  }
+  return false;
+}
+
 function collect(root: IRNode, out: Map<string, NodeInfo>): void {
-  const onPath = new Set<IRNode>();
+  const onPath = new Set<object>();
   const stack: CollectFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
   while (stack.length > 0) {
     const frame = stack.pop()!;
     if (frame.kind === 'exit') {
-      onPath.delete(frame.node);
+      onPath.delete(frame.node as object);
       continue;
     }
-    const node = frame.node;
-    if (onPath.has(node)) {
+    const rawNode: unknown = frame.node;
+    const typeValue = readOwnData(rawNode, 'type', frame.path);
+    if (typeof typeValue !== 'string') {
+      throw new RangeError(`diffTrees: ${frame.path}.type must be a string`);
+    }
+    const propsValue = readOwnData(rawNode, 'props', frame.path);
+    const slotsValue = readOwnData(rawNode, 'slots', frame.path);
+    if (onPath.has(rawNode as object)) {
       throw new RangeError(`diffTrees: slot cycle detected at ${frame.path}`);
     }
-    onPath.add(node);
-    stack.push({ kind: 'exit', node, path: frame.path });
-    out.set(frame.path, { type: node.type, propsCanonical: canonicalize(node.props) });
-    const names = Object.keys(node.slots);
+    onPath.add(rawNode as object);
+    stack.push({ kind: 'exit', node: frame.node, path: frame.path });
+    let propsCanonical: string;
+    try {
+      propsCanonical = canonicalize(propsValue as never);
+    } catch {
+      throw new RangeError(`diffTrees: invalid props at ${frame.path}`);
+    }
+    out.set(frame.path, { type: typeValue, propsCanonical });
+
+    if (!isObjectLike(slotsValue) || isArraySafe(slotsValue, `${frame.path}.slots`)) {
+      throw new RangeError(`diffTrees: ${frame.path}.slots must be an object`);
+    }
+    let names: string[];
+    try {
+      names = Object.keys(slotsValue);
+    } catch {
+      throw new RangeError(`diffTrees: unreadable slots at ${frame.path}`);
+    }
     for (let n = names.length - 1; n >= 0; n--) {
-      const children = node.slots[names[n]!]!;
-      for (let i = children.length - 1; i >= 0; i--) {
-        stack.push({
-          kind: 'enter',
-          node: children[i]!,
-          path: `${frame.path}/slots.${names[n]!}[${i}]`,
-        });
+      const slotName = names[n]!;
+      const where = `${frame.path}/slots.${slotName}`;
+      const children = readOwnData(slotsValue, slotName, `${frame.path}.slots`);
+      if (!isArraySafe(children, where)) {
+        throw new RangeError(`diffTrees: ${where} must be an array`);
+      }
+      let lengthDescriptor: PropertyDescriptor | undefined;
+      try {
+        lengthDescriptor = Object.getOwnPropertyDescriptor(children, 'length');
+      } catch {
+        throw new RangeError(`diffTrees: unreadable slot array at ${where}`);
+      }
+      const length =
+        lengthDescriptor !== undefined && 'value' in lengthDescriptor ? lengthDescriptor.value : undefined;
+      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+        throw new RangeError(`diffTrees: invalid slot array length at ${where}`);
+      }
+      for (let i = length - 1; i >= 0; i--) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(children, String(i));
+        } catch {
+          throw new RangeError(`diffTrees: unreadable slot entry at ${where}[${i}]`);
+        }
+        if (descriptor === undefined || !('value' in descriptor)) {
+          throw new RangeError(`diffTrees: ${where}[${i}] must be an own data property`);
+        }
+        const child = descriptor.value as IRNode;
+        const childPath = `${where}[${i}]`;
+        if (!isObjectLike(child)) {
+          throw new RangeError(`diffTrees: invalid node at ${childPath}`);
+        }
+        stack.push({ kind: 'enter', node: child, path: childPath });
       }
     }
   }
