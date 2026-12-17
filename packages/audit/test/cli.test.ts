@@ -217,6 +217,11 @@ describe('runCli (pure core)', () => {
       [['verify', 'b.json', '--key', 'k.pem', '--spec', '--policy', 'a11y'], '--spec'],
       [['ledger', 'l.json', '--sign', '--anchor-out', 'a.json'], '--sign'],
       [['ledger', 'l.json', '--anchor-out', '--key', 'k.pem'], '--anchor-out'],
+      [['--html', '-h', PASSING_FIXTURE], '--html'],
+      [['--attest', '-x', '--attest-out', 'b.json', PASSING_FIXTURE], '--attest'],
+      [['--policy', '', PASSING_FIXTURE], '--policy'],
+      [['verify', 'b.json', '--key', '-h'], '--key'],
+      [['ledger', 'l.json', '--anchor', '-x'], '--anchor'],
     ];
     for (const [args, flag] of cases) {
       const io = new RecordingIo();

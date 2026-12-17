@@ -232,10 +232,10 @@ Options:
 Exit codes: 0 verified, 1 usage or file I/O error, 2 verification failed.
 `;
 
-/** Read an option value; a following `--flag` is never a value (prevents swallowing options). */
+/** Read an option value; a following flag or empty token is never a value (prevents swallowing options). */
 function optionValue(argv: string[], index: number): string | undefined {
   const value = argv[index + 1];
-  if (value === undefined || value.startsWith('--')) return undefined;
+  if (value === undefined || value === '' || value.startsWith('-')) return undefined;
   return value;
 }
 
