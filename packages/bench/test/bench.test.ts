@@ -289,6 +289,16 @@ describe('multi-round repair scoring', () => {
     expect(series.finalScore).toEqual(direct);
   });
 
+  it('uses the seed spec hit set as the first-round baseline, not task labels', () => {
+    const original = CORPUS[0]!;
+    const tampered: BenchTask = { ...original, expectedRuleIds: ['not-a-real-rule'] };
+    const series = scoreRepairSeries(tampered, [original.referenceRepair]);
+    expect(series.rounds).toHaveLength(1);
+    const round = series.rounds[0]!;
+    expect(round.fixedSincePrevious).toEqual([...profileOf(original.seedSpec).ruleIds].sort());
+    expect(round.introducedSincePrevious).toEqual([]);
+  });
+
   it('second-round fix records trajectory: round 1 fails, round 2 passes', () => {
     const task = CORPUS.find((candidate) => candidate.id === 'repair-a11y-empty-text')!;
     const round1 = task.seedSpec;

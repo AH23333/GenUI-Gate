@@ -128,7 +128,7 @@ export function scoreRepair(task: BenchTask, submission: string): RepairScore {
  */
 export function scoreRepairSeries(task: BenchTask, submissions: readonly string[]): RepairSeries {
   const rounds: RoundScore[] = [];
-  let previousRuleIds: readonly string[] = [...task.expectedRuleIds].sort();
+  let previousRuleIds: readonly string[] = [...profileOf(task.seedSpec).ruleIds].sort();
   let roundsToPass: number | null = null;
   let finalScore: RepairScore | null = null;
   for (let index = 0; index < submissions.length; index++) {
