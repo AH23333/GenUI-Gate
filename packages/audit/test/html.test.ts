@@ -37,7 +37,7 @@ function parseErrorReport(): AuditReport {
 /** Synthetic report whose strings mimic hostile, fully spec-author-controlled content. */
 function hostileReport(): AuditReport {
   return {
-    inputSha256: 'a'.repeat(64),
+    inputSha256: '<script>input</script>',
     inputBytes: 42,
     surfaceCount: 1,
     liveSurfaceCount: 1,
@@ -59,7 +59,7 @@ function hostileReport(): AuditReport {
         catalogId: '" onmouseover="alert(1)',
         deleted: false,
         componentCount: 1,
-        irHash: 'b'.repeat(64),
+        irHash: '<img src=x onerror=alert(2)>',
         nodeCount: 2,
         maxDepth: 2,
         verdict: 'block',
@@ -192,6 +192,8 @@ describe('renderHtml safety', () => {
     expect(html).toContain('root&gt;&amp;&lt;path');
     expect(html).toContain('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;');
     expect(html).toContain('evil&lt;rule&gt;&amp;&quot;quote&quot;');
+    expect(html).toContain('&lt;script&gt;input&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(2)&gt;');
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<img');
   });

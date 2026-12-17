@@ -128,7 +128,7 @@ function renderSummary(report: AuditReport): string {
   rows.push('<section>');
   rows.push('<h2>Summary</h2>');
   rows.push('<dl>');
-  rows.push(`<dt>Input</dt><dd>${report.inputBytes} bytes (sha256 ${report.inputSha256})</dd>`);
+  rows.push(`<dt>Input</dt><dd>${report.inputBytes} bytes (sha256 ${esc(report.inputSha256)})</dd>`);
   if (report.policy !== undefined) {
     rows.push(
       `<dt>Policy</dt><dd>${report.policy.ruleCount} rules (policyHash ${esc(report.policy.policyHash)})</dd>`,
@@ -171,7 +171,7 @@ function renderSurface(surface: SurfaceAudit): string {
   parts.push(`<dt>Components</dt><dd>${surface.componentCount}</dd>`);
   parts.push(`<dt>Nodes</dt><dd>${surface.nodeCount} (max depth ${surface.maxDepth})</dd>`);
   if (surface.irHash !== undefined) {
-    parts.push(`<dt>IR hash</dt><dd>${surface.irHash}</dd>`);
+    parts.push(`<dt>IR hash</dt><dd>${esc(surface.irHash)}</dd>`);
   }
   parts.push(`<dt>A11y baseline</dt><dd>${formatA11y(surface.a11y)}</dd>`);
   parts.push('</dl>');
