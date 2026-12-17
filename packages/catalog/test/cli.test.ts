@@ -93,6 +93,11 @@ describe('catalog CLI', () => {
     const mapMissing = makeIo();
     expect(runCatalogCli([entry, '--map'], mapMissing.io, '0.1.0')).toBe(1);
     expect(mapMissing.captured.stderrText).toContain('--map requires a value');
+    for (const arg of ['-x', '-']) {
+      const single = makeIo();
+      expect(runCatalogCli([arg], single.io, '0.1.0')).toBe(1);
+      expect(single.captured.stderrText).toContain(`unknown flag "${arg}"`);
+    }
   });
 
   it('rejects a following flag as an option value without writing anything', () => {

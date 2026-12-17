@@ -61,7 +61,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         break;
       }
       default:
-        if (arg.startsWith('--')) {
+        if (arg.startsWith('-')) {
           io.stderr(`error: unknown flag "${arg}"\n${USAGE}`);
           return 1;
         }
