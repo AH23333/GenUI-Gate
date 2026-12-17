@@ -3,7 +3,9 @@ import type { JsonObject } from '@genui/ir';
 import type { ProposerGoal, ProposerRule } from './types';
 
 function isJsonObject(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 /**

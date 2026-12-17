@@ -15,6 +15,12 @@ const BLOCKED_CHAIN_DEPTH = 33;
 
 type RawComponent = Record<string, unknown>;
 
+function isPlainObject(value: unknown): value is JsonObject {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 function requireString(params: JsonObject, key: string): string {
   const value = params[key];
   if (typeof value !== 'string' || value === '') {
@@ -39,10 +45,10 @@ function parseRestaurants(params: JsonObject): RestaurantParams[] {
   }
   const restaurants: RestaurantParams[] = [];
   for (const entry of raw) {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    if (!isPlainObject(entry)) {
       throw new RangeError('each restaurants entry must be an object');
     }
-    const record = entry as JsonObject;
+    const record = entry;
     restaurants.push({
       name: requireString(record, 'name'),
       cuisine: requireString(record, 'cuisine'),

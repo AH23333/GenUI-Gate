@@ -55,6 +55,24 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     const rules = createDemoRules();
     expect(() => new RuleProposer([...rules, rules[0]!])).toThrow(/duplicate rule id/u);
   });
+
+  it('rejects prototype-inherited rule fields, goals, params and restaurant entries', () => {
+    const rule = CHIP_RULE();
+    expect(() => new RuleProposer([Object.create(rule) as ProposerRule])).toThrow(TypeError);
+    const proposer = new RuleProposer(createDemoRules());
+    expect(() =>
+      proposer.propose(Object.create({ ruleId: 'add-filter-chip', params: { label: 'Open now' } }) as ProposerGoal),
+    ).toThrow(TypeError);
+    expect(() =>
+      proposer.propose({ ruleId: 'add-filter-chip', params: Object.create({ label: 'Open now' }) }),
+    ).toThrow(RangeError);
+    expect(() =>
+      proposer.propose({
+        ruleId: 'create-restaurant-list',
+        params: { restaurants: [Object.create({ name: 'A', cuisine: 'B', rating: '4.0' })] },
+      }),
+    ).toThrow(RangeError);
+  });
 });
 
 function CHIP_RULE(): ProposerRule {
