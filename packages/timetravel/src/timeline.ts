@@ -61,7 +61,7 @@ function counts(diff: ProposalDiff): TimelineDiffCounts {
   };
 }
 
-const ZERO_COUNTS: TimelineDiffCounts = { added: 0, removed: 0, changed: 0, unchanged: 0 };
+const ZERO_COUNTS: TimelineDiffCounts = Object.freeze({ added: 0, removed: 0, changed: 0, unchanged: 0 });
 
 /**
  * 快照完整性对账：specHash 要求 irPrime 是 JSON 值；被投毒的 irPrime 可能含

@@ -47,6 +47,28 @@ describe('buildTimeline', () => {
     expect(buildTimeline([])).toEqual({ entries: [], tampered: false });
   });
 
+  it('zero diffCounts placeholder is frozen and cannot poison later timelines', () => {
+    const poisoned = {
+      id: 'p1',
+      zone: ZONE,
+      seq: 1,
+      committedSeq: 2,
+      verdict: 'pass',
+      irPrime: null,
+      irPrimeHash: 'deadbeef',
+      trace: [],
+      focusHint: null,
+    } as unknown as CommittedProposal;
+    const first = buildTimeline([poisoned]);
+    const counts = first.entries[0]!.diffCounts;
+    expect(Object.isFrozen(counts)).toBe(true);
+    expect(() => {
+      (counts as { added: number }).added = 99;
+    }).toThrow(TypeError);
+    const second = buildTimeline([poisoned]);
+    expect(second.entries[0]!.diffCounts).toEqual({ added: 0, removed: 0, changed: 0, unchanged: 0 });
+  });
+
   it('三提交黄金：字段精确 + 首条整树 added', () => {
     const history = commitAll([T1, T2, T3]);
     const timeline = buildTimeline(history);
