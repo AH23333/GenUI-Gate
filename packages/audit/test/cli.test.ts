@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { generateAttestationKeyPair } from '@genui/attest';
+import { generateAttestationKeyPair, signLedgerAnchor } from '@genui/attest';
 import type { AttestationKeyPair } from '@genui/attest';
 import { TxLedger } from '@genui/tx';
 import { runCli, USAGE, MAX_INPUT_BYTES, type CliIo } from '../src/cli';
@@ -508,13 +508,13 @@ describe('keygen and verify (CLI core)', () => {
     otherPair = generateAttestationKeyPair();
   });
 
-  function signFixture(): string {
+  function signFixture(version = 'v-test'): string {
     const io = new RecordingIo();
     io.readImpl = (path) => {
       if (path === 'key.pem') return pair.privateKeyPem;
       return readFileSync(path, 'utf8');
     };
-    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, version)).toBe(0);
     return io.writes[0]!.text;
   }
 
@@ -569,6 +569,32 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.out[0]).toContain('verified 1 attestation(s) (ed25519, gate v-test)');
     expect(io.out[1]).toContain('input: matches the spec');
     expect(io.out[2]).toContain('verdicts: reproducible');
+  });
+
+  it('strips control characters from artifact gate versions and failure messages (PIT-008 parity)', () => {
+    const bundleText = signFixture('v1\u001b[2J\nforged');
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      return bundleText;
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toBe('verified 1 attestation(s) (ed25519, gate v1[2Jforged)\n');
+
+    const tampered = JSON.parse(bundleText) as {
+      attestations: Array<Record<string, unknown>>;
+    };
+    tampered.attestations[0]!['surfaceId'] = 's\u001b[31m\nforged';
+    tampered.attestations[0]!['irHash'] = '0'.repeat(64);
+    const failIo = new RecordingIo();
+    failIo.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      return JSON.stringify(tampered);
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], failIo, 'v-test')).toBe(2);
+    expect(failIo.err.join('')).not.toContain('\u001b');
+    expect(failIo.err[0]).toMatch(/^genui-audit: verification failed: [^\n]*\n$/);
+    expect(failIo.err[0]).toContain('s[31mforged');
   });
 
   it('verify enforces MAX_INPUT_BYTES on --spec (same limit as audit mode)', () => {
@@ -849,6 +875,20 @@ describe('ledger (方向清单⑤ 取证账本, CLI core)', () => {
     const io = ioWith({ 'l.json': ledgerText, 'pub.pem': pair.publicKeyPem, 'a.json': anchorText });
     expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(0);
     expect(io.out[2]).toContain('anchor verified: 3 entries, gate v-test (ed25519)');
+  });
+
+  it('strips control characters from the verified anchor gate version (PIT-008 parity)', () => {
+    const anchor = signLedgerAnchor(tip, 3, {
+      gateVersion: 'v1\u001b[31m\nforged',
+      privateKeyPem: pair.privateKeyPem,
+    });
+    const io = ioWith({
+      'l.json': ledgerText,
+      'pub.pem': pair.publicKeyPem,
+      'a.json': JSON.stringify(anchor),
+    });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(0);
+    expect(io.out[2]).toBe('anchor verified: 3 entries, gate v1[31mforged (ed25519)\n');
   });
 
   it('exits 2 verifying with the wrong key', () => {

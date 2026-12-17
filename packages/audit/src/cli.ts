@@ -561,10 +561,10 @@ function runVerify(argv: string[], io: CliIo): number {
     return 1;
   }
   if (!check.ok) {
-    io.stderr(`genui-audit: verification failed: ${check.message}\n`);
+    io.stderr(`genui-audit: verification failed: ${safeText(check.message)}\n`);
     return verifyExitCode(check);
   }
-  io.stdout(`verified ${check.verifiedCount} attestation(s) (ed25519, gate ${check.gateVersion})\n`);
+  io.stdout(`verified ${check.verifiedCount} attestation(s) (ed25519, gate ${safeText(check.gateVersion)})\n`);
   if (check.inputSha256 !== null && check.verdictChecked) {
     io.stdout(`input: matches the spec (sha256 ${check.inputSha256})\n`);
     io.stdout('verdicts: reproducible against the current gate\n');
@@ -753,11 +753,11 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
       return 1;
     }
     if (!check.ok) {
-      io.stderr(`genui-audit ledger: verification failed: ${check.message}\n`);
+      io.stderr(`genui-audit ledger: verification failed: ${safeText(check.message)}\n`);
       return 2;
     }
     io.stdout(
-      `anchor verified: ${check.anchor.entryCount} ${check.anchor.entryCount === 1 ? 'entry' : 'entries'}, gate ${check.anchor.gateVersion} (ed25519)\n`,
+      `anchor verified: ${check.anchor.entryCount} ${check.anchor.entryCount === 1 ? 'entry' : 'entries'}, gate ${safeText(check.anchor.gateVersion)} (ed25519)\n`,
     );
   }
   return 0;
