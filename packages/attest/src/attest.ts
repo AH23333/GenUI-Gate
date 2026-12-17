@@ -15,6 +15,7 @@ import type {
 } from './types';
 
 const VERDICT_ACTIONS: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
+const POLICY_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
 export const ATTESTATION_FORMAT_VERSION = 1 as const;
 export const LEDGER_ANCHOR_FORMAT_VERSION = 1 as const;
@@ -57,6 +58,16 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   if (typeof options.gateVersion !== 'string' || options.gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
+  if (
+    gateResult === null ||
+    typeof gateResult !== 'object' ||
+    !VERDICT_ACTIONS.includes((gateResult as { verdict?: unknown }).verdict as VerdictAction)
+  ) {
+    throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');
+  }
+  if (options.policyHash !== undefined && !POLICY_HASH_PATTERN.test(options.policyHash)) {
+    throw new RangeError('policyHash must be a 64-hex sha256 string when provided');
+  }
   const irHash = canonicalHash(gateResult.ir as unknown as JsonValue);
   const unsigned: Omit<VerdictAttestation, 'signature'> = {
     formatVersion: ATTESTATION_FORMAT_VERSION,
@@ -87,7 +98,8 @@ export function isAttestation(value: unknown): value is VerdictAttestation {
     typeof candidate['irHash'] === 'string' &&
     typeof candidate['verdict'] === 'string' &&
     VERDICT_ACTIONS.includes(candidate['verdict'] as VerdictAction) &&
-    (candidate['policyHash'] === null || typeof candidate['policyHash'] === 'string') &&
+    (candidate['policyHash'] === null ||
+      (typeof candidate['policyHash'] === 'string' && POLICY_HASH_PATTERN.test(candidate['policyHash']))) &&
     typeof candidate['signature'] === 'string' &&
     candidate['signature'].length > 0
   );

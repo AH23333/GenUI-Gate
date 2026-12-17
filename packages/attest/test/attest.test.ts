@@ -101,6 +101,22 @@ describe('verifyAttestation', () => {
     expect(check).toEqual({ ok: true, attestation });
   });
 
+  it('signVerdict rejects invalid verdict/policyHash instead of signing an unverifiable artifact', () => {
+    const base = gateResult();
+    expect(() =>
+      signVerdict(
+        { ...base, verdict: 'AUTO' as unknown as VerdictAttestation['verdict'] },
+        { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem },
+      ),
+    ).toThrow(RangeError);
+    expect(() => signVerdict(null as unknown as typeof base, { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem })).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      signVerdict(base, { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem, policyHash: 'not-a-hash' }),
+    ).toThrow(RangeError);
+  });
+
   it('survives a JSON round-trip (consumers receive attestations as JSON)', () => {
     const attestation = signVerdict(gateResult('transform'), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
     const parsed = JSON.parse(JSON.stringify(attestation)) as VerdictAttestation;
@@ -146,6 +162,7 @@ describe('verifyAttestation', () => {
     { ...SIGNED, gateVersion: '' },
     { ...SIGNED, verdict: 'explode' },
     { ...SIGNED, policyHash: 7 },
+    { ...SIGNED, policyHash: 'not-a-64-hex-hash' },
     { ...SIGNED, signature: '' },
   ];
 
