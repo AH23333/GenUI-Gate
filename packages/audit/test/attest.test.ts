@@ -235,6 +235,34 @@ describe('audit attestation bundles', () => {
     expect(check).toMatchObject({ ok: false, reason: 'missing-surface' });
   });
 
+  it('verifies a bundle whose surfaces share an identical IR hash (duplicate trees)', () => {
+    const duplicateSpec = JSON.stringify([
+      {
+        version: '1.0',
+        createSurface: { surfaceId: 'a', components: [{ id: 'root', component: 'Text', text: 'same' }] },
+      },
+      {
+        version: '1.0',
+        createSurface: { surfaceId: 'b', components: [{ id: 'root', component: 'Text', text: 'same' }] },
+      },
+    ]);
+    const run = runAudit(duplicateSpec);
+    expect(run.report.surfaces[0]!.irHash).toBe(run.report.surfaces[1]!.irHash);
+    const bundle = signRun(run);
+    expect(bundle.attestations).toHaveLength(2);
+    expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: duplicateSpec })).toMatchObject({
+      ok: true,
+      verifiedCount: 2,
+    });
+    // Extra duplicate attestation for an already-covered IR still fails closed.
+    const extra = JSON.parse(JSON.stringify(bundle)) as AuditAttestationBundle;
+    extra.attestations.push(JSON.parse(JSON.stringify(bundle.attestations[0]!)));
+    expect(verifyAuditBundle(extra, { publicKeyPem: pair.publicKeyPem, rawSpec: duplicateSpec })).toMatchObject({
+      ok: false,
+      reason: 'extra-attestation',
+    });
+  });
+
   it('rejects attestations for IR that is not in the spec with extra-attestation', () => {
     const single = signRun(runAudit(PASSING_SPEC));
     const extra = signRun(runAudit(MULTI_SURFACE_SPEC));

@@ -136,35 +136,52 @@ export function verifyBundleAgainstReport(
       message: `bundle is bound to input sha256 ${bundle.inputSha256.slice(0, 12)}…, the spec hashes to ${report.inputSha256.slice(0, 12)}…`,
     };
   }
-  const byIrHash = new Map<string, SurfaceAttestationEntry>();
-  for (const entry of bundle.attestations) byIrHash.set(entry.irHash, entry);
+  // Multiset per irHash: two surfaces with identical trees share an irHash, and
+// the bundle carries one attestation per live surface. A plain Map<string, entry>
+// collapsed those duplicates and falsely reported missing-surface on verify.
+  const byIrHash = new Map<string, SurfaceAttestationEntry[]>();
+  for (const entry of bundle.attestations) {
+    const list = byIrHash.get(entry.irHash);
+    if (list === undefined) byIrHash.set(entry.irHash, [entry]);
+    else list.push(entry);
+  }
+  let remaining = bundle.attestations.length;
   let verifiedCount = 0;
   for (const surface of report.surfaces) {
     if (surface.deleted || surface.irHash === undefined) continue;
-    const entry = byIrHash.get(surface.irHash);
-    if (entry === undefined) {
+    const candidates = byIrHash.get(surface.irHash);
+    if (candidates === undefined || candidates.length === 0) {
       return {
         ok: false,
         reason: 'missing-surface',
         message: `live surface "${surface.surfaceId}" (ir ${surface.irHash.slice(0, 12)}…) has no attestation in the bundle`,
       };
     }
-    verifiedCount += 1;
-    byIrHash.delete(surface.irHash);
-    if (surface.verdict !== entry.attestation.verdict) {
+    const matchIndex = candidates.findIndex((entry) => entry.attestation.verdict === surface.verdict);
+    if (matchIndex === -1) {
+      const entry = candidates[0]!;
       return {
         ok: false,
         reason: 'verdict-mismatch',
         message: `surface "${surface.surfaceId}": bundle attests verdict "${entry.attestation.verdict}", re-running the gate yields "${surface.verdict}"`,
       };
     }
+    candidates.splice(matchIndex, 1);
+    remaining -= 1;
+    verifiedCount += 1;
   }
-  if (byIrHash.size > 0) {
-    const first = byIrHash.values().next().value as SurfaceAttestationEntry;
+  if (remaining > 0) {
+    let first: SurfaceAttestationEntry | undefined;
+    for (const list of byIrHash.values()) {
+      if (list.length > 0) {
+        first = list[0];
+        break;
+      }
+    }
     return {
       ok: false,
       reason: 'extra-attestation',
-      message: `bundle carries ${byIrHash.size} attestation(s) for IR not present in the spec, first: ir ${first.irHash.slice(0, 12)}…`,
+      message: `bundle carries ${remaining} attestation(s) not matched by the spec, first: ir ${first!.irHash.slice(0, 12)}…`,
     };
   }
   return {
