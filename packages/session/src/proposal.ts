@@ -178,12 +178,15 @@ export class ProposalSession {
     // 仅 commit 边界落快照：截断 cursor 之后的重做尾巴，追加，超容量逐出最旧（环形 N）
     state.ring.length = state.cursor + 1;
     state.ring.push(committed);
-    if (state.ring.length > this.ringSize) {
-      const evicted = state.ring.shift()!;
-      this.emit({ kind: 'snapshot-evicted', zone, proposalId: evicted.id });
-    }
+    const evicted = state.ring.length > this.ringSize ? state.ring.shift()! : null;
     state.cursor = state.ring.length - 1;
     state.staged = null;
+
+    // 状态先落定再发事件：snapshot-evicted 的 onEvent 抛错时不能留下
+    // 「ring 已逐出/已推入新快照，但 staged 未清、cursor 未更新」的半提交状态。
+    if (evicted !== null) {
+      this.emit({ kind: 'snapshot-evicted', zone, proposalId: evicted.id });
+    }
 
     const supersededId = previous?.id ?? null;
     this.emit({

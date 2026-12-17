@@ -384,6 +384,34 @@ describe('revert (v2 §10 回滚)', () => {
     expect(() => session.registerInflight('z', 42 as unknown as AbortToken)).toThrow(RangeError);
   });
 
+  it('observers throwing on snapshot-evicted cannot leave a half-committed staged proposal', () => {
+    const events: SessionEvent[] = [];
+    let throwOnce = true;
+    const session = new ProposalSession({
+      ringSize: 1,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.kind === 'snapshot-evicted' && throwOnce) {
+          throwOnce = false;
+          throw new Error('observer blew up');
+        }
+      },
+    });
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    session.commit('z', { confirmed: true });
+    session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' });
+    expect(() => session.commit('z', { confirmed: true })).toThrow('observer blew up');
+    expect(events.map((e) => e.kind)).toEqual(['staged', 'committed', 'staged', 'snapshot-evicted']);
+    expect(session.getStaged('z')).toBeNull();
+    expect(session.getApplied('z')?.id).toBe('p3');
+    expect(session.getHistory('z').map((s) => s.id)).toEqual(['p3']);
+    expect(session.commit('z', { confirmed: true })).toEqual({
+      status: 'no-staged',
+      proposal: null,
+      supersededId: null,
+    });
+  });
+
   it('环形逐出：ringSize=2 时第 3 次 commit 逐出最旧快照（snapshot-evicted）', () => {
     const { session, events } = newSession(2);
     for (const tree of [T1, T2, T3]) {
