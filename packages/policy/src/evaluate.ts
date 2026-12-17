@@ -24,6 +24,36 @@ interface WalkFrame {
  * 共享子树（DAG）按引用各展开一次，只拒绝真正的祖先环——绕过适配器直调
  * evaluatePolicy/computeTreeContext 的病态 IR 不会无限循环。
  */
+type OwnRead =
+  | { readonly kind: 'data'; readonly value: unknown }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unreadable' };
+
+function readOwnDataField(target: unknown, key: string): OwnRead {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return { kind: 'unreadable' };
+  }
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
 function walkTree(root: IRNode, visit: (node: IRNode, path: string) => void): void {
   const onPath = new Set<IRNode>();
   const stack: WalkFrame[] = [{ node: root, path: '<root>', exit: false }];
@@ -33,19 +63,69 @@ function walkTree(root: IRNode, visit: (node: IRNode, path: string) => void): vo
       onPath.delete(frame.node);
       continue;
     }
+    const rawNode: unknown = frame.node;
+    if (rawNode === null || typeof rawNode !== 'object') {
+      throw new RangeError(`policy traversal: node at ${frame.path} is not an object`);
+    }
+    const typeRead = readOwnDataField(rawNode, 'type');
+    if (typeRead.kind !== 'data' || typeof typeRead.value !== 'string') {
+      throw new RangeError(`policy traversal: node type at ${frame.path} is not an own data string`);
+    }
+    const propsRead = readOwnDataField(rawNode, 'props');
+    if (propsRead.kind !== 'data' || !isPlainRecord(propsRead.value)) {
+      throw new RangeError(`policy traversal: node props at ${frame.path} are not readable own data`);
+    }
+    const slotsRead = readOwnDataField(rawNode, 'slots');
+    if (slotsRead.kind !== 'data' || !isPlainRecord(slotsRead.value)) {
+      throw new RangeError(`policy traversal: node slots at ${frame.path} are not readable own data`);
+    }
     if (onPath.has(frame.node)) {
       throw new RangeError(`policy traversal: cycle detected at ${frame.path}`);
     }
     onPath.add(frame.node);
     visit(frame.node, frame.path);
     stack.push({ node: frame.node, path: frame.path, exit: true });
-    const slotNames = Object.keys(frame.node.slots);
+    const slots = slotsRead.value;
+    let slotNames: string[];
+    try {
+      slotNames = Object.keys(slots);
+    } catch {
+      throw new RangeError(`policy traversal: slots at ${frame.path} are not readable`);
+    }
     for (let i = slotNames.length - 1; i >= 0; i--) {
       const slotName = slotNames[i]!;
-      const children = frame.node.slots[slotName]!;
-      for (let j = children.length - 1; j >= 0; j--) {
+      const slotRead = readOwnDataField(slots, slotName);
+      if (slotRead.kind !== 'data') {
+        throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not an own data property`);
+      }
+      let isArray: boolean;
+      try {
+        isArray = Array.isArray(slotRead.value);
+      } catch {
+        throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not readable`);
+      }
+      if (!isArray) {
+        throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not an array`);
+      }
+      const children = slotRead.value;
+      const lengthRead = readOwnDataField(children, 'length');
+      if (
+        lengthRead.kind !== 'data' ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        throw new RangeError(`policy traversal: slot "${slotName}" length at ${frame.path} is not readable`);
+      }
+      for (let j = lengthRead.value - 1; j >= 0; j--) {
+        const childRead = readOwnDataField(children, String(j));
+        if (childRead.kind !== 'data') {
+          throw new RangeError(
+            `policy traversal: slot "${slotName}[${j}]" at ${frame.path} is not an own data property`,
+          );
+        }
         stack.push({
-          node: children[j]!,
+          node: childRead.value as IRNode,
           path: `${frame.path}/slots.${slotName}[${j}]`,
           exit: false,
         });
@@ -70,7 +150,8 @@ export function computeTreeContext(root: IRNode): TreeContext {
     if (isLandmarkNode(node)) landmarks += 1;
     if (a11yRole(node) === 'main') mains += 1;
     if (!hasLang && nodeDeclaresLang(node)) hasLang = true;
-    const text = node.props['text'];
+    const textRead = readOwnDataField(node.props, 'text');
+    const text = textRead.kind === 'data' ? textRead.value : undefined;
     if (typeof text === 'string') {
       const level = parseHeadingLevel(text);
       if (level !== null) {

@@ -134,6 +134,57 @@ describe('evaluatePolicy', () => {
     expect(seen).toEqual([['t1', '<root>/slots.content[0]']]);
   });
 
+  it('rejects hostile node/slot descriptors with RangeError without invoking getters', () => {
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'all', severity: 'info', action: 'pass', message: 'seen' }],
+    };
+    const compiled = compilePolicy(doc);
+    let reads = 0;
+
+    const nodeGetter = makeNode('r', 'Column', {}, {});
+    Object.defineProperty(nodeGetter, 'slots', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    expect(() => evaluatePolicy(compiled, nodeGetter)).toThrow(RangeError);
+    expect(() => computeTreeContext(nodeGetter)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const slotGetter: Record<string, IRNode[]> = {};
+    Object.defineProperty(slotGetter, 'default', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const rootWithSlotGetter = makeNode('r', 'Column', {}, slotGetter);
+    expect(() => evaluatePolicy(compiled, rootWithSlotGetter)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const children: IRNode[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return makeNode('c', 'Text', {}, {});
+      },
+    });
+    children.length = 1;
+    const rootWithArrayGetter = makeNode('r', 'Column', {}, { default: children });
+    expect(() => evaluatePolicy(compiled, rootWithArrayGetter)).toThrow(RangeError);
+    expect(() => computeTreeContext(rootWithArrayGetter)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const revoked = Proxy.revocable(makeNode('r', 'Text', {}, {}), {});
+    revoked.revoke();
+    expect(() => evaluatePolicy(compiled, revoked.proxy)).toThrow(RangeError);
+    expect(() => computeTreeContext(revoked.proxy)).toThrow(RangeError);
+  });
+
   it('is deterministic across repeated evaluations', () => {
     const doc: PolicyDocument = {
       baseline: [
