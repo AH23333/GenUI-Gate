@@ -45,6 +45,7 @@ function propByteSize(value: JsonValue): number {
 }
 
 interface Frame {
+  kind: 'enter' | 'exit';
   node: IRNode;
   path: string;
   depth: number;
@@ -54,11 +55,30 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
   const violations: TraceEntry[] = [];
   let nodeCount = 0;
   let aborted = false;
-  const stack: Frame[] = [{ node: root, path: '<root>', depth: 1 }];
+  // Ancestor path only: a shared node in two sibling slots is a DAG, not a
+  // cycle, while any back-edge on the current path must be pruned or a cyclic
+  // IR with a large maxNodes would spin forever (gate() rejects cycles first,
+  // but checkLimits is exported and must not hang on its own).
+  const onPath = new Set<IRNode>();
+  const stack: Frame[] = [{ kind: 'enter', node: root, path: '<root>', depth: 1 }];
 
   while (stack.length > 0 && !aborted) {
     const frame = stack.pop()!;
+    if (frame.kind === 'exit') {
+      onPath.delete(frame.node);
+      continue;
+    }
     const { node, path, depth } = frame;
+    if (onPath.has(node)) {
+      violations.push({
+        ruleId: 'limits.tree-cycle',
+        severity: 'critical',
+        action: 'block',
+        nodePath: path,
+        message: `slot cycle detected at ${path}; recursive IR is not allowed`,
+      });
+      continue;
+    }
     nodeCount += 1;
 
     if (nodeCount > limits.maxNodes) {
@@ -72,6 +92,9 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       aborted = true;
       continue;
     }
+
+    onPath.add(node);
+    stack.push({ kind: 'exit', node, path, depth });
 
     if (depth > limits.maxDepth) {
       violations.push({
@@ -116,6 +139,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       const children = node.slots[slotName]!;
       for (let j = children.length - 1; j >= 0; j--) {
         stack.push({
+          kind: 'enter',
           node: children[j]!,
           path: `${path}/slots.${slotName}[${j}]`,
           depth: depth + 1,

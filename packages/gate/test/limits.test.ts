@@ -133,13 +133,33 @@ describe('checkLimits', () => {
     expect(violations[0]!.message).toContain('scan budget');
   });
 
-  it('never hangs on cyclic trees (fail-closed via node count)', () => {
+  it('detects slot cycles instead of burning through maxNodes (even a huge limit terminates)', () => {
     const a = leaf('a');
     const b = leaf('b');
     a.slots = { default: [b] };
     b.slots = { default: [a] };
     const violations = checkLimits(a, { ...DEFAULT_LIMITS, maxNodes: 10 });
-    expect(violations.some((v) => v.ruleId === 'limits.node-count')).toBe(true);
+    expect(violations.some((v) => v.ruleId === 'limits.node-count')).toBe(false);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.tree-cycle',
+      action: 'block',
+      severity: 'critical',
+      nodePath: '<root>/slots.default[0]/slots.default[0]',
+    });
+    const huge = checkLimits(a, { ...DEFAULT_LIMITS, maxNodes: Number.MAX_SAFE_INTEGER });
+    expect(huge.map((v) => v.ruleId)).toEqual(['limits.tree-cycle']);
+  });
+
+  it('does not mistake a shared DAG node in sibling slots for a cycle', () => {
+    const shared = leaf('shared');
+    const root: IRNode = {
+      id: 'root',
+      type: 'Column',
+      props: {},
+      slots: { default: [shared, shared] },
+    };
+    expect(checkLimits(root, DEFAULT_LIMITS)).toEqual([]);
   });
 
   it('walks a 10k-deep tree without stack overflow', () => {
