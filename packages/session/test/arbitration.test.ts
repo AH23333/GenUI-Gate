@@ -66,6 +66,16 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
     expect(result.trace.every((entry) => entry.outcome === 'skip' || entry.level === 'default')).toBe(true);
   });
 
+  it('rejects invalid confirmation policies fail-loud instead of leaking them to commit', () => {
+    for (const field of ['userPreference', 'platformPolicy', 'agentRequest'] as const) {
+      for (const bad of ['AUTO', 'manual', '', 1, null, true]) {
+        expect(() =>
+          arbitrate({ userLock: false, [field]: bad } as unknown as Parameters<typeof arbitrate>[0]),
+        ).toThrow(RangeError);
+      }
+    }
+  });
+
   it('is deterministic: same inputs, same result and trace (200 runs)', () => {
     const requestArb = fc.record({
       userLock: fc.boolean(),

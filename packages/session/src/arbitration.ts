@@ -55,6 +55,15 @@ function decide(
   return { allowed: true, confirmation, decidedBy: level, trace };
 }
 
+const CONFIRMATION_POLICIES: readonly ConfirmationPolicy[] = ['user-confirm', 'auto', 'never'];
+
+function assertConfirmationPolicy(name: string, value: unknown): void {
+  if (value === undefined) return;
+  if (!CONFIRMATION_POLICIES.includes(value as ConfirmationPolicy)) {
+    throw new RangeError(`${name} must be "user-confirm", "auto", or "never"`);
+  }
+}
+
 /**
  * 纯函数、确定性：同一输入恒得同一 trace 与结果。
  * 拒绝路径只走 level 1（用户锁定 = zone 级硬停）；
@@ -62,6 +71,11 @@ function decide(
  * 在进入本函数之前就已出局。
  */
 export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
+  // fail-closed：非法 confirmation 字符串（宿主/Agent 运行时脏值）若静默透传，
+  // ProposalSession.commit 只把 'user-confirm' 当需确认 → 任意拼写错误都会绕过确认。
+  assertConfirmationPolicy('userPreference', inputs.userPreference);
+  assertConfirmationPolicy('platformPolicy', inputs.platformPolicy);
+  assertConfirmationPolicy('agentRequest', inputs.agentRequest);
   const trace: ArbitrationTraceEntry[] = [];
 
   // Level 1: 用户锁定（zone 级硬停）——最高优先级，唯一拒绝层

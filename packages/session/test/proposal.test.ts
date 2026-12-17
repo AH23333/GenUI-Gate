@@ -190,6 +190,15 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(second.proposal!.diff.changed).toContain('<root>');
     expect(second.proposal!.diff.added).toEqual([]);
   });
+
+  it('invalid confirmation policy fails closed before any state/event mutation', () => {
+    const { session, events } = newSession();
+    expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+    expect(session.getHistory('z')).toEqual([]);
+    expect(() => session.stage('z', mkGate(T1, 'pass'), { userPreference: 'auto' })).not.toThrow();
+  });
 });
 
 describe('commit (v2 §9.1 两阶段提交)', () => {
