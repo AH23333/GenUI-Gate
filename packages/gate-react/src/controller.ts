@@ -224,12 +224,16 @@ export class GateSurfaceController implements SurfaceController {
     this.refresh();
   }
 
+  private setDenied(reason: DeniedReason, message: string): void {
+    this.denied = Object.freeze({ reason, message });
+  }
+
   private processFrame(frame: JsonValue): void {
     let gateResult: GateResult;
     try {
       gateResult = this.evaluate(frame);
     } catch (error) {
-      this.denied = { reason: 'gate-error', message: `Gate evaluation failed: ${errorMessage(error)}` };
+      this.setDenied('gate-error', `Gate evaluation failed: ${errorMessage(error)}`);
       return;
     }
     let staged: StageResult;
@@ -238,15 +242,15 @@ export class GateSurfaceController implements SurfaceController {
     } catch (error) {
       // 单帧隔离不止 evaluate：畸形 GateResult（非 JSON IR 等）会让 stage 抛错，
       // 不捕获会中断 processQueue 丢下后续帧且无 denied 观测。
-      this.denied = { reason: 'gate-error', message: `Gate staging failed: ${errorMessage(error)}` };
+      this.setDenied('gate-error', `Gate staging failed: ${errorMessage(error)}`);
       return;
     }
     if (staged.status === 'denied-blocked') {
-      this.denied = { reason: 'blocked', message: 'Proposal blocked by gate' };
+      this.setDenied('blocked', 'Proposal blocked by gate');
       return;
     }
     if (staged.status === 'denied-user-lock') {
-      this.denied = { reason: 'user-lock', message: 'Zone is locked by user' };
+      this.setDenied('user-lock', 'Zone is locked by user');
       return;
     }
     this.denied = null;
@@ -258,13 +262,13 @@ export class GateSurfaceController implements SurfaceController {
       } catch (error) {
         // 单帧隔离同样覆盖 autoCommit：session 的 onEvent 观察者抛错不能
         // 中断 processQueue 丢下后续帧；state 已在 session 内落定，refresh 仍会反映。
-        this.denied = { reason: 'gate-error', message: `Commit failed: ${errorMessage(error)}` };
+        this.setDenied('gate-error', `Commit failed: ${errorMessage(error)}`);
       }
     }
   }
 
   private computeState(): SurfaceState {
-    return {
+    return Object.freeze({
       zone: this.zone,
       applied: this.session.getApplied(this.zone),
       staged: this.session.getStaged(this.zone),
@@ -272,7 +276,7 @@ export class GateSurfaceController implements SurfaceController {
       locked: this.session.isZoneLocked(this.zone),
       queueFrames: this.queue.frameCount,
       resyncRequired: this.queue.resyncRequired,
-    };
+    });
   }
 
   private refresh(): void {

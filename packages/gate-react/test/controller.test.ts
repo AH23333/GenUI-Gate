@@ -371,6 +371,35 @@ describe('订阅', () => {
     controller.ingestFrame(frame(2, 'pass'));
     expect(listener).toHaveBeenCalledTimes(2);
   });
+
+  it('freezes snapshots and denied states so consumer mutation cannot poison state or notification', () => {
+    const { controller } = wired();
+    const listener = vi.fn();
+    controller.subscribe(listener);
+    const initial = controller.getSnapshot();
+    expect(Object.isFrozen(initial)).toBe(true);
+    expect(() => {
+      (initial as { locked: boolean }).locked = true;
+    }).toThrow(TypeError);
+    controller.lock();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().locked).toBe(true);
+
+    const blocking = new GateSurfaceController({
+      zone: 'main',
+      session: new ProposalSession(),
+      evaluate: () => mkGate(node('blocked'), 'block'),
+    });
+    blocking.ingestFrame(frame(1, 'block'));
+    blocking.processQueue();
+    const denied = blocking.getSnapshot().denied;
+    expect(denied).not.toBeNull();
+    expect(Object.isFrozen(denied)).toBe(true);
+    expect(() => {
+      (denied as { message: string }).message = 'forged';
+    }).toThrow(TypeError);
+    expect(blocking.getSnapshot().denied?.message).toBe('Proposal blocked by gate');
+  });
 });
 
 describe('真实 gate 集成', () => {
