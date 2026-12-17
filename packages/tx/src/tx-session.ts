@@ -217,6 +217,22 @@ function assertActionShape(action: TxAction): void {
   }
 }
 
+/** Snapshot a JSON value into session-owned storage (callers may keep mutating their input). */
+function cloneJson<T extends JsonValue>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** Freeze session-owned JSON data recursively so exposed units cannot be mutated in place. */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
 /** 会话词汇条目种类（其余 kind 视为宿主自记条目，重放时跳过但计数） */
 const SESSION_ENTRY_KINDS = new Set([
   'stage',
@@ -741,13 +757,13 @@ export class TxSession {
     this.assertNotMutating('stage');
     // 每次 stage 尝试消费一个 id（denied 尝试也入账——取证链上 txId 无歧义）
     const id = this.allocateTxId();
-    const tx: StagedTx = {
+    const tx: StagedTx = deepFreeze({
       unit: 'single',
       id,
       kind: action.kind,
-      describe: action.describe,
+      describe: cloneJson(action.describe),
       requiresConfirmation: action.requiresConfirmation === true,
-    };
+    });
 
     if (this.locked) {
       this.ledger.append('stage-denied', {
@@ -802,12 +818,12 @@ export class TxSession {
     }
     this.assertNotMutating('stageBatch');
     const id = this.allocateTxId();
-    const tx: StagedBatch = {
+    const tx: StagedBatch = deepFreeze({
       unit: 'batch',
       id,
-      actions: actions.map((action) => ({ kind: action.kind, describe: action.describe })),
+      actions: actions.map((action) => ({ kind: action.kind, describe: cloneJson(action.describe) })),
       requiresConfirmation: actions.some((action) => action.requiresConfirmation === true),
-    };
+    });
 
     if (this.locked) {
       this.ledger.append('stage-denied', {

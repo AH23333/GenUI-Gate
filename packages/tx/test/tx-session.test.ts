@@ -1317,3 +1317,49 @@ describe('TxSession.registerInflight（切片 5：in-flight 取消，KAN-041）'
     for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);
   });
 });
+
+describe('TxSession exposed staged units are immutable snapshots', () => {
+  it('staged unit cannot be mutated to bypass the confirmation gate', async () => {
+    const { action, spies } = makeAction({ kind: 'deploy', requiresConfirmation: true });
+    const session = new TxSession();
+    const result = session.stage(action);
+    expect(result.status).toBe('staged');
+    const staged = session.getStaged()!;
+    expect(Object.isFrozen(staged)).toBe(true);
+    expect(Object.isFrozen(result.tx)).toBe(true);
+    expect(() => {
+      (staged as { requiresConfirmation: boolean }).requiresConfirmation = false;
+    }).toThrow(TypeError);
+    expect(() => {
+      (result.tx as { requiresConfirmation: boolean }).requiresConfirmation = false;
+    }).toThrow(TypeError);
+    const denied = await session.commit();
+    expect(denied.status).toBe('confirmation-required');
+    expect(spies.applyCalls).toBe(0);
+    expect((await session.commit(true)).status).toBe('committed');
+  });
+
+  it('caller mutation of describe after stage cannot alter the staged unit', () => {
+    const describe = { nested: { value: 'original' } };
+    const action: TxAction = { ...makeAction({ kind: 'deploy' }).action, describe };
+    const session = new TxSession();
+    session.stage(action);
+    describe.nested.value = 'mutated';
+    const staged = session.getStaged() as unknown as { describe: { nested: { value: string } } };
+    expect(staged.describe.nested.value).toBe('original');
+  });
+
+  it('batch staged unit is frozen including action entries', () => {
+    const session = new TxSession();
+    const { action } = makeAction({ kind: 'a', requiresConfirmation: true });
+    const result = session.stageBatch([action]);
+    expect(result.status).toBe('staged');
+    const staged = session.getStaged() as unknown as { actions: { kind: string }[] };
+    expect(Object.isFrozen(staged)).toBe(true);
+    expect(Object.isFrozen(staged.actions)).toBe(true);
+    expect(Object.isFrozen(staged.actions[0])).toBe(true);
+    expect(() => {
+      staged.actions[0]!.kind = 'tampered';
+    }).toThrow(TypeError);
+  });
+});
