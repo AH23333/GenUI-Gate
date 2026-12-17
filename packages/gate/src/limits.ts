@@ -91,6 +91,46 @@ interface Frame {
   depth: number;
 }
 
+type OwnRead =
+  | { readonly kind: 'data'; readonly value: unknown }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unreadable' };
+
+function readOwnDataField(target: unknown, key: string): OwnRead {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return { kind: 'unreadable' };
+  }
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
+function pushUnreadable(violations: TraceEntry[], path: string, message: string): void {
+  violations.push({
+    ruleId: 'limits.unreadable-node',
+    severity: 'critical',
+    action: 'block',
+    nodePath: path,
+    message,
+  });
+}
+
 export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
   const violations: TraceEntry[] = [];
   let nodeCount = 0;
@@ -146,8 +186,39 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       });
     }
 
-    for (const [key, value] of Object.entries(node.props)) {
-      const size = propByteSize(value);
+    const propsRead = readOwnDataField(node, 'props');
+    if (propsRead.kind !== 'data' || !isPlainRecord(propsRead.value)) {
+      pushUnreadable(violations, path, `node props at ${path} are not readable own data`);
+      continue;
+    }
+    const slotsRead = readOwnDataField(node, 'slots');
+    if (slotsRead.kind !== 'data' || !isPlainRecord(slotsRead.value)) {
+      pushUnreadable(violations, path, `node slots at ${path} are not readable own data`);
+      continue;
+    }
+    const props = propsRead.value;
+    const slots = slotsRead.value;
+
+    let propKeys: string[];
+    try {
+      propKeys = Object.keys(props);
+    } catch {
+      pushUnreadable(violations, path, `node props keys at ${path} are not readable`);
+      continue;
+    }
+    for (const key of propKeys) {
+      const read = readOwnDataField(props, key);
+      if (read.kind !== 'data') {
+        violations.push({
+          ruleId: 'limits.prop-size',
+          severity: 'critical',
+          action: 'block',
+          nodePath: `${path}.props.${key}`,
+          message: `prop "${key}" is over scan budget, exceeds limit ${limits.maxPropBytes}`,
+        });
+        continue;
+      }
+      const size = propByteSize(read.value as JsonValue);
       if (size > limits.maxPropBytes) {
         violations.push({
           ruleId: 'limits.prop-size',
@@ -159,10 +230,45 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       }
     }
 
-    const slotNames = Object.keys(node.slots);
+    let slotNames: string[];
+    try {
+      slotNames = Object.keys(slots);
+    } catch {
+      pushUnreadable(violations, path, `node slots keys at ${path} are not readable`);
+      continue;
+    }
     let childCount = 0;
+    const resolvedSlots: Array<{ readonly name: string; readonly children: unknown; readonly length: number }> = [];
     for (const slotName of slotNames) {
-      childCount += node.slots[slotName]?.length ?? 0;
+      const slotRead = readOwnDataField(slots, slotName);
+      if (slotRead.kind !== 'data') {
+        pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not an own data property`);
+        continue;
+      }
+      const children = slotRead.value;
+      let isArray: boolean;
+      try {
+        isArray = Array.isArray(children);
+      } catch {
+        pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not readable`);
+        continue;
+      }
+      if (!isArray) {
+        pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not an array`);
+        continue;
+      }
+      const lengthRead = readOwnDataField(children, 'length');
+      if (
+        lengthRead.kind !== 'data' ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        pushUnreadable(violations, path, `slot "${slotName}" length at ${path} is not readable`);
+        continue;
+      }
+      childCount += lengthRead.value;
+      resolvedSlots.push({ name: slotName, children, length: lengthRead.value });
     }
     if (childCount > limits.maxChildrenPerNode) {
       violations.push({
@@ -174,14 +280,19 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       });
     }
 
-    for (let i = slotNames.length - 1; i >= 0; i--) {
-      const slotName = slotNames[i]!;
-      const children = node.slots[slotName]!;
-      for (let j = children.length - 1; j >= 0; j--) {
+    for (let s = resolvedSlots.length - 1; s >= 0; s--) {
+      const slot = resolvedSlots[s]!;
+      for (let j = slot.length - 1; j >= 0; j--) {
+        const childRead = readOwnDataField(slot.children, String(j));
+        const childPath = `${path}/slots.${slot.name}[${j}]`;
+        if (childRead.kind !== 'data') {
+          pushUnreadable(violations, childPath, `slot entry at ${childPath} is not an own data property`);
+          continue;
+        }
         stack.push({
           kind: 'enter',
-          node: children[j]!,
-          path: `${path}/slots.${slotName}[${j}]`,
+          node: childRead.value as IRNode,
+          path: childPath,
           depth: depth + 1,
         });
       }

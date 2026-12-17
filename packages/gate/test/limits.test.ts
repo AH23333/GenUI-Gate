@@ -193,4 +193,70 @@ describe('checkLimits', () => {
     const violations = checkLimits(irWithDeep, DEFAULT_LIMITS);
     expect(violations[0]!.nodePath.startsWith('<root>/slots.header[0]')).toBe(true);
   });
+
+  it('fails closed on hostile node/prop/slot accessors and revoked proxies without running getters', () => {
+    let reads = 0;
+    const hostileNode = { id: 'a', type: 'Text', slots: {} } as unknown as Record<string, unknown>;
+    Object.defineProperty(hostileNode, 'props', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { content: 'ok' };
+      },
+    });
+    const nodeViolations = checkLimits(hostileNode as unknown as IRNode, DEFAULT_LIMITS);
+    expect(nodeViolations.some((v) => v.action === 'block')).toBe(true);
+    expect(reads).toBe(0);
+
+    const hostileProp: Record<string, unknown> = {};
+    Object.defineProperty(hostileProp, 'content', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    const propViolations = checkLimits(
+      { id: 'b', type: 'Text', props: hostileProp, slots: {} } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(propViolations.some((v) => v.ruleId === 'limits.prop-size' && v.action === 'block')).toBe(true);
+    expect(reads).toBe(0);
+
+    const hostileSlots: Record<string, IRNode[]> = {};
+    Object.defineProperty(hostileSlots, 'default', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [leaf('c')];
+      },
+    });
+    const slotViolations = checkLimits(
+      { id: 'c', type: 'Column', props: {}, slots: hostileSlots } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(slotViolations.some((v) => v.action === 'block')).toBe(true);
+    expect(reads).toBe(0);
+
+    const hostileChildren: IRNode[] = [];
+    Object.defineProperty(hostileChildren, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return leaf('c');
+      },
+    });
+    hostileChildren.length = 1;
+    const childrenViolations = checkLimits(
+      { id: 'd', type: 'Column', props: {}, slots: { default: hostileChildren } } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(childrenViolations.some((v) => v.action === 'block')).toBe(true);
+    expect(reads).toBe(0);
+
+    const revoked = Proxy.revocable(leaf('e'), {});
+    revoked.revoke();
+    const revokedViolations = checkLimits(revoked.proxy, DEFAULT_LIMITS);
+    expect(revokedViolations.some((v) => v.action === 'block')).toBe(true);
+  });
 });
