@@ -66,7 +66,12 @@ export function IrNodesView({ nodes }: IrNodesViewProps): ReactElement {
   return (
     <>
       {nodes.map((node, index) => (
-        <IrNodeView key={isRenderableIrNode(node) ? node.id : `skipped-${index}`} node={node} />
+        // A2UI 共享组件经 adapter 展开为同一 id 的多份 IRNode，同一父节点的多个
+        // 槽位被合并进一个数组渲染；key 追加槽位内下标避免 React 重复 key 冲突。
+        <IrNodeView
+          key={`${isRenderableIrNode(node) ? node.id : 'skipped'}-${index}`}
+          node={node}
+        />
       ))}
     </>
   );

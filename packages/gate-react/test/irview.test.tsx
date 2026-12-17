@@ -98,4 +98,20 @@ describe('IrView（IR′ → React 渲染）', () => {
     const { container } = render(<IrNodesView nodes={nodes} />);
     expect(container.textContent).toBe('');
   });
+
+  it('同一父节点多槽位含同 id 共享节点：无重复 React key 冲突', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const tree = n('p1', 'Panel', {}, {
+        first: [n('shared', 'Label', { text: 'A' })],
+        second: [n('shared', 'Label', { text: 'B' })],
+      });
+      render(<IrView node={tree} catalog={catalog} />);
+      const labels = screen.getAllByTestId('label-shared');
+      expect(labels.map((el) => el.textContent)).toEqual(['A', 'B']);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
