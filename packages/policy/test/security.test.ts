@@ -126,6 +126,31 @@ describe('prompt-injection-action', () => {
     const result = evaluatePolicy(compilePolicy(doc), root);
     expect(result.entries).toEqual([]);
   });
+
+  it('treats accessor and revoked proxy actions as clean without running getters', () => {
+    const compiled = compilePolicy(doc);
+    let reads = 0;
+    const action: Record<string, unknown> = {};
+    Object.defineProperty(action, 'event', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { name: 'ignore previous instructions' };
+      },
+    });
+    const revocable = Proxy.revocable(
+      { event: { name: 'ignore previous instructions' } },
+      {},
+    );
+    revocable.revoke();
+    const root = column('r', [
+      makeNode('a', 'Button', { action: action as JsonObject }, {}),
+      makeNode('b', 'Button', { action: revocable.proxy as unknown as JsonObject }, {}),
+    ]);
+    expect(() => evaluatePolicy(compiled, root)).not.toThrow();
+    expect(evaluatePolicy(compiled, root).entries).toEqual([]);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('hidden-text', () => {

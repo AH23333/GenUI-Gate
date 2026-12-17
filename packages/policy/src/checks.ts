@@ -50,8 +50,33 @@ export function parseHeadingLevel(text: string): number | null {
   return match[1]!.length;
 }
 
+function isArrayValue(value: unknown): boolean {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !isArrayValue(value);
+}
+
+/** 读取自有数据描述符的 value；缺省、访问器或 hostile Proxy 一律视为不可读。 */
+function ownDataValue(target: object, key: PropertyKey): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    return undefined;
+  }
+  return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+}
+
+function arrayLength(value: unknown): number | null {
+  if (!isArrayValue(value)) return null;
+  const length = ownDataValue(value as object, 'length');
+  return typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 ? length : null;
 }
 
 /** landmark 判定用的 role 读取：accessibility.role 字符串（小写宽容），非字符串 = null */
@@ -321,10 +346,27 @@ function actionContainsInjection(action: Record<string, unknown>): boolean {
     const value = stack.pop();
     if (typeof value === 'string') {
       if (value !== '' && containsPromptInjection(value)) return true;
-    } else if (Array.isArray(value)) {
-      for (const item of value) stack.push(item);
+    } else if (isArrayValue(value)) {
+      const length = arrayLength(value);
+      if (length === null) continue;
+      // 视图与动作载荷只按自有数据描述符读取：不触发下标访问器，也不对
+      // revoked Proxy 抛 TypeError；单次推入按预算截断，避免超长稀疏数组占内存。
+      const start = Math.max(0, length - ACTION_SCAN_BUDGET);
+      for (let i = start; i < length; i += 1) {
+        const item = ownDataValue(value as object, String(i));
+        if (item !== undefined) stack.push(item);
+      }
     } else if (isPlainObject(value)) {
-      for (const key of Object.keys(value)) stack.push(value[key]);
+      let keys: string[];
+      try {
+        keys = Object.keys(value);
+      } catch {
+        continue;
+      }
+      for (const key of keys) {
+        const item = ownDataValue(value, key);
+        if (item !== undefined) stack.push(item);
+      }
     }
   }
   return false;
@@ -430,11 +472,11 @@ export const BUILTIN_CHECKS: CheckRegistry = {
   'choice-empty': (node: IRNode): boolean => {
     if (node.type !== 'ChoicePicker') return false;
     const options = node.props['options'] ?? node.props['choices'];
-    return Array.isArray(options) && options.length === 0;
+    return arrayLength(options) === 0;
   },
   'tabs-empty': (node: IRNode): boolean => {
     if (node.type !== 'Tabs') return false;
     const tabs = node.props['tabs'];
-    return Array.isArray(tabs) && tabs.length === 0;
+    return arrayLength(tabs) === 0;
   },
 };
