@@ -102,6 +102,19 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     ]);
   });
 
+  it('eventLimit：NaN 不显示事件，小数向下取整', () => {
+    const metrics = drive(staged(1, 'pass'), committed(1, true), staged(2, 'pass'));
+    render(<DevtoolsPanel snapshot={metrics.snapshot()} eventLimit={Number.NaN} />);
+    expect(document.querySelectorAll('[data-testid="devtools-events"] li')).toHaveLength(0);
+    cleanup();
+    render(<DevtoolsPanel snapshot={metrics.snapshot()} eventLimit={2.9} />);
+    const items = [...document.querySelectorAll('[data-testid="devtools-events"] li')];
+    expect(items.map((li) => li.textContent)).toEqual([
+      '#3 staged [main] p2 · pass',
+      '#2 committed [main] p1 · user-confirmed',
+    ]);
+  });
+
   it('多 zone：zones 字典序块 + 全局聚合块并存', () => {
     const metrics = new SessionMetrics();
     metrics.onEvent({ kind: 'staged', zone: 'beta', proposalId: 'p1', seq: 1, verdict: 'pass' });

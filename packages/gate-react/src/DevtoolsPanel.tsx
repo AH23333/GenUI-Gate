@@ -131,9 +131,15 @@ function ReportBlock({ report, testPrefix }: { readonly report: ZoneReport; read
   );
 }
 
+function eventWindow(log: readonly EventLogEntry[], eventLimit: number | undefined): readonly EventLogEntry[] {
+  if (eventLimit === undefined) return log;
+  const limit = Number.isNaN(eventLimit) ? 0 : Math.max(0, Math.floor(eventLimit));
+  return log.slice(Math.max(0, log.length - limit));
+}
+
 export function DevtoolsPanel({ snapshot, surface = null, eventLimit }: DevtoolsPanelProps): ReactElement {
   const log = snapshot.eventLog;
-  const bounded = eventLimit === undefined ? log : log.slice(Math.max(0, log.length - eventLimit));
+  const bounded = eventWindow(log, eventLimit);
   // 最新在前（devtools 惯例；eventLog 存储序为最旧在前）
   const recent = [...bounded].reverse();
   return (
