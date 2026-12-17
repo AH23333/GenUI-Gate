@@ -1152,10 +1152,17 @@ export class TxSession {
 
   /** 取消一个已提交单元的全部 inflight 令牌（abort 全部 + 清空 + 返回计数） */
   private cancelInflight(slot: CommittedSlot): number {
-    const count = slot.inflight.length;
-    for (const token of slot.inflight) token.abort();
-    slot.inflight.length = 0;
-    return count;
+    const tokens = slot.inflight.splice(0, slot.inflight.length);
+    // Best-effort: a throwing host abort() must not block compensation or
+    // leave the remaining in-flight requests registered forever.
+    for (const token of tokens) {
+      try {
+        token.abort();
+      } catch {
+        // Keep cancelling the rest; rollback proceeds regardless.
+      }
+    }
+    return tokens.length;
   }
 
   /** commit/rollback 互斥把门（单写者；进行中再入 = 宿主 bug，fail-loud） */

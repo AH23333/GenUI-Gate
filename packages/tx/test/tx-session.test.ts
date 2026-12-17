@@ -1316,6 +1316,32 @@ describe('TxSession.registerInflight（切片 5：in-flight 取消，KAN-041）'
     const golden = await run();
     for (let i = 0; i < 50; i++) expect(await run()).toBe(golden);
   });
+
+  it('throwing abort() on one inflight token does not block rollback compensation', async () => {
+    const calls: string[] = [];
+    const { action } = makeAction({ kind: 'a', callLog: calls, label: 'a' });
+    const session = new TxSession();
+    session.stage(action);
+    await session.commit();
+    const throwing: AbortToken = {
+      abort() {
+        calls.push('abort:throwing');
+        throw new Error('abort failed');
+      },
+    };
+    const healthy: AbortToken = {
+      abort() {
+        calls.push('abort:healthy');
+      },
+    };
+    session.registerInflight('t1', throwing);
+    session.registerInflight('t1', healthy);
+    const result = await session.rollback();
+    expect(result.status).toBe('rolled-back');
+    expect(result.cancelledInflight).toBe(2);
+    expect(calls).toEqual(['apply:a', 'abort:throwing', 'abort:healthy', 'rollback:a']);
+    expect((await session.rollback()).status).toBe('nothing-to-rollback');
+  });
 });
 
 describe('TxSession exposed staged units are immutable snapshots', () => {
