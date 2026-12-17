@@ -288,6 +288,13 @@ describe('community sidecar discipline (fail-loud provenance)', () => {
     expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"capturedAt" must be a non-empty string when present/);
   });
 
+  it('rejects a sidecar capturedAt that is not a real ISO 8601 date (same contract as capture)', () => {
+    for (const capturedAt of ['2026/12/16', '2026-12-1', '2026-02-30', '2026-13-01', '0000-01-01', 'yesterday']) {
+      const io = fakeIo(communityFiles(VALID_SPEC, JSON.stringify({ name: 'x', license: 'MIT', capturedAt })));
+      expect(() => loadCorpus(io, FAKE_ROOTS), capturedAt).toThrow(/"capturedAt" must be an ISO 8601 date \(YYYY-MM-DD\) when present/);
+    }
+  });
+
   it('rejects an empty sidecar license', () => {
     const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"x","license":""}'));
     expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"license" must be a non-empty string/);

@@ -1,5 +1,6 @@
 import { audit } from '../../audit/src/analyze';
 import type { AuditReport } from '../../audit/src/types';
+import { isValidIsoDate } from './capture';
 import type { CorpusSpecimen, SpecimenSource } from './types';
 
 /**
@@ -172,6 +173,9 @@ function parseSidecar(value: unknown, rel: string): SidecarMeta {
   }
   if (capturedAt !== undefined && (typeof capturedAt !== 'string' || capturedAt === '')) {
     throw new Error(`community specimen ${rel}: sidecar "capturedAt" must be a non-empty string when present`);
+  }
+  if (capturedAt !== undefined && !isValidIsoDate(capturedAt)) {
+    throw new Error(`community specimen ${rel}: sidecar "capturedAt" must be an ISO 8601 date (YYYY-MM-DD) when present`);
   }
   return { name, url, license, capturedAt };
 }

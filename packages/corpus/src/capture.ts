@@ -47,7 +47,7 @@ const GROUP_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** True only for a real calendar date in YYYY-MM-DD form (rejects 2026-02-30, 2026-13-01, ...). */
-function isValidIsoDate(value: string): boolean {
+export function isValidIsoDate(value: string): boolean {
   if (!DATE_RE.test(value)) return false;
   const year = Number(value.slice(0, 4));
   const month = Number(value.slice(5, 7));
