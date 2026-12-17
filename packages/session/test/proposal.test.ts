@@ -232,6 +232,57 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
   });
 
+  it('reads gate result fields via own data descriptors without running getters', () => {
+    const { session, events } = newSession();
+    let reads = 0;
+
+    const accessorVerdict: Record<string, unknown> = { ir: T1, trace: [] };
+    Object.defineProperty(accessorVerdict, 'verdict', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'pass';
+      },
+    });
+    expect(() => session.stage('z', accessorVerdict as unknown as GateResult, { agentRequest: 'auto' })).toThrow(
+      RangeError,
+    );
+
+    const accessorTrace: Record<string, unknown> = { ir: T1, verdict: 'pass' };
+    Object.defineProperty(accessorTrace, 'trace', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    expect(() => session.stage('z', accessorTrace as unknown as GateResult, { agentRequest: 'auto' })).toThrow(
+      RangeError,
+    );
+
+    const traceEntries: unknown[] = [];
+    Object.defineProperty(traceEntries, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { ruleId: 'r', severity: 'info', action: 'pass', nodePath: '<root>', message: 'x' };
+      },
+    });
+    const entryAccessorGate = { ir: T1, verdict: 'pass', trace: traceEntries };
+    expect(() => session.stage('z', entryAccessorGate as unknown as GateResult, { agentRequest: 'auto' })).toThrow(
+      RangeError,
+    );
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => session.stage('z', revoked as unknown as GateResult, { agentRequest: 'auto' })).toThrow(
+      RangeError,
+    );
+    expect(reads).toBe(0);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);

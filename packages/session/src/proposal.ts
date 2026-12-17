@@ -1,7 +1,7 @@
 import type { GateResult, TraceEntry } from '@genui/gate';
 import { specHash } from '@genui/ir';
 import { TxLedger } from '@genui/tx';
-import type { JsonValue } from '@genui/ir';
+import type { IRNode, JsonValue } from '@genui/ir';
 import type { TxLedgerEntry } from '@genui/tx';
 import { arbitrate } from './arbitration';
 import type { ArbitrationRequest, ArbitrationResult, ConfirmationPolicy } from './arbitration';
@@ -30,14 +30,14 @@ interface ZoneState {
   inflight: AbortToken[];
 }
 
-type RequestRead =
+type OwnRead =
   | { kind: 'data'; value: unknown }
   | { kind: 'missing' }
   | { kind: 'unreadable' };
 
-function readRequestField(request: object, key: string): RequestRead {
+function readOwnField(record: object, key: string): OwnRead {
   try {
-    const descriptor = Object.getOwnPropertyDescriptor(request, key);
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
     if (descriptor === undefined) return { kind: 'missing' };
     if (!('value' in descriptor)) return { kind: 'unreadable' };
     return { kind: 'data', value: descriptor.value };
@@ -54,7 +54,7 @@ function snapshotArbitrationRequest(request: ArbitrationRequest): ArbitrationReq
     agentRequest?: ConfirmationPolicy;
   } = {};
   for (const key of ['userPreference', 'platformPolicy', 'agentRequest'] as const) {
-    const read = readRequestField(request, key);
+    const read = readOwnField(request, key);
     if (read.kind === 'unreadable') {
       throw new RangeError(`arbitration request.${key} must be an own data property`);
     }
@@ -63,6 +63,36 @@ function snapshotArbitrationRequest(request: ArbitrationRequest): ArbitrationReq
     }
   }
   return snapshot;
+}
+
+function snapshotTraceEntries(raw: unknown): TraceEntry[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) {
+    throw new RangeError('gateResult.trace must be an array');
+  }
+  const lengthRead = readOwnField(raw as object, 'length');
+  if (
+    lengthRead.kind !== 'data' ||
+    typeof lengthRead.value !== 'number' ||
+    !Number.isSafeInteger(lengthRead.value) ||
+    lengthRead.value < 0
+  ) {
+    throw new RangeError('gateResult.trace must have a valid array length');
+  }
+  const trace: TraceEntry[] = [];
+  for (let i = 0; i < lengthRead.value; i++) {
+    const read = readOwnField(raw as object, String(i));
+    if (read.kind !== 'data') {
+      throw new RangeError('gateResult.trace entries must be own data properties');
+    }
+    trace.push(read.value as TraceEntry);
+  }
+  return trace;
 }
 
 /** 仲裁轨迹 → gate TraceEntry（v2 §9.2「结果进 trace」：统一由 trace 渲染，禁 LLM 解释） */
@@ -145,28 +175,42 @@ export class ProposalSession {
       this.emit({ kind: 'stage-denied', zone, reason: 'user-lock', seq: this.nextSeq });
       return { status: 'denied-user-lock', proposal: null, abortedPreviousId: null, arbitration };
     }
-    const verdict: unknown =
-      gateResult !== null && typeof gateResult === 'object'
-        ? (gateResult as { verdict?: unknown }).verdict
-        : undefined;
+    let verdict: unknown = undefined;
+    if (gateResult !== null && typeof gateResult === 'object') {
+      const verdictRead = readOwnField(gateResult, 'verdict');
+      if (verdictRead.kind === 'unreadable') {
+        throw new RangeError('gateResult.verdict must be an own data property');
+      }
+      if (verdictRead.kind === 'data') verdict = verdictRead.value;
+    }
     if (verdict !== 'pass' && verdict !== 'transform' && verdict !== 'requireApproval' && verdict !== 'block') {
       // 未知 verdict 不能落到「既非 block 也非 requireApproval」的默认分支：
       // 拼写错误（如 'REQUIRE_APPROVAL'）会绕过 commit 的确认把门。
       throw new RangeError(`gateResult.verdict must be pass, transform, requireApproval, or block; got ${String(verdict)}`);
     }
-    if (gateResult.verdict === 'block') {
+    if (verdict === 'block') {
       this.emit({ kind: 'stage-denied', zone, reason: 'blocked', seq: this.nextSeq });
       return { status: 'denied-blocked', proposal: null, abortedPreviousId: null, arbitration };
     }
+    const irRead = readOwnField(gateResult as object, 'ir');
+    if (irRead.kind === 'unreadable') {
+      throw new RangeError('gateResult.ir must be an own data property');
+    }
+    const irPrime = (irRead.kind === 'data' ? irRead.value : undefined) as IRNode;
+    const traceRead = readOwnField(gateResult as object, 'trace');
+    if (traceRead.kind === 'unreadable') {
+      throw new RangeError('gateResult.trace must be an own data property');
+    }
+    const baseTrace = snapshotTraceEntries(traceRead.kind === 'data' ? traceRead.value : undefined);
 
     // 单写者：同 zone 至多一个 staged——新提案到达 → 旧提案 aborted（v2 §9.1）。
     // 先完成所有可失败计算（specHash/diffTrees/事件组装），再改状态并发事件：
     // 否则非法 gateResult（非 JSON IR / 畸形 IR 形状）抛错时已经发出 staged-aborted
     // 且旧 staged 仍在，状态机与事件流/取证账本不一致。
     const baseline = this.currentApplied(state)?.irPrime ?? null;
-    const irPrimeHash = specHash(gateResult.ir);
-    const diff = diffTrees(baseline, gateResult.ir);
-    const trace = [...gateResult.trace, ...arbitrationTraceEntries(zone, arbitration)];
+    const irPrimeHash = specHash(irPrime);
+    const diff = diffTrees(baseline, irPrime);
+    const trace = [...baseTrace, ...arbitrationTraceEntries(zone, arbitration)];
     const seq = this.nextSeq;
     // 顶层冻结：确认把门与快照字段是安全边界，调用方拿到 stage/commit 返回值
     // 或 getStaged/getApplied 引用后不得篡改 verdict/confirmation/committedSeq
@@ -175,9 +219,9 @@ export class ProposalSession {
       id: `p${seq}`,
       zone,
       seq,
-      irPrime: gateResult.ir,
+      irPrime,
       irPrimeHash,
-      verdict: gateResult.verdict,
+      verdict,
       trace,
       arbitration,
       confirmation: arbitration.confirmation,
