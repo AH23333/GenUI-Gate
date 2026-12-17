@@ -75,6 +75,22 @@ describe('checkWhitelist', () => {
   it('treats an empty catalog as rejecting everything', () => {
     expect(checkWhitelist(leaf('x', 'Text'), {})).toHaveLength(1);
   });
+
+  it('detects slot cycles instead of looping forever and does not flag shared DAG nodes', () => {
+    const a = leaf('a', 'Row');
+    a.slots = { default: [a] };
+    const cyclic = checkWhitelist(a, catalog);
+    expect(cyclic).toHaveLength(1);
+    expect(cyclic[0]).toMatchObject({
+      ruleId: 'limits.tree-cycle',
+      severity: 'critical',
+      action: 'block',
+      nodePath: '<root>/slots.default[0]',
+    });
+    const shared = leaf('shared', 'Text');
+    const dag: IRNode = { id: 'root', type: 'Row', props: {}, slots: { default: [shared, shared] } };
+    expect(checkWhitelist(dag, catalog)).toEqual([]);
+  });
 });
 
 describe('gate integration (whitelist stage)', () => {
