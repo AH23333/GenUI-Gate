@@ -474,6 +474,60 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     const badCatalog: Catalog = { X: { propsSchema: { pattern: '^a' } as unknown as JsonSchemaSubset } };
     expect(() => gate(leaf('x', 'X', {}), { catalog: badCatalog })).toThrow(SchemaManifestError);
   });
+
+  it('fails closed on hostile node and slot descriptors without running getters', () => {
+    const catalog: Catalog = { Text: { propsSchema: { type: 'object' } } };
+    let reads = 0;
+
+    const propGetter: Record<string, unknown> = { id: 'r', type: 'Text', slots: {} };
+    Object.defineProperty(propGetter, 'props', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    const propViolations = checkSchema(propGetter as unknown as IRNode, catalog);
+    expect(propViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
+
+    const slotsGetter: Record<string, unknown> = { id: 'r2', type: 'Text', props: {} };
+    Object.defineProperty(slotsGetter, 'slots', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    const slotsViolations = checkSchema(slotsGetter as unknown as IRNode, catalog);
+    expect(slotsViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
+
+    const children: unknown[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return leaf('child', 'Text', {});
+      },
+    });
+    const childGetter: IRNode = {
+      id: 'r3',
+      type: 'Text',
+      props: {},
+      slots: { default: children as IRNode[] },
+    };
+    const childViolations = checkSchema(childGetter, catalog);
+    expect(
+      childViolations.some(
+        (v) => v.ruleId === 'limits.unreadable-node' && v.nodePath === '<root>/slots.default[0]',
+      ),
+    ).toBe(true);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedViolations = checkSchema(revoked as unknown as IRNode, catalog);
+    expect(revokedViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('deep-test properties (fast-check, >=100 runs)', () => {

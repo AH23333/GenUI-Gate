@@ -91,6 +91,58 @@ describe('checkWhitelist', () => {
     const dag: IRNode = { id: 'root', type: 'Row', props: {}, slots: { default: [shared, shared] } };
     expect(checkWhitelist(dag, catalog)).toEqual([]);
   });
+
+  it('fails closed on hostile node and slot descriptors without running getters', () => {
+    let reads = 0;
+    const typeGetter: Record<string, unknown> = { id: 'r', props: {}, slots: {} };
+    Object.defineProperty(typeGetter, 'type', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'Text';
+      },
+    });
+    const typeViolations = checkWhitelist(typeGetter as unknown as IRNode, catalog);
+    expect(typeViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
+
+    const slotsGetter: Record<string, unknown> = { id: 'r2', type: 'Text', props: {} };
+    Object.defineProperty(slotsGetter, 'slots', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    const slotsViolations = checkWhitelist(slotsGetter as unknown as IRNode, catalog);
+    expect(slotsViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
+
+    const children: unknown[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return leaf('child', 'Text');
+      },
+    });
+    const childGetter: IRNode = {
+      id: 'r3',
+      type: 'Text',
+      props: {},
+      slots: { default: children as IRNode[] },
+    };
+    const childViolations = checkWhitelist(childGetter, catalog);
+    expect(
+      childViolations.some(
+        (v) => v.ruleId === 'limits.unreadable-node' && v.nodePath === '<root>/slots.default[0]',
+      ),
+    ).toBe(true);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedViolations = checkWhitelist(revoked as unknown as IRNode, catalog);
+    expect(revokedViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('gate integration (whitelist stage)', () => {

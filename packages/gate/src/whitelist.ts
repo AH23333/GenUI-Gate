@@ -8,6 +8,33 @@ interface Frame {
   path: string;
 }
 
+interface OwnField {
+  ok: boolean;
+  present: boolean;
+  value: unknown;
+}
+
+function readOwnField(record: object, key: string): OwnField {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { ok: true, present: false, value: undefined };
+    if (!('value' in descriptor)) return { ok: false, present: true, value: undefined };
+    return { ok: true, present: true, value: descriptor.value };
+  } catch {
+    return { ok: false, present: true, value: undefined };
+  }
+}
+
+function unreadableNodeTrace(path: string, detail: string): TraceEntry {
+  return {
+    ruleId: 'limits.unreadable-node',
+    severity: 'critical',
+    action: 'block',
+    nodePath: path,
+    message: `node at ${path} is unreadable (${detail})`,
+  };
+}
+
 export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
   const violations: TraceEntry[] = [];
   const onPath = new Set<IRNode>();
@@ -20,6 +47,10 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
       continue;
     }
     const { node, path } = frame;
+    if (node === null || typeof node !== 'object') {
+      violations.push(unreadableNodeTrace(path, 'node must be an object'));
+      continue;
+    }
     if (onPath.has(node)) {
       violations.push({
         ruleId: 'limits.tree-cycle',
@@ -30,22 +61,78 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
       });
       continue;
     }
+    const typeRead = readOwnField(node, 'type');
+    if (!typeRead.ok || !typeRead.present || typeof typeRead.value !== 'string') {
+      violations.push(unreadableNodeTrace(path, 'invalid component type descriptor'));
+      continue;
+    }
+    const slotsRead = readOwnField(node, 'slots');
+    if (
+      !slotsRead.ok ||
+      !slotsRead.present ||
+      typeof slotsRead.value !== 'object' ||
+      slotsRead.value === null
+    ) {
+      violations.push(unreadableNodeTrace(path, 'unreadable slots descriptor'));
+      continue;
+    }
     onPath.add(node);
     stack.push({ kind: 'exit', node, path });
-    if (!Object.hasOwn(catalog, node.type)) {
+    const componentType = typeRead.value;
+    if (!Object.hasOwn(catalog, componentType)) {
       violations.push({
         ruleId: 'whitelist.unknown-component',
         severity: 'critical',
         action: 'block',
         nodePath: path,
-        message: `component type "${node.type}" is not in the catalog whitelist`,
+        message: `component type "${componentType}" is not in the catalog whitelist`,
       });
     }
 
-    for (const slotName of Object.keys(node.slots)) {
-      const children = node.slots[slotName]!;
-      for (let i = children.length - 1; i >= 0; i--) {
-        stack.push({ kind: 'enter', node: children[i]!, path: `${path}/slots.${slotName}[${i}]` });
+    const slots = slotsRead.value;
+    let slotNames: string[];
+    try {
+      slotNames = Object.keys(slots);
+    } catch {
+      violations.push(unreadableNodeTrace(path, 'unreadable slot names'));
+      continue;
+    }
+    for (const slotName of slotNames) {
+      const slotRead = readOwnField(slots, slotName);
+      if (!slotRead.ok || !slotRead.present) {
+        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'unreadable slot descriptor'));
+        continue;
+      }
+      const children = slotRead.value;
+      let isArray = false;
+      try {
+        isArray = Array.isArray(children);
+      } catch {
+        isArray = false;
+      }
+      if (!isArray) {
+        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot value must be an array'));
+        continue;
+      }
+      const lengthRead = readOwnField(children as object, 'length');
+      if (
+        !lengthRead.ok ||
+        !lengthRead.present ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
+        continue;
+      }
+      for (let i = lengthRead.value - 1; i >= 0; i--) {
+        const childPath = `${path}/slots.${slotName}[${i}]`;
+        const childRead = readOwnField(children as object, String(i));
+        if (!childRead.ok || !childRead.present) {
+          violations.push(unreadableNodeTrace(childPath, 'unreadable child descriptor'));
+          continue;
+        }
+        stack.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
       }
     }
   }
