@@ -166,6 +166,20 @@ describe('corpus CLI', () => {
     }
   });
 
+  it('reports a clean error (exit 1) when build output cannot be written', () => {
+    const t = makeIo();
+    const failingIo: CliIo = {
+      ...t.io,
+      write: () => {
+        throw new Error('EACCES: permission denied');
+      },
+    };
+    const code = runCorpusCli(failingIo, ROOTS, PATHS, VERSION, ['build']);
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('corpus: cannot write build output: EACCES: permission denied');
+    expect(t.out.join('')).toBe('');
+  });
+
   it('fails loud on a community specimen without a sidecar', () => {
     const t = makeIo();
     t.files.set(toPosix(join(ROOTS.communityRoot, 'rogue.json')), 'garbage');

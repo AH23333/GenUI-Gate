@@ -147,13 +147,19 @@ function runValidate(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpeci
 }
 
 function runBuild(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpecimen[]): number {
-  io.write(paths.manifestPath, renderManifestJson(buildManifest(specimens)));
-  const files = buildSite(specimens);
-  for (const file of files) {
-    io.write(`${paths.distDir}/${file.path}`, file.content);
+  try {
+    io.write(paths.manifestPath, renderManifestJson(buildManifest(specimens)));
+    const files = buildSite(specimens);
+    for (const file of files) {
+      io.write(`${paths.distDir}/${file.path}`, file.content);
+    }
+    io.stdout(`${specimens.length} specimen(s) -> manifest.json + ${files.length} site file(s) under ${paths.distDir}\n`);
+    return 0;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    io.stderr(`corpus: cannot write build output: ${detail}\n`);
+    return 1;
   }
-  io.stdout(`${specimens.length} specimen(s) -> manifest.json + ${files.length} site file(s) under ${paths.distDir}\n`);
-  return 0;
 }
 
 const CAPTURE_FLAGS = ['--name', '--license', '--url', '--captured-at', '--group', '--out'] as const;
