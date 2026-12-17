@@ -75,9 +75,25 @@ function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | und
   return merged as T;
 }
 
+const LIMIT_KEYS: readonly (keyof Limits)[] = ['maxDepth', 'maxNodes', 'maxChildrenPerNode', 'maxPropBytes'];
+const BUDGET_KEYS: readonly (keyof Budgets)[] = ['maxTextLength', 'maxListLength'];
+
+function assertFiniteNonNegative(name: string, value: number): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new RangeError(`gate: ${name} must be a finite non-negative number`);
+  }
+}
+
+function assertLimitsAndBudgets(limits: Limits, budgets: Budgets): void {
+  // 非有限值（NaN/Infinity）会让 `size > limit` 恒为 false，静默关闭限制检查（fail-open）。
+  for (const key of LIMIT_KEYS) assertFiniteNonNegative(`limits.${key}`, limits[key]);
+  for (const key of BUDGET_KEYS) assertFiniteNonNegative(`budget.${key}`, budgets[key]);
+}
+
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, options.limits);
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, options.budget);
+  assertLimitsAndBudgets(limits, budgets);
   const trace: TraceEntry[] = checkLimits(ir, limits);
   if (options.catalog !== undefined) {
     validateCatalog(options.catalog);

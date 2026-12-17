@@ -98,6 +98,20 @@ describe('gate', () => {
     expect(list.trace.some((entry) => entry.ruleId === 'budget.list-length')).toBe(true);
   });
 
+  it('rejects non-finite or negative limit/budget overrides fail-loud instead of disabling checks', () => {
+    const ir = sampleTree();
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '10', null]) {
+      expect(() => gate(ir, { limits: { maxDepth: bad } as unknown as Partial<Limits> })).toThrow(RangeError);
+      expect(() => gate(ir, { limits: { maxNodes: bad } as unknown as Partial<Limits> })).toThrow(RangeError);
+      expect(() => gate(ir, { budget: { maxTextLength: bad } as unknown as Partial<Budgets> })).toThrow(
+        RangeError,
+      );
+      expect(() => gate(ir, { budget: { maxListLength: bad } as unknown as Partial<Budgets> })).toThrow(RangeError);
+    }
+    expect(gate(ir, { limits: { maxDepth: 0 } }).verdict).toBe('block');
+    expect(gate(ir, { limits: { maxDepth: 32 }, budget: { maxTextLength: 100 } }).verdict).toBe('pass');
+  });
+
   it('is deterministic for identical input', () => {
     const ir = sampleTree();
     const first = gate(ir);
