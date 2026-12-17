@@ -156,8 +156,12 @@ export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpc
   // Notifications (no id member) never get a reply, even when malformed.
   if (!('id' in message)) return undefined;
   const rawId: unknown = message['id'];
-  if (rawId !== null && typeof rawId !== 'string' && typeof rawId !== 'number') {
-    return errorResponse(null, INVALID_REQUEST, 'Invalid Request: id must be a string, number, or null');
+  if (
+    rawId !== null &&
+    typeof rawId !== 'string' &&
+    !(typeof rawId === 'number' && Number.isFinite(rawId))
+  ) {
+    return errorResponse(null, INVALID_REQUEST, 'Invalid Request: id must be a string, finite number, or null');
   }
   const id: JsonRpcId = rawId;
   if (message['jsonrpc'] !== '2.0') {

@@ -710,6 +710,15 @@ describe('handleMcpLine: JSON-RPC framing', () => {
     expect(res.error.code).toBe(-32600);
   });
 
+  it('rejects non-finite numeric ids (JSON 1e400 overflows to Infinity) with a null id', () => {
+    for (const literal of ['1e400', '-1e400']) {
+      const res = expectError(send(`{"jsonrpc":"2.0","id":${literal},"method":"ping"}`));
+      expect(res.id).toBeNull();
+      expect(res.error.code).toBe(-32600);
+      expect(JSON.stringify(res)).toContain('"id":null');
+    }
+  });
+
   it('echoes string, number, and explicit null ids', () => {
     expect(expectOk(send({ jsonrpc: '2.0', id: 'abc', method: 'ping' })).id).toBe('abc');
     expect(expectOk(send({ jsonrpc: '2.0', id: 12, method: 'ping' })).id).toBe(12);
