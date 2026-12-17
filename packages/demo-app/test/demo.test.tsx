@@ -3,7 +3,10 @@ import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ClosedLoop, createDemoRules, DEMO_SURFACE_ID } from '@genui/proposer-example';
+import type { IRNode } from '@genui/ir';
+import { IrView } from '@genui/gate-react';
 import { LoopBridge } from '../src/bridge';
+import { demoCatalog } from '../src/catalog';
 import { DemoApp } from '../src/DemoApp';
 
 afterEach(cleanup);
@@ -179,5 +182,23 @@ describe('DemoApp（闭环 demo：提议 → Gate → 预览 → 确认 → 回�
     fireEvent.click(document.querySelector('[data-revert]')!);
     expect(screen.getByTestId('demo-empty')).toBeTruthy();
     expect(bridge.getSnapshot().applied).toBeNull();
+  });
+
+  it('Text 组件按自有数据描述符读取 props.text：accessor 不执行 getter', () => {
+    let reads = 0;
+    const props: Record<string, unknown> = {};
+    Object.defineProperty(props, 'text', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'secret';
+      },
+    });
+    const node = { id: 't-hostile', type: 'Text', props, slots: {} } as unknown as IRNode;
+    render(<IrView node={node} catalog={demoCatalog} />);
+    expect(reads).toBe(0);
+    const span = document.querySelector('[data-ir-id="t-hostile"]');
+    expect(span).not.toBeNull();
+    expect(span?.textContent).toBe('');
   });
 });

@@ -25,8 +25,20 @@ function Card({ node, children }: CatalogComponentProps): ReactElement {
   );
 }
 
+function readOwnData(record: unknown, key: string): unknown {
+  if (record === null || typeof record !== 'object') return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined || !('value' in descriptor)) return undefined;
+    return descriptor.value;
+  } catch {
+    return undefined;
+  }
+}
+
 function Text({ node }: CatalogComponentProps): ReactElement {
-  const text = typeof node.props.text === 'string' ? node.props.text : '';
+  const raw = readOwnData(readOwnData(node, 'props'), 'text');
+  const text = typeof raw === 'string' ? raw : '';
   return (
     <span data-ir-id={node.id} className="demo-text">
       {text}
