@@ -205,6 +205,29 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(JSON.parse(leap.files['community-root/agent-run.json.meta.json']!).capturedAt).toBe('2024-02-29');
   });
 
+  it('rejects accessor or revoked-proxy request fields without running getters or writing', () => {
+    let reads = 0;
+    const accessorRequest = makeRequest();
+    Object.defineProperty(accessorRequest, 'file', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        // Validation can see a safe name repeatedly; path construction gets the escape.
+        return reads <= 3 ? 'agent-run.json' : '../escape.json';
+      },
+    });
+    const accessorIo = makeIo();
+    expect(() => captureSpecimen(accessorIo.io, ROOTS, accessorRequest)).toThrow(/own data property/);
+    expect(reads).toBe(0);
+    expect(Object.keys(accessorIo.files)).toEqual([]);
+
+    const revoked = Proxy.revocable(makeRequest(), {});
+    revoked.revoke();
+    const revokedIo = makeIo();
+    expect(() => captureSpecimen(revokedIo.io, ROOTS, revoked.proxy)).toThrow(/own data property/);
+    expect(Object.keys(revokedIo.files)).toEqual([]);
+  });
+
   it('leaves the corpus loadable when the specimen write fails after the sidecar', () => {
     const { io, files } = makeIo();
     const failing: CaptureIo = {

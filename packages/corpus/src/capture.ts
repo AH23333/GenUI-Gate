@@ -76,9 +76,10 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
  * with `captureSpecimenId`.
  */
 export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: CaptureRequest): CaptureResult {
-  validateCaptureRequest(request);
-  const dir = request.group === undefined ? roots.communityRoot : `${roots.communityRoot}/${request.group}`;
-  const specimenPath = `${dir}/${request.file}`;
+  const safeRequest = snapshotCaptureRequest(request);
+  validateCaptureRequest(safeRequest);
+  const dir = safeRequest.group === undefined ? roots.communityRoot : `${roots.communityRoot}/${safeRequest.group}`;
+  const specimenPath = `${dir}/${safeRequest.file}`;
   const sidecarPath = `${specimenPath}.meta.json`;
   if (io.exists(specimenPath)) {
     throw new Error(`capture target already exists: ${specimenPath} (refusing to overwrite; pick another file name or group)`);
@@ -90,13 +91,57 @@ export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: Capt
 // ignored by the loader (isSpecimenFile excludes *.meta.json) and the corpus
 // still loads; the reverse order leaves a specimen without provenance, which
 // breaks every corpus command until manual cleanup.
-  io.write(sidecarPath, renderSidecar(request));
-  io.write(specimenPath, request.raw);
+  io.write(sidecarPath, renderSidecar(safeRequest));
+  io.write(specimenPath, safeRequest.raw);
   return {
     specimenPath,
     sidecarPath,
-    id: captureSpecimenId(request),
-    report: audit(request.raw),
+    id: captureSpecimenId(safeRequest),
+    report: audit(safeRequest.raw),
+  };
+}
+
+function readOwnDataField(
+  request: object,
+  key: keyof CaptureRequest,
+  optional: boolean,
+): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(request, key);
+  } catch {
+    throw new Error(`capture: request.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) {
+    if (optional) return undefined;
+    return undefined;
+  }
+  if (!('value' in descriptor)) {
+    throw new Error(`capture: request.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+/** Snapshot every request field once (own data descriptors only) before validation and writes. */
+function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
+  if (request === null || typeof request !== 'object') {
+    throw new Error('capture: request must be an object');
+  }
+  const raw = readOwnDataField(request, 'raw', false) as string;
+  const file = readOwnDataField(request, 'file', false) as string;
+  const group = readOwnDataField(request, 'group', true);
+  const name = readOwnDataField(request, 'name', false) as string;
+  const license = readOwnDataField(request, 'license', false) as string;
+  const url = readOwnDataField(request, 'url', true);
+  const capturedAt = readOwnDataField(request, 'capturedAt', true);
+  return {
+    raw,
+    file,
+    ...(group !== undefined ? { group: group as string } : {}),
+    name,
+    license,
+    ...(url !== undefined ? { url: url as string } : {}),
+    ...(capturedAt !== undefined ? { capturedAt: capturedAt as string } : {}),
   };
 }
 
