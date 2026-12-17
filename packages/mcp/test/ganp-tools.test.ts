@@ -270,6 +270,14 @@ describe('GANP verify (genui_verify)', () => {
     expect(res.error.message).toContain('over the');
   });
 
+  it('rejects an oversize publicKey with -32602 before key parsing', () => {
+    const oversizeKey = `-----BEGIN PUBLIC KEY-----\n${'A'.repeat(MAX_SPEC_BYTES)}\n-----END PUBLIC KEY-----\n`;
+    const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: oversizeKey });
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.message).toContain('publicKey is');
+    expect(res.error.message).toContain('over the');
+  });
+
   it('rejects a missing publicKey, a bad policy name, and a non-object bundle with -32602', () => {
     const missingKey = callToolError(VERIFY_TOOL_NAME, { bundle });
     expect(missingKey.error.code).toBe(-32602);

@@ -452,6 +452,10 @@ function handleVerifyCall(
       'Invalid params: arguments.publicKey must be a string containing the verification public key (PEM)',
     );
   }
+  const publicKeyBytes = utf8ByteLength(rawPublicKey);
+  if (publicKeyBytes > deps.maxSpecBytes) {
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: publicKey is ${publicKeyBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+  }
   const rawSpec: unknown = argsObj?.['spec'];
   if (rawSpec !== undefined && typeof rawSpec !== 'string') {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.spec must be a string');
