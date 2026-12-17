@@ -176,32 +176,46 @@ export class GateSurfaceController implements SurfaceController {
 
   /** 人工确认（Apply）：commit(confirmed: true) → 指标记 userConfirmed */
   confirm(): CommitResult {
-    const result = this.session.commit(this.zone, { confirmed: true });
-    this.refresh();
-    return result;
+    try {
+      return this.session.commit(this.zone, { confirmed: true });
+    } finally {
+      // Session 先落定状态再回调观察者；onEvent 抛错向上传播时仍必须刷新快照，
+      // 否则快照缓存停留在提交前（applied/staged 与实际 session 脱节）。
+      this.refresh();
+    }
   }
 
   /** 人工拒绝（Discard） */
   abortPreview(): AbortResult {
-    const result = this.session.abort(this.zone);
-    this.refresh();
-    return result;
+    try {
+      return this.session.abort(this.zone);
+    } finally {
+      this.refresh();
+    }
   }
 
   revert(steps = 1): RevertResult {
-    const result = this.session.revert(this.zone, steps);
-    this.refresh();
-    return result;
+    try {
+      return this.session.revert(this.zone, steps);
+    } finally {
+      this.refresh();
+    }
   }
 
   lock(): void {
-    this.session.lockZone(this.zone);
-    this.refresh();
+    try {
+      this.session.lockZone(this.zone);
+    } finally {
+      this.refresh();
+    }
   }
 
   unlock(): void {
-    this.session.unlockZone(this.zone);
-    this.refresh();
+    try {
+      this.session.unlockZone(this.zone);
+    } finally {
+      this.refresh();
+    }
   }
 
   /** 背压后重同步路径：清空帧队列（宿主随后 reset adapter + 全量重放） */

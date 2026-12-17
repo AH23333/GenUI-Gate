@@ -282,6 +282,22 @@ describe('人工确认 / 拒绝 / 回滚', () => {
     expect(committed?.event.kind === 'committed' ? committed.event.userConfirmed : false).toBe(true);
   });
 
+  it('session 观察者抛错时 confirm 仍刷新快照反映已落定状态', () => {
+    const session = new ProposalSession({
+      onEvent: (event) => {
+        if (event.kind === 'committed') throw new Error('observer boom');
+      },
+    });
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+    controller.ingestFrame(frame(1, 'pass'));
+    controller.processQueue();
+    expect(controller.getSnapshot().staged?.irPrime.id).toBe('n1');
+    expect(() => controller.confirm()).toThrow('observer boom');
+    expect(session.getApplied('main')?.irPrime.id).toBe('n1');
+    expect(controller.getSnapshot().applied?.irPrime.id).toBe('n1');
+    expect(controller.getSnapshot().staged).toBeNull();
+  });
+
   it('abortPreview() → 回到无 staged', () => {
     const { controller } = wired();
     controller.ingestFrame(frame(1, 'pass'));
