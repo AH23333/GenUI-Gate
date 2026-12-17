@@ -7,7 +7,7 @@
 
 Agents increasingly emit UI declarations (A2UI and friends) that hosts render directly. Nothing in that pipeline answers: *is this structure sound? how big is it? can it hurt the host? is it accessible?* GenUI Gate answers those questions deterministically — think ESLint + Lighthouse for agent UI, plus a runtime gate: proposals are previewed inert, confirmed, and can be rolled back.
 
-> Status: M1 (embeddable runtime gate). Internal design docs are Chinese for now; English docs land with the 0.x releases.
+> Status: M1 (embeddable runtime gate). English docs: [docs/en/](docs/en/README.md) — [architecture and design](docs/en/ARCHITECTURE.md), [development guide](docs/en/DEVELOPMENT.md).
 
 ![GenUI Gate](site/assets/hero.png)
 
@@ -255,7 +255,7 @@ packages/
    cdn/              @genui/cdn single-file IIFE bundle of the audit pipeline (global GenUIGate; served at /cdn/ on Pages)
 scripts/            bench-gate / bench-session (A6 budget benches)
 site/               landing page + promo assets (GitHub Pages; assets regenerable via packages/e2e/scripts/shoot-assets.mjs)
-docs/               product design, execution log, pitfalls (Chinese for now); docs/gqf/ = GQF standard, docs/ganp/ = GANP protocol (English)
+docs/               product design, execution log, pitfalls (Chinese); docs/en/ = English architecture + development docs; docs/gqf/ = GQF standard, docs/ganp/ = GANP protocol
 ```
 
 ## Development
@@ -264,7 +264,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 1311 tests, incl. property tests + official-corpus goldens
+pnpm test        # 1329 tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop verification — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a JSON Schema catalog from TS Props types (genui-catalog CLI)
@@ -283,7 +283,7 @@ pnpm playground  # in-browser audit playground at http://localhost:4175 (paste a
 - **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens, continuous fuzz harness (deterministic 9-target fuzzing wired into CI).
 - **M2** — public *GenUI accessibility field survey* built with this CLI; a11y rule pack expansion + enforce paths; additional protocol adapters.
 
-Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).
+Architecture and development (English): [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) · [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md). Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).
 
 ## License
 
