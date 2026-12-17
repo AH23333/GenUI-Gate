@@ -129,7 +129,29 @@ interface CycleFrame {
   path: string;
 }
 
-function findSlotCycle(root: IRNode): string | null {
+interface OwnField {
+  ok: boolean;
+  present: boolean;
+  value: unknown;
+}
+
+function readOwnField(record: object, key: string): OwnField {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { ok: true, present: false, value: undefined };
+    if (!('value' in descriptor)) return { ok: false, present: true, value: undefined };
+    return { ok: true, present: true, value: descriptor.value };
+  } catch {
+    return { ok: false, present: true, value: undefined };
+  }
+}
+
+interface SlotCycleResult {
+  cyclePath: string | null;
+  unreadable: { path: string; message: string } | null;
+}
+
+function findSlotCycle(root: IRNode): SlotCycleResult {
   const onPath = new Set<IRNode>();
   const stack: CycleFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
   while (stack.length > 0) {
@@ -138,26 +160,122 @@ function findSlotCycle(root: IRNode): string | null {
       onPath.delete(frame.node);
       continue;
     }
-    if (onPath.has(frame.node)) return frame.path;
-    onPath.add(frame.node);
-    stack.push({ kind: 'exit', node: frame.node, path: frame.path });
-    const slotNames = Object.keys(frame.node.slots);
+    const { node, path } = frame;
+    if (node === null || typeof node !== 'object') {
+      return {
+        cyclePath: null,
+        unreadable: { path, message: `node at ${path} is unreadable (node must be an object)` },
+      };
+    }
+    if (onPath.has(node)) return { cyclePath: path, unreadable: null };
+    const slotsRead = readOwnField(node, 'slots');
+    if (
+      !slotsRead.ok ||
+      !slotsRead.present ||
+      typeof slotsRead.value !== 'object' ||
+      slotsRead.value === null
+    ) {
+      return {
+        cyclePath: null,
+        unreadable: { path, message: `node at ${path} is unreadable (unreadable slots descriptor)` },
+      };
+    }
+    onPath.add(node);
+    stack.push({ kind: 'exit', node, path });
+    const slots = slotsRead.value;
+    let slotNames: string[];
+    try {
+      slotNames = Object.keys(slots);
+    } catch {
+      return {
+        cyclePath: null,
+        unreadable: { path, message: `node at ${path} is unreadable (unreadable slot names)` },
+      };
+    }
     for (let i = slotNames.length - 1; i >= 0; i--) {
       const slotName = slotNames[i]!;
-      const children = frame.node.slots[slotName]!;
-      for (let j = children.length - 1; j >= 0; j--) {
-        stack.push({ kind: 'enter', node: children[j]!, path: `${frame.path}/slots.${slotName}[${j}]` });
+      const slotRead = readOwnField(slots, slotName);
+      if (!slotRead.ok || !slotRead.present) {
+        return {
+          cyclePath: null,
+          unreadable: {
+            path: `${path}/slots.${slotName}`,
+            message: `node at ${path}/slots.${slotName} is unreadable (unreadable slot descriptor)`,
+          },
+        };
+      }
+      const children = slotRead.value;
+      let isArray = false;
+      try {
+        isArray = Array.isArray(children);
+      } catch {
+        isArray = false;
+      }
+      if (!isArray) {
+        return {
+          cyclePath: null,
+          unreadable: {
+            path: `${path}/slots.${slotName}`,
+            message: `node at ${path}/slots.${slotName} is unreadable (slot value must be an array)`,
+          },
+        };
+      }
+      const lengthRead = readOwnField(children as object, 'length');
+      if (
+        !lengthRead.ok ||
+        !lengthRead.present ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        return {
+          cyclePath: null,
+          unreadable: {
+            path: `${path}/slots.${slotName}`,
+            message: `node at ${path}/slots.${slotName} is unreadable (invalid slot length descriptor)`,
+          },
+        };
+      }
+      for (let j = lengthRead.value - 1; j >= 0; j--) {
+        const childPath = `${path}/slots.${slotName}[${j}]`;
+        const childRead = readOwnField(children as object, String(j));
+        if (!childRead.ok || !childRead.present) {
+          return {
+            cyclePath: null,
+            unreadable: {
+              path: childPath,
+              message: `node at ${childPath} is unreadable (unreadable child descriptor)`,
+            },
+          };
+        }
+        stack.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
       }
     }
   }
-  return null;
+  return { cyclePath: null, unreadable: null };
 }
 
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, options.limits);
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, options.budget);
   assertLimitsAndBudgets(limits, budgets);
-  const cyclePath = findSlotCycle(ir);
+  const slotCheck = findSlotCycle(ir);
+  if (slotCheck.unreadable !== null) {
+    return {
+      ir,
+      verdict: 'block',
+      trace: [
+        {
+          ruleId: 'limits.unreadable-node',
+          severity: 'critical',
+          action: 'block',
+          nodePath: slotCheck.unreadable.path,
+          message: slotCheck.unreadable.message,
+        },
+      ],
+    };
+  }
+  const cyclePath = slotCheck.cyclePath;
   if (cyclePath !== null) {
     // 环状 IR 不是树：任由后续 schema/whitelist/policy/budget 遍历会无限循环。
     return {

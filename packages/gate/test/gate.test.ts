@@ -163,6 +163,69 @@ describe('aggregate', () => {
   });
 });
 
+describe('gate hostile IR descriptors', () => {
+  it('blocks hostile slots/children descriptors before traversal without running getters', () => {
+    let reads = 0;
+
+    const slotsGetter: Record<string, unknown> = { id: 'r', type: 'Text', props: {} };
+    Object.defineProperty(slotsGetter, 'slots', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    const slotsResult = gate(slotsGetter as unknown as IRNode);
+    expect(slotsResult.verdict).toBe('block');
+    expect(slotsResult.trace.some((t) => t.ruleId === 'limits.unreadable-node' && t.action === 'block')).toBe(true);
+
+    const children: unknown[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return leaf('child');
+      },
+    });
+    const childGetter: IRNode = {
+      id: 'r2',
+      type: 'Text',
+      props: {},
+      slots: { default: children as IRNode[] },
+    };
+    const childResult = gate(childGetter);
+    expect(childResult.verdict).toBe('block');
+    expect(
+      childResult.trace.some(
+        (t) => t.ruleId === 'limits.unreadable-node' && t.nodePath === '<root>/slots.default[0]',
+      ),
+    ).toBe(true);
+
+    const slotGroupGetter: Record<string, unknown> = { id: 'r3', type: 'Text', props: {}, slots: {} };
+    Object.defineProperty(slotGroupGetter.slots as Record<string, unknown>, 'default', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const slotGroupResult = gate(slotGroupGetter as unknown as IRNode);
+    expect(slotGroupResult.verdict).toBe('block');
+    expect(
+      slotGroupResult.trace.some(
+        (t) => t.ruleId === 'limits.unreadable-node' && t.nodePath === '<root>/slots.default',
+      ),
+    ).toBe(true);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedResult = gate(revoked as unknown as IRNode);
+    expect(revokedResult.verdict).toBe('block');
+    expect(revokedResult.trace.some((t) => t.ruleId === 'limits.unreadable-node')).toBe(true);
+    expect(reads).toBe(0);
+  });
+});
+
 describe('gate property tests', () => {
   it('passes every generated tree within limits', () => {
     fc.assert(
