@@ -110,6 +110,13 @@ describe('playground core: audit over builtin examples', () => {
     const labels = new Set(POLICY_PRESETS.map((preset) => preset.label));
     expect(labels.size).toBe(POLICY_PRESETS.length);
   });
+
+  it('rejects unknown presets instead of compiling a prototype-chain value (__proto__ fail-closed)', () => {
+    for (const preset of ['__proto__', 'constructor', 'toString', 'bogus', '', undefined, null, 42]) {
+      expect(() => runPlaygroundAudit(byId('pass'), preset as never, 'text')).toThrow(RangeError);
+      expect(() => playgroundHtmlReport(byId('pass'), preset as never)).toThrow(RangeError);
+    }
+  });
 });
 
 describe('playground core: single-file HTML report export', () => {
