@@ -41,9 +41,14 @@ const EMPTY_ANCESTORS: ReadonlySet<IRNode> = new Set();
 const IrContext = createContext<IrContextValue | null>(null);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  try {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    // revoked Proxy 等 hostile 值按非 IR 形状 fail-closed（invalid-node）。
+    return false;
+  }
 }
 
 /** 可渲染形状护栏（fail-closed）：缺 type/id 或 props/slots 非普通对象 → 渲染器拒绝（v2 §14 renderer 行） */

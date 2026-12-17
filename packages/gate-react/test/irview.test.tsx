@@ -106,6 +106,29 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip3).toHaveBeenCalledWith('invalid-node', protoSlots);
   });
 
+  it('renderer 行（v2 §14）：revoked Proxy 节点/属性/槽位 → invalid-node 跳过不崩溃', () => {
+    const rootRevocable = Proxy.revocable(n('r1', 'Label', { text: 'x' }), {});
+    rootRevocable.revoke();
+    const propsRevocable = Proxy.revocable({}, {});
+    propsRevocable.revoke();
+    const slotsRevocable = Proxy.revocable({}, {});
+    slotsRevocable.revoke();
+    const cases: unknown[] = [
+      rootRevocable.proxy,
+      { id: 'r2', type: 'Label', props: propsRevocable.proxy, slots: {} },
+      { id: 'r3', type: 'Label', props: {}, slots: slotsRevocable.proxy },
+    ];
+    for (const bad of cases) {
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const { container } = render(<IrView node={bad as IRNode} catalog={catalog} onSkip={onSkip} />);
+      expect(container.textContent).toBe('');
+      expect(onSkip).toHaveBeenCalledTimes(1);
+      expect(onSkip.mock.calls[0]![0]).toBe('invalid-node');
+      expect(onSkip.mock.calls[0]![1]).toBe(bad);
+      cleanup();
+    }
+  });
+
   it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
     const cyclic = n('loop', 'Panel', {}, {});
     cyclic.slots['default'] = [cyclic];
