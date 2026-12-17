@@ -207,6 +207,28 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('--html requires a value');
   });
 
+  it('rejects a missing option value instead of swallowing the following flag', () => {
+    const cases: Array<[string[], string]> = [
+      [['--html', '--json', PASSING_FIXTURE], '--html'],
+      [['--attest', '--attest-out', 'b.json', PASSING_FIXTURE], '--attest'],
+      [['--attest-out', '--json', PASSING_FIXTURE], '--attest-out'],
+      [['--policy', '--json', PASSING_FIXTURE], '--policy'],
+      [['verify', 'b.json', '--key', '--spec', PASSING_FIXTURE], '--key'],
+      [['verify', 'b.json', '--key', 'k.pem', '--spec', '--policy', 'a11y'], '--spec'],
+      [['ledger', 'l.json', '--sign', '--anchor-out', 'a.json'], '--sign'],
+      [['ledger', 'l.json', '--anchor-out', '--key', 'k.pem'], '--anchor-out'],
+    ];
+    for (const [args, flag] of cases) {
+      const io = new RecordingIo();
+      io.readImpl = () => {
+        throw new Error('must not read a file while parsing a malformed option');
+      };
+      expect(runCli(args, io, 'v-test')).toBe(1);
+      expect(io.err[0]).toContain(`${flag} requires a value`);
+      expect(io.writes).toHaveLength(0);
+    }
+  });
+
   it('writes an HTML report next to the text report on stdout', () => {
     const io = new RecordingIo();
     io.readImpl = (path) => readFileSync(path, 'utf8');

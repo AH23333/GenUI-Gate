@@ -232,6 +232,13 @@ Options:
 Exit codes: 0 verified, 1 usage or file I/O error, 2 verification failed.
 `;
 
+/** Read an option value; a following `--flag` is never a value (prevents swallowing options). */
+function optionValue(argv: string[], index: number): string | undefined {
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith('--')) return undefined;
+  return value;
+}
+
 /** Pure CLI core: returns the process exit code, performs no I/O itself. */
 export function runCli(argv: string[], io: CliIo, version: string): number {
   if (argv[0] === 'keygen') return runKeygen(argv.slice(1), io);
@@ -252,7 +259,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     } else if (arg === '--github') {
       github = true;
     } else if (arg === '--html') {
-      const value = argv[i + 1];
+      const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit: --html requires a value (HTML report output path)\n\n${USAGE}`);
         return 1;
@@ -260,7 +267,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       i += 1;
       htmlPath = value;
     } else if (arg === '--attest') {
-      const value = argv[i + 1];
+      const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit: --attest requires a value (signing key PEM path)\n\n${USAGE}`);
         return 1;
@@ -268,7 +275,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       i += 1;
       attestKeyPath = value;
     } else if (arg === '--attest-out') {
-      const value = argv[i + 1];
+      const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit: --attest-out requires a value (attestation bundle output path)\n\n${USAGE}`);
         return 1;
@@ -282,7 +289,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       io.stdout(`${version}\n`);
       return 0;
     } else if (arg === '--policy') {
-      const value = argv[i + 1];
+      const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit: --policy requires a value (builtin pack name or policy file path)\n\n${USAGE}`);
         return 1;
@@ -471,7 +478,7 @@ function runVerify(argv: string[], io: CliIo): number {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
     if (arg === '--key' || arg === '--spec' || arg === '--policy') {
-      const value = argv[i + 1];
+      const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit verify: ${arg} requires a value\n\n${VERIFY_USAGE}`);
         return 1;
@@ -644,7 +651,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
     if (arg === '--key' || arg === '--anchor' || arg === '--sign' || arg === '--anchor-out') {
-      const value = argv[i + 1];
+      const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit ledger: ${arg} requires a value\n\n${LEDGER_USAGE}`);
         return 1;
