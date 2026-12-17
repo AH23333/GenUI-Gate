@@ -28,7 +28,7 @@ function annotation(
   file: string,
   message: string,
 ): string {
-  return `::${level} file=${escapePropertyValue(file)},title=GenUI%20Gate::${escapeCommandData(safeText(message))}`;
+  return `::${level} file=${escapePropertyValue(safeText(file))},title=GenUI%20Gate::${escapeCommandData(safeText(message))}`;
 }
 
 function hitMessage(hit: RuleHit): string {

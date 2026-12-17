@@ -152,4 +152,12 @@ describe('renderGithub', () => {
     expect(out).not.toContain('\u0000');
     expect(out).not.toContain('\u001b');
   });
+
+  it('strips control characters from the file property as well (PIT-008 parity)', () => {
+    const out = renderGithub(blockedReport(), 'evil\u001b[31m\u0000\u0007:name,file.json');
+    expect(out).not.toContain('\u001b');
+    expect(out).not.toContain('\u0000');
+    expect(out).not.toContain('\u0007');
+    expect(out).toContain('file=evil[31m%3Aname%2Cfile.json');
+  });
 });
