@@ -1344,6 +1344,43 @@ describe('TxSession.registerInflight（切片 5：in-flight 取消，KAN-041）'
   });
 });
 
+describe('TxSession JSON snapshots', () => {
+  it('stage and commit ignore hidden non-enumerable toJSON getters', async () => {
+    let reads = 0;
+    const describe = { op: 'deploy' } as Record<string, unknown>;
+    Object.defineProperty(describe, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const evidence = { ok: true } as Record<string, unknown>;
+    Object.defineProperty(evidence, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const action: TxAction = {
+      kind: 'deploy',
+      describe: describe as JsonValue,
+      apply: async () => evidence as JsonValue,
+      rollback: async () => {},
+    };
+    const session = new TxSession();
+    const staged = session.stage(action);
+    expect(staged.status).toBe('staged');
+    expect(reads).toBe(0);
+    expect((staged.tx as { describe: unknown }).describe).toEqual({ op: 'deploy' });
+    const committed = await session.commit();
+    expect(committed.status).toBe('committed');
+    expect(reads).toBe(0);
+    expect(committed.tx!.evidence).toEqual({ ok: true });
+  });
+});
+
 describe('TxSession exposed staged units are immutable snapshots', () => {
   it('staged unit cannot be mutated to bypass the confirmation gate', async () => {
     const { action, spies } = makeAction({ kind: 'deploy', requiresConfirmation: true });

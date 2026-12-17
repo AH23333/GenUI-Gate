@@ -32,6 +32,26 @@ describe('TxLedger.append', () => {
     expect(() => ledger.append('ok', undefined as unknown as JsonObject)).toThrow(RangeError);
     expect(ledger.length).toBe(0);
   });
+
+  it('append ignores hidden non-enumerable toJSON getters on payloads', () => {
+    let reads = 0;
+    const payload = { action: 'stage' } as Record<string, unknown>;
+    Object.defineProperty(payload, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const ledger = new TxLedger();
+    let entry: TxLedgerEntry | undefined;
+    expect(() => {
+      entry = ledger.append('stage', payload as unknown as JsonObject);
+    }).not.toThrow();
+    expect(reads).toBe(0);
+    expect(entry!.payload).toEqual({ action: 'stage' });
+    expect(ledger.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
 });
 
 describe('verifyChain', () => {

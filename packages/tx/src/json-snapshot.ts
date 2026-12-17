@@ -1,0 +1,69 @@
+import type { JsonValue } from '@genui/ir';
+
+function readOwnData(target: object, key: string): { present: true; value: unknown } | { present: false } {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (descriptor === undefined || !('value' in descriptor)) return { present: false };
+    return { present: true, value: descriptor.value };
+  } catch {
+    return { present: false };
+  }
+}
+
+function cloneValue(value: unknown): JsonValue {
+  if (value === null) return null;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError('value must be a JSON value');
+    return value;
+  }
+  if (typeof value !== 'object') throw new RangeError('value must be a JSON value');
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('value must be a JSON value');
+  }
+  if (isArray) {
+    const length = readOwnData(value, 'length');
+    if (
+      !length.present ||
+      typeof length.value !== 'number' ||
+      !Number.isSafeInteger(length.value) ||
+      length.value < 0
+    ) {
+      throw new RangeError('value must be a JSON value');
+    }
+    const items: JsonValue[] = [];
+    for (let i = 0; i < length.value; i++) {
+      const item = readOwnData(value, String(i));
+      if (!item.present) throw new RangeError('value must be a JSON value');
+      items.push(cloneValue(item.value));
+    }
+    return items;
+  }
+  const record = value as Record<string, unknown>;
+  const copy: Record<string, JsonValue> = {};
+  for (const key of Object.keys(record)) {
+    const field = readOwnData(record, key);
+    if (!field.present) continue;
+    Object.defineProperty(copy, key, {
+      value: cloneValue(field.value),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return copy;
+}
+
+/**
+ * Snapshot a validated JSON value into plain JSON data.
+ *
+ * Walks own data descriptors instead of JSON.stringify so hidden non-enumerable
+ * `toJSON` getters (which isJsonValue ignores) are never invoked, and preserves
+ * the original own-property order.
+ */
+export function cloneJsonValue<T extends JsonValue>(value: T): T {
+  return cloneValue(value) as T;
+}

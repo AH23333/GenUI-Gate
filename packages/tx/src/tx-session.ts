@@ -21,6 +21,7 @@ import type {
 } from './types';
 import { TxLedger } from './ledger';
 import type { TxLedgerEntry } from './ledger';
+import { cloneJsonValue } from './json-snapshot';
 
 /**
  * @genui/tx 切片 2/3/5：TxSession 事务状态机（KAN-038/039/041）。
@@ -219,7 +220,7 @@ function assertActionShape(action: TxAction): void {
 
 /** Snapshot a JSON value into session-owned storage (callers may keep mutating their input). */
 function cloneJson<T extends JsonValue>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  return cloneJsonValue(value);
 }
 
 /** Freeze session-owned JSON data recursively so exposed units cannot be mutated in place. */

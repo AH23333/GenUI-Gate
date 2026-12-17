@@ -1,5 +1,6 @@
 import { canonicalHash, isJsonValue } from '@genui/ir';
 import type { JsonValue } from '@genui/ir';
+import { cloneJsonValue } from './json-snapshot';
 
 /**
  * @genui/tx 切片 1：agent 动作哈希链账本（第四批③「哈希链审计账本」+ ⑤「事务
@@ -70,7 +71,7 @@ function assertKind(kind: string): void {
 
 /** Snapshot a validated JSON value into ledger-owned storage (callers may keep mutating input). */
 function cloneJson<T extends JsonValue>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  return cloneJsonValue(value);
 }
 
 function deepFreeze<T>(value: T): T {
