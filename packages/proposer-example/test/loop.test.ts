@@ -132,6 +132,24 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
   });
 });
 
+describe('stage 异常单帧隔离', () => {
+  it('非法 arbitration 导致 stage 抛错时返回 denied gate-error 并回滚 adapter', () => {
+    const loop = createLoop({
+      arbitration: { userPreference: 'bogus' as unknown as 'user-confirm' },
+    });
+    const state = loop.propose(CREATE);
+    expect(state.denied?.reason).toBe('gate-error');
+    expect(state.denied?.message).toContain('Staging failed');
+    expect(state.denied?.message).toContain('userPreference');
+    expect(state.staged).toBeNull();
+    expect(state.applied).toBeNull();
+    expect(state.queueFrames).toBe(0);
+    expect(loop.getStagedFrame()).toBeNull();
+    expect(loop.adapterSnapshot().surfaces).toEqual([]);
+    assertReplayInvariant(loop);
+  });
+});
+
 describe('闭环主流程（propose → gate → preview → confirm）', () => {
   it('全链路：create → chip → details 三次确认，树逐级生长', () => {
     const loop = createLoop();

@@ -12,6 +12,7 @@ import type {
   IngestResult,
   RevertResult,
   SessionMetricsOptions,
+  StageResult,
   StagedProposal,
 } from '@genui/session';
 import { RuleProposer } from './proposer';
@@ -273,7 +274,16 @@ export class ClosedLoop {
       this.rollbackAdapter();
       return;
     }
-    const staged = this.session.stage(this.zone, gateResult, this.arbitration);
+    let staged: StageResult;
+    try {
+      staged = this.session.stage(this.zone, gateResult, this.arbitration);
+    } catch (error) {
+      // 单帧隔离：stage 抛错（如非法 arbitration）不能中断 processQueue 丢下后续帧；
+      // adapter 已应用未确认帧，回滚到 applied 基线并保留可观测 denied。
+      this.denied = { reason: 'gate-error', message: `Staging failed: ${errorMessage(error)}` };
+      this.rollbackAdapter();
+      return;
+    }
     if (staged.status === 'denied-blocked') {
       this.denied = { reason: 'blocked', message: 'proposal blocked by gate' };
       this.rollbackAdapter();
