@@ -538,6 +538,11 @@ describe('keygen and verify (CLI core)', () => {
     const io2 = new RecordingIo();
     expect(runCli(['keygen', 'a', 'b'], io2, 'v-test')).toBe(1);
     expect(io2.err[0]).toContain('expected at most one directory');
+    // explicit "." used to reset the sentinel and silently accept a second directory
+    const io3 = new RecordingIo();
+    expect(runCli(['keygen', '.', 'keys'], io3, 'v-test')).toBe(1);
+    expect(io3.err[0]).toContain('expected at most one directory');
+    expect(io3.writes).toHaveLength(0);
   });
 
   it('verify round-trips a signed bundle with --spec', () => {

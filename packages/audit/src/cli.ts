@@ -370,6 +370,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
  */
 function runKeygen(argv: string[], io: CliIo): number {
   let dir = '.';
+  let dirSet = false;
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') {
       io.stdout(KEYGEN_USAGE);
@@ -379,11 +380,12 @@ function runKeygen(argv: string[], io: CliIo): number {
       io.stderr(`genui-audit keygen: unknown option "${arg}"\n\n${KEYGEN_USAGE}`);
       return 1;
     }
-    if (dir !== '.') {
+    if (dirSet) {
       io.stderr(`genui-audit keygen: expected at most one directory\n\n${KEYGEN_USAGE}`);
       return 1;
     }
     dir = arg;
+    dirSet = true;
   }
   const signingPath = join(dir, 'genui-signing.pem');
   const verifyingPath = join(dir, 'genui-verifying.pem');
