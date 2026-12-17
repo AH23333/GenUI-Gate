@@ -304,6 +304,15 @@ describe('audit attestation bundles', () => {
     const check = verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC });
     expect(check).toMatchObject({ ok: false, reason: 'policy-required' });
 
+    // Metadata alone must not satisfy the policy gate: without an evaluator the
+    // re-run would silently skip policy enforcement while still reporting the hash.
+    const metaWithoutEvaluator = verifyAuditBundle(bundle, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: PASSING_SPEC,
+      policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+    });
+    expect(metaWithoutEvaluator).toMatchObject({ ok: false, reason: 'policy-required' });
+
     const withPolicy = verifyAuditBundle(bundle, {
       publicKeyPem: pair.publicKeyPem,
       rawSpec: PASSING_SPEC,
@@ -324,6 +333,13 @@ describe('audit attestation bundles', () => {
       policyMeta,
     });
     expect(expectedPolicy).toMatchObject({ ok: false, reason: 'policy-mismatch' });
+
+    const evaluatorOnly = verifyAuditBundle(plain, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: PASSING_SPEC,
+      policy: (ir) => evaluatePolicy(compiled, ir),
+    });
+    expect(evaluatorOnly).toMatchObject({ ok: false, reason: 'policy-mismatch' });
 
     const signedWithA11y = signRun(
       runAudit(PASSING_SPEC, {

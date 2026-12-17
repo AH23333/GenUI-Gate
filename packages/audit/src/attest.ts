@@ -244,14 +244,14 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
       verdictChecked: false,
     };
   }
-  if (value.policyHash !== null && options.policyMeta === undefined) {
+  if (value.policyHash !== null && (options.policyMeta === undefined || options.policy === undefined)) {
     return {
       ok: false,
       reason: 'policy-required',
       message: 'bundle was signed with a policy pack; pass --policy <name|file> to verify verdicts against the spec',
     };
   }
-  if (value.policyHash === null && options.policyMeta !== undefined) {
+  if (value.policyHash === null && (options.policyMeta !== undefined || options.policy !== undefined)) {
     return {
       ok: false,
       reason: 'policy-mismatch',
