@@ -68,6 +68,21 @@ function assertKind(kind: string): void {
   }
 }
 
+/** Snapshot a validated JSON value into ledger-owned storage (callers may keep mutating input). */
+function cloneJson<T extends JsonValue>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
 /** 条目形状谓词（非抛式——恢复路径 fail-loud 抛 RangeError，取证路径把形状问题当结果返回） */
 function isWellFormedEntry(entry: unknown): boolean {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
@@ -182,7 +197,11 @@ export class TxLedger {
     if (!isJsonValue(payload)) {
       throw new RangeError('payload must be a JSON value');
     }
-    const pending = { seq: this.entries.length + 1, kind, payload, prevHash: this.tip() };
+    // Hash the snapshot has actually recorded: a caller retaining/mutating its
+    // input (or an event observer mutating the object passed to append) must
+    // not silently corrupt the chain or the ledger's stored payload.
+    const snapshot = deepFreeze(cloneJson(payload));
+    const pending = { seq: this.entries.length + 1, kind, payload: snapshot, prevHash: this.tip() };
     const entry: TxLedgerEntry = { ...pending, hash: entryHash(pending) };
     this.entries.push(entry);
     return entry;

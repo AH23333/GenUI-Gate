@@ -104,6 +104,20 @@ describe('TxLedger 副本语义', () => {
     expect(ledger.length).toBe(1);
     expect(ledger.verify().ok).toBe(true);
   });
+
+  it('append snapshots caller-owned payloads and freezes stored payloads', () => {
+    const ledger = new TxLedger();
+    const payload = { action: 'stage', nested: { n: 1 } };
+    const entry = ledger.append('stage', payload);
+    payload.nested.n = 999;
+    expect(entry.payload).toEqual({ action: 'stage', nested: { n: 1 } });
+    expect(ledger.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+    expect(Object.isFrozen(entry.payload)).toBe(true);
+    expect(() => {
+      (entry.payload as { nested: { n: number } }).nested.n = 2;
+    }).toThrow(TypeError);
+    expect(ledger.getEntries()[0]!.payload).toEqual({ action: 'stage', nested: { n: 1 } });
+  });
 });
 
 describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () => {

@@ -205,6 +205,23 @@ describe('forensic ledger (方向清单⑤)', () => {
     expect(session.forensicLedger()!.length).toBe(3); // staged-aborted + staged
   });
 
+  it('observer mutation of an emitted event cannot corrupt the recorded forensic chain', () => {
+    let mutated = false;
+    const session = new ProposalSession({
+      forensic: true,
+      onEvent: (event) => {
+        if (!mutated) {
+          mutated = true;
+          (event as unknown as { zone: string }).zone = 'tampered';
+        }
+      },
+    });
+    session.stage('main', mkGate(T1, 'pass'));
+    const ledger = session.forensicLedger()!;
+    expect(ledger[0]!.payload).toMatchObject({ kind: 'staged', zone: 'main' });
+    expect(verifyChain(ledger)).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+
   it('does not change session behavior: identical results with and without forensic', () => {
     const run = (forensic: boolean): string => {
       const events: SessionEvent[] = [];
