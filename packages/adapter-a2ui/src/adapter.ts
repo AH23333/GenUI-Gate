@@ -344,7 +344,7 @@ export class A2UISession {
         componentCount: state.components.size,
       });
     }
-    return { surfaces, issues: [...this.issues, ...treeIssues] };
+    return { surfaces, issues: [...this.issues.map((issue) => ({ ...issue })), ...treeIssues] };
   }
 
   private recordVersion(message: A2UIMessage): void {

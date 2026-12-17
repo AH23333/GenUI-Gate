@@ -532,4 +532,17 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(first.surfaces[0]!.ir).toBeNull();
     expect(second.surfaces[0]!.ir).toBeNull();
   });
+
+  it('snapshot issues are owned copies (mutating one cannot poison later snapshots)', () => {
+    const session = new A2UISession();
+    session.apply(msg(CREATE_MAIN));
+    session.apply(msg(CREATE_MAIN));
+    const first = session.snapshot();
+    expect(first.issues.length).toBeGreaterThan(0);
+    const issue = first.issues[0]!;
+    const original = issue.message;
+    (issue as { message: string }).message = 'tampered';
+    const second = session.snapshot();
+    expect(second.issues[0]!.message).toBe(original);
+  });
 });
