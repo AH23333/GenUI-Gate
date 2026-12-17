@@ -211,6 +211,42 @@ describe('buildTimeline', () => {
     expect(proxyTimeline.entries[0]!.proposalId).toBe('p1');
   });
 
+  it('diff helpers read history arrays via descriptors without invoking index or length getters', () => {
+    const history = commitAll([T1, T2]);
+    let indexReads = 0;
+    const accessor = [history[0]!] as CommittedProposal[];
+    Object.defineProperty(accessor, '1', {
+      enumerable: true,
+      get() {
+        indexReads += 1;
+        return history[1]!;
+      },
+    });
+    expect(() => diffAt(accessor, 1)).toThrow(RangeError);
+    expect(() => diffBetween(accessor, 0, 1)).toThrow(RangeError);
+    expect(() => stepDiffs(accessor, 0, 1)).toThrow(RangeError);
+    expect(indexReads).toBe(0);
+
+    let lengthReads = 0;
+    const proxy = new Proxy(history as CommittedProposal[], {
+      get(target, prop, receiver) {
+        if (prop === 'length') {
+          lengthReads += 1;
+          throw new Error('history length getter must not run');
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(diffAt(proxy, 0).added.length).toBeGreaterThan(0);
+    expect(diffBetween(proxy, 0, 1).changed.length).toBeGreaterThan(0);
+    expect(stepDiffs(proxy, 0, 1)).toHaveLength(1);
+    expect(lengthReads).toBe(0);
+
+    const revoked = Proxy.revocable(history, {});
+    revoked.revoke();
+    expect(() => diffAt(revoked.proxy, 0)).toThrow(RangeError);
+  });
+
   it('三提交黄金：字段精确 + 首条整树 added', () => {
     const history = commitAll([T1, T2, T3]);
     const timeline = buildTimeline(history);

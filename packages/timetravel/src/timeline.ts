@@ -189,10 +189,32 @@ function snapshotHistory(history: unknown): unknown[] {
   return items;
 }
 
-function assertIndex(history: readonly CommittedProposal[], index: number, name: string): void {
-  if (!Number.isInteger(index) || index < 0 || index >= history.length) {
-    throw new RangeError(`${name} ${index} out of range (history length ${history.length})`);
+function assertIndex(length: number, index: number, name: string): void {
+  if (!Number.isInteger(index) || index < 0 || index >= length) {
+    throw new RangeError(`${name} ${index} out of range (history length ${length})`);
   }
+}
+
+function snapshotIrPrime(snapshots: readonly unknown[], index: number, name: string): IRNode {
+  assertIndex(snapshots.length, index, name);
+  const snap = snapshots[index];
+  if (snap === null || typeof snap !== 'object') {
+    throw new RangeError(`history[${index}] is not a readable snapshot`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(snap, 'irPrime');
+  } catch {
+    throw new RangeError(`history[${index}].irPrime is not readable`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`history[${index}].irPrime is not an own data property`);
+  }
+  const value: unknown = descriptor.value;
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError(`history[${index}].irPrime is not an object`);
+  }
+  return value as IRNode;
 }
 
 /**
@@ -247,9 +269,12 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
 
 /** 第 index 条相对前一条的 fresh diff（首条 = 整树 vs 空） */
 export function diffAt(history: readonly CommittedProposal[], index: number): ProposalDiff {
-  assertIndex(history, index, 'index');
-  const previous = index > 0 ? history[index - 1]!.irPrime : null;
-  return diffTrees(previous, history[index]!.irPrime);
+  const snapshots = snapshotHistory(history);
+  assertIndex(snapshots.length, index, 'index');
+  const current = snapshotIrPrime(snapshots, index, 'index');
+  if (index === 0) return diffTrees(null, current);
+  const previous = snapshotIrPrime(snapshots, index - 1, 'index');
+  return diffTrees(previous, current);
 }
 
 /**
@@ -261,9 +286,13 @@ export function diffBetween(
   fromIndex: number,
   toIndex: number,
 ): ProposalDiff {
-  assertIndex(history, fromIndex, 'fromIndex');
-  assertIndex(history, toIndex, 'toIndex');
-  return diffTrees(history[fromIndex]!.irPrime, history[toIndex]!.irPrime);
+  const snapshots = snapshotHistory(history);
+  assertIndex(snapshots.length, fromIndex, 'fromIndex');
+  assertIndex(snapshots.length, toIndex, 'toIndex');
+  return diffTrees(
+    snapshotIrPrime(snapshots, fromIndex, 'fromIndex'),
+    snapshotIrPrime(snapshots, toIndex, 'toIndex'),
+  );
 }
 
 /**
@@ -277,16 +306,27 @@ export function stepDiffs(
   fromIndex: number,
   toIndex: number,
 ): readonly ProposalDiff[] {
-  assertIndex(history, fromIndex, 'fromIndex');
-  assertIndex(history, toIndex, 'toIndex');
+  const snapshots = snapshotHistory(history);
+  assertIndex(snapshots.length, fromIndex, 'fromIndex');
+  assertIndex(snapshots.length, toIndex, 'toIndex');
   const steps: ProposalDiff[] = [];
   if (fromIndex <= toIndex) {
     for (let i = fromIndex; i < toIndex; i++) {
-      steps.push(diffTrees(history[i]!.irPrime, history[i + 1]!.irPrime));
+      steps.push(
+        diffTrees(
+          snapshotIrPrime(snapshots, i, 'fromIndex'),
+          snapshotIrPrime(snapshots, i + 1, 'toIndex'),
+        ),
+      );
     }
   } else {
     for (let i = fromIndex; i > toIndex; i--) {
-      steps.push(diffTrees(history[i]!.irPrime, history[i - 1]!.irPrime));
+      steps.push(
+        diffTrees(
+          snapshotIrPrime(snapshots, i, 'fromIndex'),
+          snapshotIrPrime(snapshots, i - 1, 'toIndex'),
+        ),
+      );
     }
   }
   return steps;
