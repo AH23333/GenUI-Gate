@@ -286,6 +286,17 @@ export class TxSession {
       nextTx = Math.max(nextTx, txNumberOf(txId, seq) + 1);
       return txId;
     };
+    // 每个事务只在首次入账（stage / stage-denied）时占用 txId；之后的事件只能引用
+    // 已有 id。伪造账本重号会混淆取证与下一次分配的 nextTxId，重放必须 fail-loud。
+    const seenTxIds = new Set<string>();
+    const startTx = (payload: Record<string, JsonValue>, seq: number): string => {
+      const txId = trackTx(payload, seq);
+      if (seenTxIds.has(txId)) {
+        throw new RangeError(`ledger entry ${seq}: txId ${JSON.stringify(txId)} was already used`);
+      }
+      seenTxIds.add(txId);
+      return txId;
+    };
 
     for (const entry of ledger.getEntries()) {
       replayedEntries += 1;
@@ -299,7 +310,7 @@ export class TxSession {
       }
       switch (entry.kind) {
         case 'stage': {
-          const txId = trackTx(payload, seq);
+          const txId = startTx(payload, seq);
           const unitType = payload.unitType;
           if (unitType !== 'single' && unitType !== 'batch') {
             throw new RangeError(`ledger entry ${seq} (stage): unitType must be 'single' or 'batch'`);
@@ -334,7 +345,7 @@ export class TxSession {
           break;
         }
         case 'stage-denied': {
-          trackTx(payload, seq);
+          startTx(payload, seq);
           break;
         }
         case 'stage-aborted': {

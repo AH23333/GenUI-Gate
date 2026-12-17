@@ -567,6 +567,23 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'malformed txId',
     },
     {
+      name: 'stage txId 重号',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('stage', STAGE_SINGLE);
+      },
+      message: 'txId "t1" was already used',
+    },
+    {
+      name: 'stage-denied txId 重号',
+      build: (ledger) => {
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'single', actionKind: 'a' });
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'single', actionKind: 'a' });
+      },
+      message: 'txId "t1" was already used',
+    },
+    {
       name: 'stage 缺 describe',
       build: (ledger) =>
         ledger.append('stage', { txId: 't1', unitType: 'single', actionKind: 'a', requiresConfirmation: false }),
