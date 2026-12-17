@@ -118,6 +118,59 @@ describe('buildTimeline', () => {
     expect(traced.tampered).toBe(false);
     expect(traced.entries[0]!.flaggedTrace).toBe(0);
     expect(traced.entries[0]!.shadowTrace).toBe(0);
+
+    let reads = 0;
+    const accessorTrace: unknown[] = [{ action: 'block' }];
+    Object.defineProperty(accessorTrace, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('trace index getter must not run');
+      },
+    });
+    Object.defineProperty(accessorTrace, Symbol.iterator, {
+      get() {
+        reads += 1;
+        throw new Error('trace iterator getter must not run');
+      },
+    });
+    const withAccessorTrace = buildTimeline([
+      {
+        id: 'p3',
+        zone: ZONE,
+        seq: 1,
+        committedSeq: 2,
+        verdict: 'pass',
+        irPrime: T1,
+        irPrimeHash: specHash(T1),
+        trace: accessorTrace,
+        focusHint: null,
+      } as unknown as CommittedProposal,
+    ]);
+    expect(withAccessorTrace).toMatchObject({ tampered: false });
+    expect(withAccessorTrace.entries[0]).toMatchObject({ flaggedTrace: 0, shadowTrace: 0 });
+    expect(reads).toBe(0);
+
+    const hostileTraceProxy = new Proxy([{ action: 'block' }], {
+      getOwnPropertyDescriptor(): never {
+        throw new Error('trace descriptor trap');
+      },
+    });
+    expect(() =>
+      buildTimeline([
+        {
+          id: 'p4',
+          zone: ZONE,
+          seq: 1,
+          committedSeq: 2,
+          verdict: 'pass',
+          irPrime: T1,
+          irPrimeHash: specHash(T1),
+          trace: hostileTraceProxy as unknown as GateResult['trace'],
+          focusHint: null,
+        } as unknown as CommittedProposal,
+      ]),
+    ).not.toThrow();
   });
 
   it('三提交黄金：字段精确 + 首条整树 added', () => {

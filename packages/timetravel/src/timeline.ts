@@ -110,6 +110,48 @@ function irPrimeOf(snap: unknown): IRNode | null {
   }
 }
 
+function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
+  let flagged = 0;
+  let shadow = 0;
+  let length = 0;
+  try {
+    if (!Array.isArray(rawTrace)) return { flagged, shadow };
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(rawTrace, 'length');
+    if (
+      lengthDescriptor === undefined ||
+      !('value' in lengthDescriptor) ||
+      typeof lengthDescriptor.value !== 'number' ||
+      !Number.isSafeInteger(lengthDescriptor.value) ||
+      lengthDescriptor.value < 0
+    ) {
+      return { flagged, shadow };
+    }
+    length = lengthDescriptor.value;
+  } catch {
+    return { flagged, shadow };
+  }
+  for (let i = 0; i < length; i++) {
+    let entry: unknown;
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(rawTrace as object, String(i));
+      // Accessor / sparse trace slots are ignored without running getters.
+      if (descriptor === undefined || !('value' in descriptor)) continue;
+      entry = descriptor.value;
+    } catch {
+      continue;
+    }
+    if (entry === null || typeof entry !== 'object') continue;
+    try {
+      const trace = entry as { action?: unknown; shadowAction?: unknown };
+      if (trace.action !== 'pass') flagged += 1;
+      if (trace.shadowAction !== undefined) shadow += 1;
+    } catch {
+      // Hostile trace entries are ignored like malformed ones.
+    }
+  }
+  return { flagged, shadow };
+}
+
 function assertIndex(history: readonly CommittedProposal[], index: number, name: string): void {
   if (!Number.isInteger(index) || index < 0 || index >= history.length) {
     throw new RangeError(`${name} ${index} out of range (history length ${history.length})`);
@@ -131,20 +173,8 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
     const previous = i > 0 ? irPrimeOf(history[i - 1]) : null;
     // tampered 快照照常入线（调试器要展示「哪条被动手脚」，不是吞掉）
     const diff = safeCounts(previous, irPrimeOf(snap));
-    let flaggedTrace = 0;
-    let shadowTrace = 0;
     const rawTrace = readRecordField(record, 'trace');
-    const traceEntries: readonly unknown[] = Array.isArray(rawTrace) ? rawTrace : [];
-    for (const entry of traceEntries) {
-      if (entry === null || typeof entry !== 'object') continue;
-      try {
-        const trace = entry as { action?: unknown; shadowAction?: unknown };
-        if (trace.action !== 'pass') flaggedTrace += 1;
-        if (trace.shadowAction !== undefined) shadowTrace += 1;
-      } catch {
-        // Hostile trace entries are ignored like malformed ones.
-      }
-    }
+    const { flagged: flaggedTrace, shadow: shadowTrace } = countTrace(rawTrace);
     const rawVerdict = readRecordField(record, 'verdict');
     const verdict: VerdictAction =
       rawVerdict === 'pass' ||
