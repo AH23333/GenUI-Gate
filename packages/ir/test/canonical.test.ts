@@ -122,6 +122,62 @@ describe('canonicalize', () => {
     cyclicObject.self = cyclicObject;
     expect(() => canonicalize(cyclicObject)).toThrow(/cyclic/);
   });
+
+  it('rejects accessors, sparse arrays, and hostile proxies without invoking getters or leaking raw errors', () => {
+    let reads = 0;
+    const getterObject: Record<string, unknown> = {};
+    Object.defineProperty(getterObject, 'x', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('prop boom');
+      },
+    });
+    expect(isJsonValue(getterObject)).toBe(false);
+    expect(() => canonicalize(getterObject as unknown as JsonValue)).toThrow(CanonicalizationError);
+    expect(reads).toBe(0);
+
+    const getterArray: unknown[] = [];
+    Object.defineProperty(getterArray, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('array boom');
+      },
+    });
+    expect(isJsonValue(getterArray)).toBe(false);
+    expect(() => canonicalize(getterArray as unknown as JsonValue)).toThrow(CanonicalizationError);
+    expect(reads).toBe(0);
+
+    const sparseArray: unknown[] = [];
+    sparseArray[1] = 'x';
+    expect(isJsonValue(sparseArray)).toBe(false);
+    expect(() => canonicalize(sparseArray as unknown as JsonValue)).toThrow(CanonicalizationError);
+
+    const badProto = new Proxy({}, { getPrototypeOf: () => { throw new Error('proto boom'); } });
+    expect(isJsonValue(badProto)).toBe(false);
+    expect(() => canonicalize(badProto as JsonValue)).toThrow(CanonicalizationError);
+
+    const badKeys = new Proxy({ a: 1 }, { ownKeys: () => { throw new Error('keys boom'); } });
+    expect(isJsonValue(badKeys)).toBe(false);
+    expect(() => canonicalize(badKeys as JsonValue)).toThrow(CanonicalizationError);
+
+    const badDescriptor = new Proxy(
+      { a: 1 },
+      {
+        getOwnPropertyDescriptor: () => {
+          throw new Error('descriptor boom');
+        },
+      },
+    );
+    expect(isJsonValue(badDescriptor)).toBe(false);
+    expect(() => canonicalize(badDescriptor as JsonValue)).toThrow(CanonicalizationError);
+
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    expect(isJsonValue(revoked.proxy)).toBe(false);
+    expect(() => canonicalize(revoked.proxy as JsonValue)).toThrow(CanonicalizationError);
+  });
 });
 
 describe('isJsonValue', () => {
