@@ -131,12 +131,16 @@ export class ProposalSession {
       confirmation: arbitration.confirmation,
       diff,
     };
-    const abortedPreviousId = state.staged?.id ?? null;
-    if (state.staged !== null) {
+    const abortedPrevious = state.staged;
+    const abortedPreviousId = abortedPrevious?.id ?? null;
+    if (abortedPrevious !== null) {
+      // 先摘除旧 staged 再发事件：onEvent 观察者抛错时，事件流已记录旧提案 aborted，
+      // 状态也必须同步清空，否则重试会重复发 staged-aborted 且旧提案仍可 commit。
+      state.staged = null;
       this.emit({
         kind: 'staged-aborted',
         zone,
-        proposalId: state.staged.id,
+        proposalId: abortedPrevious.id,
         reason: 'superseded-by-newer',
         seq: this.nextSeq,
       });
@@ -262,14 +266,16 @@ export class ProposalSession {
     state.locked = true;
     const abortedStagedId = state.staged?.id ?? null;
     if (state.staged !== null) {
+      // 与 stage 同纪律：先清空 staged 再回调观察者。观察者抛错时若仍保留旧 staged，
+      // commit 会绕过 lock（commit 不查 locked）把已声明 zone-locked 的旧预览应用出去。
+      state.staged = null;
       this.emit({
         kind: 'staged-aborted',
         zone,
-        proposalId: state.staged.id,
+        proposalId: abortedStagedId!,
         reason: 'zone-locked',
         seq: this.nextSeq,
       });
-      state.staged = null;
     }
     this.emit({ kind: 'zone-locked', zone, abortedStagedId });
   }

@@ -147,6 +147,29 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(events[1]).toMatchObject({ reason: 'superseded-by-newer', proposalId: first.proposal!.id });
   });
 
+  it('observers throwing on staged-aborted leave no stale staged and do not consume a proposal id', () => {
+    const events: SessionEvent[] = [];
+    let throwOnAbort = true;
+    const session = new ProposalSession({
+      onEvent: (event) => {
+        events.push(event);
+        if (event.kind === 'staged-aborted' && throwOnAbort) {
+          throwOnAbort = false;
+          throw new Error('observer blew up');
+        }
+      },
+    });
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    expect(() => session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' })).toThrow('observer blew up');
+    expect(events.map((e) => e.kind)).toEqual(['staged', 'staged-aborted']);
+    expect(session.getStaged('z')).toBeNull();
+    const retried = session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' });
+    expect(retried.status).toBe('staged');
+    expect(retried.proposal?.id).toBe('p2');
+    expect(retried.abortedPreviousId).toBeNull();
+    expect(events.map((e) => e.kind)).toEqual(['staged', 'staged-aborted', 'staged']);
+  });
+
   it('跨 zone 独立，seq 全局单调', () => {
     const { session } = newSession();
     const a = session.stage('a', mkGate(T1, 'pass'), {});
@@ -456,6 +479,26 @@ describe('lockZone / unlockZone', () => {
     expect(events.at(-1)).toMatchObject({ kind: 'zone-locked', zone: 'a', abortedStagedId: 'p1' });
     session.lockZone('a');
     expect(events.filter((e) => e.kind === 'zone-locked')).toHaveLength(1);
+  });
+
+  it('lockZone clears staged before emitting so a throwing observer cannot leave a committable preview', () => {
+    const events: SessionEvent[] = [];
+    let throwOnAbort = true;
+    const session = new ProposalSession({
+      onEvent: (event) => {
+        events.push(event);
+        if (event.kind === 'staged-aborted' && throwOnAbort) {
+          throwOnAbort = false;
+          throw new Error('observer blew up');
+        }
+      },
+    });
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    expect(() => session.lockZone('z')).toThrow('observer blew up');
+    expect(session.isZoneLocked('z')).toBe(true);
+    expect(session.getStaged('z')).toBeNull();
+    expect(session.commit('z', { confirmed: true }).status).toBe('no-staged');
+    expect(events.map((e) => e.kind)).toEqual(['staged', 'staged-aborted']);
   });
 
   it('lock 后 stage 拒绝，unlock 后恢复，unlock 幂等', () => {
