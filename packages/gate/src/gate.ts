@@ -60,9 +60,24 @@ export interface GateOptions {
   fixers?: Readonly<Record<string, Fixer>>;
 }
 
+/**
+ * 合并默认值与宿主覆写：显式 `undefined` 的键视作未指定并回落默认值。
+ * 直接对象展开会让 `{ maxDepth: undefined }` 覆盖默认上限，使比较恒为 false（fail-open）。
+ */
+function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | undefined): T {
+  const merged: Record<string, unknown> = { ...(defaults as Record<string, unknown>) };
+  if (overrides !== undefined) {
+    for (const key of Object.keys(overrides)) {
+      const value = (overrides as Record<string, unknown>)[key];
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  return merged as T;
+}
+
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
-  const limits: Limits = { ...DEFAULT_LIMITS, ...options.limits };
-  const budgets: Budgets = { ...DEFAULT_BUDGETS, ...options.budget };
+  const limits: Limits = mergeDefined(DEFAULT_LIMITS, options.limits);
+  const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, options.budget);
   const trace: TraceEntry[] = checkLimits(ir, limits);
   if (options.catalog !== undefined) {
     validateCatalog(options.catalog);

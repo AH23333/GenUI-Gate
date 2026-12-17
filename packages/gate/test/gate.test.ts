@@ -2,6 +2,8 @@ import type { IRNode, JsonValue } from '@genui/ir';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { aggregate, gate } from '../src/gate';
+import type { Budgets } from '../src/budget';
+import type { Limits } from '../src/limits';
 import type { TraceEntry } from '../src/types';
 
 function leaf(id: string): IRNode {
@@ -78,6 +80,22 @@ describe('gate', () => {
   it('respects custom limits', () => {
     expect(gate(chain(5), { limits: { maxDepth: 3 } }).verdict).toBe('block');
     expect(gate(chain(5), { limits: { maxDepth: 8 } }).verdict).toBe('pass');
+  });
+
+  it('falls back to default limits/budgets when an override key is explicitly undefined', () => {
+    const deep = gate(chain(40), { limits: { maxDepth: undefined } as unknown as Partial<Limits> });
+    expect(deep.verdict).toBe('block');
+    expect(deep.trace.some((entry) => entry.ruleId === 'limits.tree-depth')).toBe(true);
+
+    const longText: IRNode = { id: 't', type: 'Text', props: { content: 'x'.repeat(15_000) }, slots: {} };
+    const text = gate(longText, { budget: { maxTextLength: undefined } as unknown as Partial<Budgets> });
+    expect(text.verdict).toBe('block');
+    expect(text.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
+
+    const longList: IRNode = { id: 'l', type: 'List', props: { items: Array.from({ length: 200 }, () => 'x') }, slots: {} };
+    const list = gate(longList, { budget: { maxListLength: undefined } as unknown as Partial<Budgets> });
+    expect(list.verdict).toBe('block');
+    expect(list.trace.some((entry) => entry.ruleId === 'budget.list-length')).toBe(true);
   });
 
   it('is deterministic for identical input', () => {
