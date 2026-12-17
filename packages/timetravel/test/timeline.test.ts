@@ -173,6 +173,44 @@ describe('buildTimeline', () => {
     ).not.toThrow();
   });
 
+  it('reads history arrays via descriptors without invoking index or length getters', () => {
+    let indexReads = 0;
+    const valid = commitAll([T1]);
+    const accessor = [valid[0]!] as CommittedProposal[];
+    Object.defineProperty(accessor, '0', {
+      enumerable: true,
+      get() {
+        indexReads += 1;
+        throw new Error('history index getter must not run');
+      },
+    });
+    const accessorTimeline = buildTimeline(accessor);
+    expect(indexReads).toBe(0);
+    expect(accessorTimeline.tampered).toBe(true);
+    expect(accessorTimeline.entries).toHaveLength(1);
+    expect(accessorTimeline.entries[0]).toMatchObject({
+      proposalId: '',
+      verdict: 'block',
+      integrity: 'tampered',
+    });
+
+    let lengthReads = 0;
+    const proxy = new Proxy(valid as CommittedProposal[], {
+      get(target, prop, receiver) {
+        if (prop === 'length') {
+          lengthReads += 1;
+          throw new Error('history length getter must not run');
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const proxyTimeline = buildTimeline(proxy);
+    expect(lengthReads).toBe(0);
+    expect(proxyTimeline.tampered).toBe(false);
+    expect(proxyTimeline.entries).toHaveLength(1);
+    expect(proxyTimeline.entries[0]!.proposalId).toBe('p1');
+  });
+
   it('三提交黄金：字段精确 + 首条整树 added', () => {
     const history = commitAll([T1, T2, T3]);
     const timeline = buildTimeline(history);

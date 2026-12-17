@@ -152,6 +152,43 @@ function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
   return { flagged, shadow };
 }
 
+function snapshotHistory(history: unknown): unknown[] {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(history);
+  } catch {
+    return [];
+  }
+  if (!isArray) return [];
+  let length = 0;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(history as object, 'length');
+    if (
+      descriptor !== undefined &&
+      'value' in descriptor &&
+      typeof descriptor.value === 'number' &&
+      Number.isSafeInteger(descriptor.value) &&
+      descriptor.value >= 0
+    ) {
+      length = descriptor.value;
+    }
+  } catch {
+    return [];
+  }
+  const items: unknown[] = [];
+  for (let i = 0; i < length; i++) {
+    let item: unknown;
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(history as object, String(i));
+      if (descriptor !== undefined && 'value' in descriptor) item = descriptor.value;
+    } catch {
+      item = undefined;
+    }
+    items.push(item);
+  }
+  return items;
+}
+
 function assertIndex(history: readonly CommittedProposal[], index: number, name: string): void {
   if (!Number.isInteger(index) || index < 0 || index >= history.length) {
     throw new RangeError(`${name} ${index} out of range (history length ${history.length})`);
@@ -165,12 +202,13 @@ function assertIndex(history: readonly CommittedProposal[], index: number, name:
 export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   const entries: TimelineEntry[] = [];
   let tampered = false;
-  for (let i = 0; i < history.length; i++) {
-    const snap = history[i]!;
+  const snapshots = snapshotHistory(history);
+  for (let i = 0; i < snapshots.length; i++) {
+    const snap = snapshots[i] as CommittedProposal;
     const record = snapshotRecord(snap);
     const integrity = integrityOf(snap);
     if (integrity === 'tampered') tampered = true;
-    const previous = i > 0 ? irPrimeOf(history[i - 1]) : null;
+    const previous = i > 0 ? irPrimeOf(snapshots[i - 1]) : null;
     // tampered 快照照常入线（调试器要展示「哪条被动手脚」，不是吞掉）
     const diff = safeCounts(previous, irPrimeOf(snap));
     const rawTrace = readRecordField(record, 'trace');
