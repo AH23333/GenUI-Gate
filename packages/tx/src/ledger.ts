@@ -125,6 +125,18 @@ function assertRestorableEntry(entry: TxLedgerEntry, index: number): void {
   }
 }
 
+/** Copy only the five canonical own data fields (extra props/accessors are ignored, never read). */
+function adoptEntry(entry: TxLedgerEntry): TxLedgerEntry {
+  const record = entry as unknown as Record<string, unknown>;
+  return {
+    seq: readOwnDataProperty(record, 'seq').value as number,
+    kind: readOwnDataProperty(record, 'kind').value as string,
+    payload: readOwnDataProperty(record, 'payload').value as JsonValue,
+    prevHash: readOwnDataProperty(record, 'prevHash').value as string,
+    hash: readOwnDataProperty(record, 'hash').value as string,
+  };
+}
+
 function entryHash(entry: Omit<TxLedgerEntry, 'hash'>): string {
   return canonicalHash({
     seq: entry.seq,
@@ -261,14 +273,38 @@ export class TxLedger {
    * 书——firstBrokenIndex 进错误消息。
    */
   static fromEntries(entries: readonly TxLedgerEntry[]): TxLedger {
-    if (!Array.isArray(entries)) {
+    let length: number;
+    try {
+      if (!Array.isArray(entries)) {
+        throw new RangeError('entries must be an array of chain entries');
+      }
+      const lengthRead = readOwnDataProperty(entries as unknown as Record<string, unknown>, 'length');
+      if (
+        !lengthRead.present ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        throw new RangeError('entries must be an array of chain entries');
+      }
+      length = lengthRead.value;
+    } catch (error) {
+      if (error instanceof RangeError) throw error;
       throw new RangeError('entries must be an array of chain entries');
     }
     const adopted: TxLedgerEntry[] = [];
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i]!;
-      assertRestorableEntry(entry, i);
-      adopted.push({ ...entry });
+    for (let i = 0; i < length; i++) {
+      let entry: unknown;
+      try {
+        const read = readOwnDataProperty(entries as unknown as Record<string, unknown>, String(i));
+        if (!read.present) throw new RangeError(`entry ${i} is not a well-formed chain entry`);
+        entry = read.value;
+      } catch (error) {
+        if (error instanceof RangeError) throw error;
+        throw new RangeError(`entry ${i} is not a well-formed chain entry`);
+      }
+      assertRestorableEntry(entry as TxLedgerEntry, i);
+      adopted.push(adoptEntry(entry as TxLedgerEntry));
     }
     const verification = verifyChain(adopted);
     if (!verification.ok) {

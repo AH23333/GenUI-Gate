@@ -221,6 +221,53 @@ describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () =>
     ).toThrow(/entry 1/);
   });
 
+  it('does not invoke accessors on input entries or array indices', () => {
+    const source = new TxLedger();
+    source.append('stage', { txId: 't1' });
+    const base = source.getEntries()[0]!;
+    let reads = 0;
+
+    const extraAccessor = { ...base };
+    Object.defineProperty(extraAccessor, 'extra', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('extra getter must not run');
+      },
+    });
+    const restored = TxLedger.fromEntries([extraAccessor]);
+    expect(reads).toBe(0);
+    expect(restored.getEntries()).toHaveLength(1);
+    expect(restored.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+    expect(Object.keys(restored.getEntries()[0]!).sort()).toEqual([
+      'hash',
+      'kind',
+      'payload',
+      'prevHash',
+      'seq',
+    ]);
+
+    const accessorArray: TxLedgerEntry[] = [];
+    Object.defineProperty(accessorArray, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('index getter must not run');
+      },
+    });
+    accessorArray.length = 1;
+    expect(() => TxLedger.fromEntries(accessorArray)).toThrow(RangeError);
+    expect(() => TxLedger.fromEntries(accessorArray)).toThrow(/entry 0/);
+    expect(reads).toBe(0);
+
+    const hostileProxy = new Proxy([base], {
+      getOwnPropertyDescriptor(): never {
+        throw new Error('descriptor trap');
+      },
+    });
+    expect(() => TxLedger.fromEntries(hostileProxy)).toThrow(RangeError);
+  });
+
   it('空数组 → 空账本，append 从创世开始（seq 1 / prevHash \'\'）', () => {
     const restored = TxLedger.fromEntries([]);
     expect(restored.length).toBe(0);
