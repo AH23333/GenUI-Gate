@@ -173,6 +173,17 @@ describe('gate pipeline with budget stage', () => {
     expect(result.trace[0]!.ruleId).toBe('budget.list-length');
   });
 
+  it('terminates on cyclic slots and fails closed instead of hanging', () => {
+    const a = node('a', {});
+    const b = node('b', {}, { default: [a] });
+    a.slots = { default: [b] };
+    const violations = checkBudget(a, DEFAULT_BUDGETS);
+    expect(violations.some((v) => v.ruleId === 'budget.tree-cycle' && v.action === 'block')).toBe(true);
+    const result = gate(a);
+    expect(result.verdict).toBe('block');
+    expect(result.trace.some((e) => e.ruleId === 'budget.tree-cycle')).toBe(true);
+  });
+
   it('budgets are configurable through gate options', () => {
     const ir = node('n1', { content: 'hello' });
     expect(gate(ir, { budget: { maxTextLength: 3 } }).verdict).toBe('block');

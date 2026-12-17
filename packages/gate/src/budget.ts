@@ -60,17 +60,36 @@ function scanProps(value: JsonValue, key: string, path: string, budget: { left: 
 }
 
 interface Frame {
+  kind: 'enter' | 'exit';
   node: IRNode;
   path: string;
 }
 
 export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
   const violations: TraceEntry[] = [];
-  const stack: Frame[] = [{ node: root, path: '<root>' }];
+  const onPath = new Set<IRNode>();
+  const stack: Frame[] = [{ kind: 'enter', node: root, path: '<root>' }];
 
   while (stack.length > 0) {
     const frame = stack.pop()!;
     const { node, path } = frame;
+    if (frame.kind === 'exit') {
+      onPath.delete(node);
+      continue;
+    }
+    if (onPath.has(node)) {
+      // 环状 slots 会让遍历永不结束：遇到祖先引用时 fail-closed 标 block 并剪枝。
+      violations.push({
+        ruleId: 'budget.tree-cycle',
+        severity: 'critical',
+        action: 'block',
+        nodePath: path,
+        message: `slot cycle detected at ${path}; recursive IR is not allowed`,
+      });
+      continue;
+    }
+    onPath.add(node);
+    stack.push({ kind: 'exit', node, path });
 
     for (const [key, value] of Object.entries(node.props)) {
       const budget = { left: PROP_SCAN_BUDGET };
@@ -100,7 +119,11 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     for (const slotName of Object.keys(node.slots)) {
       const children = node.slots[slotName]!;
       for (let i = children.length - 1; i >= 0; i--) {
-        stack.push({ node: children[i]!, path: `${path}/slots.${slotName}[${i}]` });
+        stack.push({
+          kind: 'enter',
+          node: children[i]!,
+          path: `${path}/slots.${slotName}[${i}]`,
+        });
       }
     }
   }
