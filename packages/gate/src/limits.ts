@@ -31,14 +31,54 @@ function propByteSize(value: JsonValue): number {
       continue;
     }
     if (current === null || typeof current !== 'object') continue;
-    if (Array.isArray(current)) {
-      for (let i = current.length - 1; i >= 0; i--) {
-        stack.push(current[i]!);
+    let isArray: boolean;
+    try {
+      isArray = Array.isArray(current);
+    } catch {
+      return Number.POSITIVE_INFINITY;
+    }
+    if (isArray) {
+      let lengthDescriptor: PropertyDescriptor | undefined;
+      try {
+        lengthDescriptor = Object.getOwnPropertyDescriptor(current, 'length');
+      } catch {
+        return Number.POSITIVE_INFINITY;
+      }
+      const length =
+        lengthDescriptor !== undefined && 'value' in lengthDescriptor ? lengthDescriptor.value : undefined;
+      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+        return Number.POSITIVE_INFINITY;
+      }
+      // A single array larger than the whole scan budget cannot fit; fail closed
+      // before pushing/visiting one stack entry per index (huge sparse arrays OOM).
+      if (length > PROP_SCAN_BUDGET) return Number.POSITIVE_INFINITY;
+      for (let i = length - 1; i >= 0; i--) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(current, String(i));
+        } catch {
+          return Number.POSITIVE_INFINITY;
+        }
+        if (descriptor === undefined || !('value' in descriptor)) return Number.POSITIVE_INFINITY;
+        stack.push(descriptor.value as JsonValue);
       }
       continue;
     }
-    for (const key of Object.keys(current)) {
-      stack.push(current[key]!);
+    let keys: string[];
+    try {
+      keys = Object.keys(current);
+    } catch {
+      return Number.POSITIVE_INFINITY;
+    }
+    for (let i = keys.length - 1; i >= 0; i--) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(current, keys[i]!);
+      } catch {
+        return Number.POSITIVE_INFINITY;
+      }
+      if (descriptor === undefined || !('value' in descriptor)) return Number.POSITIVE_INFINITY;
+      stack.push(descriptor.value as JsonValue);
     }
   }
   return total;

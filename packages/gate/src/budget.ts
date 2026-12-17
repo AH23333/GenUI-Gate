@@ -55,17 +55,75 @@ function scanProps(
       continue;
     }
     if (item === null || typeof item !== 'object') continue;
-    if (Array.isArray(item)) {
-      findings.push({ key: current.key, path: current.path, kind: 'list', size: item.length });
-      for (let i = item.length - 1; i >= 0; i--) {
-        stack.push({ value: item[i]!, key: current.key, path: `${current.path}[${i}]` });
+    let isArray: boolean;
+    try {
+      isArray = Array.isArray(item);
+    } catch {
+      budget.exhausted = true;
+      return;
+    }
+    if (isArray) {
+      let lengthDescriptor: PropertyDescriptor | undefined;
+      try {
+        lengthDescriptor = Object.getOwnPropertyDescriptor(item, 'length');
+      } catch {
+        budget.exhausted = true;
+        return;
+      }
+      const length =
+        lengthDescriptor !== undefined && 'value' in lengthDescriptor ? lengthDescriptor.value : undefined;
+      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+        budget.exhausted = true;
+        return;
+      }
+      findings.push({ key: current.key, path: current.path, kind: 'list', size: length });
+      // Length alone already exceeds the remaining scan entries (or the fixed
+      // budget): fail closed without pushing per-index frames for a sparse array.
+      if (length > budget.left) {
+        budget.exhausted = true;
+        return;
+      }
+      for (let i = length - 1; i >= 0; i--) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(item, String(i));
+        } catch {
+          budget.exhausted = true;
+          return;
+        }
+        if (descriptor === undefined || !('value' in descriptor)) {
+          budget.exhausted = true;
+          return;
+        }
+        stack.push({ value: descriptor.value as JsonValue, key: current.key, path: `${current.path}[${i}]` });
       }
       continue;
     }
-    const keys = Object.keys(item);
+    let keys: string[];
+    try {
+      keys = Object.keys(item);
+    } catch {
+      budget.exhausted = true;
+      return;
+    }
+    if (keys.length > budget.left) {
+      budget.exhausted = true;
+      return;
+    }
     for (let k = keys.length - 1; k >= 0; k--) {
       const subKey = keys[k]!;
-      stack.push({ value: item[subKey] as JsonValue, key: current.key, path: `${current.path}.${subKey}` });
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(item, subKey);
+      } catch {
+        budget.exhausted = true;
+        return;
+      }
+      if (descriptor === undefined || !('value' in descriptor)) {
+        budget.exhausted = true;
+        return;
+      }
+      stack.push({ value: descriptor.value as JsonValue, key: current.key, path: `${current.path}.${subKey}` });
     }
   }
 }

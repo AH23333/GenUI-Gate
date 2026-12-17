@@ -1,7 +1,8 @@
-import type { IRNode, JsonObject } from '@genui/ir';
+import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BUDGETS, checkBudget } from '../src/budget';
 import { aggregate, gate, isValidVerdictCombo, projectVerdict } from '../src/gate';
+import { DEFAULT_LIMITS, checkLimits } from '../src/limits';
 import type { Severity, TraceEntry, VerdictAction } from '../src/types';
 
 function node(id: string, props: JsonObject, slots: Record<string, IRNode[]> = {}): IRNode {
@@ -86,6 +87,25 @@ describe('checkBudget', () => {
     const config: JsonObject = {};
     for (let i = 0; i < 99_999; i += 1) config[`k${i}`] = 'ok';
     expect(checkBudget(node('n1', { config }), DEFAULT_BUDGETS)).toEqual([]);
+  });
+
+  it('fails closed on oversized or accessor prop arrays without iterating or running getters', () => {
+    let reads = 0;
+    const huge = [] as JsonValue[];
+    huge.length = 100_001;
+    Object.defineProperty(huge, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    const ir = node('n1', { huge });
+    const budgetViolations = checkBudget(ir, DEFAULT_BUDGETS);
+    expect(budgetViolations.some((v) => v.ruleId === 'budget.scan-budget')).toBe(true);
+    const limitViolations = checkLimits(ir, DEFAULT_LIMITS);
+    expect(limitViolations.some((v) => v.ruleId === 'limits.prop-size')).toBe(true);
+    expect(reads).toBe(0);
   });
 });
 
