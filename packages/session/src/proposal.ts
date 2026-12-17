@@ -110,7 +110,27 @@ export class ProposalSession {
       return { status: 'denied-blocked', proposal: null, abortedPreviousId: null, arbitration };
     }
 
-    // 单写者：同 zone 至多一个 staged——新提案到达 → 旧提案 aborted（v2 §9.1）
+    // 单写者：同 zone 至多一个 staged——新提案到达 → 旧提案 aborted（v2 §9.1）。
+    // 先完成所有可失败计算（specHash/diffTrees/事件组装），再改状态并发事件：
+    // 否则非法 gateResult（非 JSON IR / 畸形 IR 形状）抛错时已经发出 staged-aborted
+    // 且旧 staged 仍在，状态机与事件流/取证账本不一致。
+    const baseline = this.currentApplied(state)?.irPrime ?? null;
+    const irPrimeHash = specHash(gateResult.ir);
+    const diff = diffTrees(baseline, gateResult.ir);
+    const trace = [...gateResult.trace, ...arbitrationTraceEntries(zone, arbitration)];
+    const seq = this.nextSeq;
+    const proposal: StagedProposal = {
+      id: `p${seq}`,
+      zone,
+      seq,
+      irPrime: gateResult.ir,
+      irPrimeHash,
+      verdict: gateResult.verdict,
+      trace,
+      arbitration,
+      confirmation: arbitration.confirmation,
+      diff,
+    };
     const abortedPreviousId = state.staged?.id ?? null;
     if (state.staged !== null) {
       this.emit({
@@ -121,22 +141,7 @@ export class ProposalSession {
         seq: this.nextSeq,
       });
     }
-
-    const seq = this.nextSeq;
     this.nextSeq += 1;
-    const baseline = this.currentApplied(state)?.irPrime ?? null;
-    const proposal: StagedProposal = {
-      id: `p${seq}`,
-      zone,
-      seq,
-      irPrime: gateResult.ir,
-      irPrimeHash: specHash(gateResult.ir),
-      verdict: gateResult.verdict,
-      trace: [...gateResult.trace, ...arbitrationTraceEntries(zone, arbitration)],
-      arbitration,
-      confirmation: arbitration.confirmation,
-      diff: diffTrees(baseline, gateResult.ir),
-    };
     state.staged = proposal;
     this.emit({ kind: 'staged', zone, proposalId: proposal.id, seq, verdict: proposal.verdict });
     return { status: 'staged', proposal, abortedPreviousId, arbitration };

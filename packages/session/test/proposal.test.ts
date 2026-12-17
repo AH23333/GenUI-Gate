@@ -365,6 +365,24 @@ describe('revert (v2 §10 回滚)', () => {
     expect(session.revert('z').status).toBe('no-snapshot');
   });
 
+  it('stage 对不可哈希/非法 IR 抛错时不污染状态（无 staged-aborted 事件、旧 staged 保留、id 不消耗）', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    const before = events.length;
+    const badGate: GateResult = {
+      ...mkGate(T1, 'pass'),
+      ir: { id: 'bad', type: 'Column', props: { v: Number.NaN }, slots: {} } as IRNode,
+    };
+    expect(() => session.stage('z', badGate, { agentRequest: 'auto' })).toThrow();
+    expect(events).toHaveLength(before);
+    expect(session.getStaged('z')?.id).toBe('p1');
+    const next = session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' });
+    expect(next.status).toBe('staged');
+    expect(next.proposal?.id).toBe('p2');
+    expect(next.abortedPreviousId).toBe('p1');
+    expect(events.map((e) => e.kind)).toEqual(['staged', 'staged-aborted', 'staged']);
+  });
+
   it('防投毒：目标快照 irPrimeHash 不匹配 → snapshot-corrupted，该条移出环形', () => {
     const poisonTree = node('poison', 'Column', { v: 1 });
     const { session, events } = newSession();
