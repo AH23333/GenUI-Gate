@@ -276,6 +276,33 @@ describe('TxSession.commit（单笔）', () => {
     release();
     expect((await inFlight).status).toBe('committed');
   });
+
+  it('并发把门：commit 挂起期间 stage/stageBatch/abort/lock/unlock 一律 RangeError，账本可重建', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'slow', slowApply: gate }).action);
+    const committing = session.commit();
+    for (const attempt of [
+      () => session.stage(makeAction({ kind: 'other' }).action),
+      () => session.stageBatch([makeAction({ kind: 'other' }).action]),
+      () => session.abort(),
+      () => session.lock(),
+      () => session.unlock(),
+    ]) {
+      expect(attempt).toThrow(RangeError);
+      expect(attempt).toThrow(/single-writer/);
+    }
+    release();
+    expect((await committing).status).toBe('committed');
+    // 交错 stage 曾让新 staged 被静默清空、账本出现 stage-aborted(t1)→stage(t2)→commit(t1) 而无法重建
+    expect(session.getStaged()).toBeNull();
+    const rebuilt = TxSession.rebuild(session.getLedger(), (kind) => makeAction({ kind }).action);
+    expect(rebuilt.report.liveUnits).toBe(1);
+    expect(rebuilt.report.nextTxId).toBe('t2');
+  });
 });
 
 describe('TxSession.rollback（单笔）', () => {

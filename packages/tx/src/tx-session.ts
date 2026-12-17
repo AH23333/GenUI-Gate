@@ -647,6 +647,7 @@ export class TxSession {
   }
 
   lock(): void {
+    this.assertNotMutating('lock');
     const staged = this.staged;
     this.locked = true;
     if (staged !== null) {
@@ -657,6 +658,7 @@ export class TxSession {
   }
 
   unlock(): void {
+    this.assertNotMutating('unlock');
     this.locked = false;
     this.ledger.append('unlock', {});
   }
@@ -664,6 +666,7 @@ export class TxSession {
   /** 单笔 stage（切片 2 语义不变） */
   stage(action: TxAction): StageTxResult {
     assertActionShape(action);
+    this.assertNotMutating('stage');
     // 每次 stage 尝试消费一个 id（denied 尝试也入账——取证链上 txId 无歧义）
     const id = `t${this.nextTxNumber}`;
     this.nextTxNumber += 1;
@@ -726,6 +729,7 @@ export class TxSession {
     for (const action of actions) {
       assertActionShape(action);
     }
+    this.assertNotMutating('stageBatch');
     const id = `t${this.nextTxNumber}`;
     this.nextTxNumber += 1;
     const tx: StagedBatch = {
@@ -817,6 +821,7 @@ export class TxSession {
 
   /** 撤销未提交的 staged（apply 从未执行，无需补偿） */
   abort(): AbortTxResult {
+    this.assertNotMutating('abort');
     const staged = this.staged;
     if (staged === null) {
       return { status: 'no-staged', abortedId: null };
@@ -1071,5 +1076,18 @@ export class TxSession {
       throw new RangeError(`concurrent ${op} detected (single-writer contract)`);
     }
     this.mutating = true;
+  }
+
+  /**
+   * 单写者把门的同步面（KAN-041 延伸）：commit/rollback 挂起期间（异步 apply/
+   * 补偿 I/O 中）stage/stageBatch/abort/lock/unlock 若插进状态机，会与在途
+   * 操作交错写账本（如 stage 顶替在途 commit 的 staged 后，commit 回来把新
+   * staged 静默清空且缺 stage-aborted 条目）→ 账本结构不可重建。进行中一律
+   * fail-loud（宿主 bug 不静默排队）。
+   */
+  private assertNotMutating(op: string): void {
+    if (this.mutating) {
+      throw new RangeError(`cannot ${op} while a commit/rollback is in flight (single-writer contract)`);
+    }
   }
 }
