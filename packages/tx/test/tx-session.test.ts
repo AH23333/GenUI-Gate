@@ -1362,4 +1362,32 @@ describe('TxSession exposed staged units are immutable snapshots', () => {
       staged.actions[0]!.kind = 'tampered';
     }).toThrow(TypeError);
   });
+
+  it('committed units and evidence are frozen snapshots owned by the session', async () => {
+    const evidence = { nested: { ok: true } };
+    const { action, spies } = makeAction({ kind: 'deploy', evidence });
+    const session = new TxSession();
+    session.stage(action);
+    const committed = await session.commit();
+    expect(committed.status).toBe('committed');
+    evidence.nested.ok = false;
+    const unit = session.getCommitted()[0]!;
+    expect(Object.isFrozen(unit)).toBe(true);
+    expect(Object.isFrozen(committed.tx)).toBe(true);
+    expect((unit as unknown as { evidence: { nested: { ok: boolean } } }).evidence).toEqual({
+      nested: { ok: true },
+    });
+    expect(() => {
+      (unit as unknown as { id: string }).id = 't9';
+    }).toThrow(TypeError);
+    expect(() => {
+      (unit as unknown as { evidence: { nested: { ok: boolean } } }).evidence.nested.ok = false;
+    }).toThrow(TypeError);
+    expect(verifyChain(session.getLedger().getEntries())).toEqual({ ok: true, firstBrokenIndex: null });
+    const rolled = await session.rollback();
+    expect(rolled.status).toBe('rolled-back');
+    expect(spies.rollbackCalls).toBe(1);
+    expect(spies.rollbackEvidence[0]).toEqual({ nested: { ok: true } });
+    expect(verifyChain(session.getLedger().getEntries())).toEqual({ ok: true, firstBrokenIndex: null });
+  });
 });

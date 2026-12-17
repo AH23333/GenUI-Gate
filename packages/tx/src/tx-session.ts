@@ -185,23 +185,23 @@ function toStagedUnit(staged: ReplayedStaged): StagedUnit {
 
 function toCommittedUnit(unit: ReplayedUnit): CommittedUnit {
   if (unit.unitType === 'batch') {
-    const batch: CommittedBatch = {
+    const batch: CommittedBatch = deepFreeze({
       unit: 'batch',
       id: unit.txId,
-      actions: unit.actions.map((action) => ({ kind: action.kind, describe: action.describe })),
+      actions: unit.actions.map((action) => ({ kind: action.kind, describe: cloneJson(action.describe) })),
       requiresConfirmation: unit.requiresConfirmation,
-      evidence: unit.actions.map((action) => action.evidence),
-    };
+      evidence: unit.actions.map((action) => cloneJson(action.evidence)),
+    });
     return batch;
   }
-  const single: CommittedTx = {
+  const single: CommittedTx = deepFreeze({
     unit: 'single',
     id: unit.txId,
     kind: unit.kind!,
-    describe: unit.actions[0]!.describe,
+    describe: cloneJson(unit.actions[0]!.describe),
     requiresConfirmation: unit.requiresConfirmation,
-    evidence: unit.actions[0]!.evidence,
-  };
+    evidence: cloneJson(unit.actions[0]!.evidence),
+  });
   return single;
 }
 
@@ -962,7 +962,7 @@ export class TxSession {
         failure = { index: i, message: errorMessage(error) };
         break;
       }
-      applied.push({ action, evidence, compensated: false });
+      applied.push({ action, evidence: deepFreeze(cloneJson(evidence)), compensated: false });
     }
 
     if (failure !== null) {
@@ -1048,16 +1048,16 @@ export class TxSession {
 
   private buildCommittedUnit(slot: StagedSlot, applied: readonly CommitSlotAction[]): CommittedUnit {
     if (slot.unit.unit === 'batch') {
-      const batch: CommittedBatch = {
+      const batch: CommittedBatch = deepFreeze({
         ...slot.unit,
         evidence: applied.map((entry) => entry.evidence),
-      };
+      });
       return batch;
     }
-    const single: CommittedTx = {
+    const single: CommittedTx = deepFreeze({
       ...slot.unit,
       evidence: applied[0]!.evidence,
-    };
+    });
     return single;
   }
 
