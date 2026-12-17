@@ -35,6 +35,20 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(bridge.revert(1).status).toBe('no-snapshot');
   });
 
+  it('freezes snapshots so consumer mutation cannot poison state or suppress notifications', () => {
+    const bridge = new LoopBridge(makeLoop());
+    const listener = vi.fn();
+    bridge.subscribe(listener);
+    const snap = bridge.getSnapshot();
+    expect(Object.isFrozen(snap)).toBe(true);
+    expect(() => {
+      (snap as { locked: boolean }).locked = true;
+    }).toThrow(TypeError);
+    bridge.lock();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(bridge.getSnapshot().locked).toBe(true);
+  });
+
   it('denied 映射：blocked-deep-chain → snapshot.denied.reason === "blocked"（需先建面）', () => {
     const bridge = new LoopBridge(makeLoop());
     bridge.propose({ ruleId: 'create-restaurant-list', params: RESTAURANT_LIST_PARAMS });

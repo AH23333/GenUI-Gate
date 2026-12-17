@@ -95,7 +95,7 @@ export class LoopBridge implements SurfaceController {
   }
 
   private mapState(state: ClosedLoopState): SurfaceState {
-    return {
+    return Object.freeze({
       zone: state.zone,
       applied: state.applied,
       staged: state.staged,
@@ -103,7 +103,7 @@ export class LoopBridge implements SurfaceController {
       locked: state.locked,
       queueFrames: state.queueFrames,
       resyncRequired: state.resyncRequired,
-    };
+    });
   }
 
   private sync(): void {
