@@ -82,7 +82,11 @@ function makeCollector(): Collector {
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  // Policy documents are plain JSON data: a custom prototype could smuggle fields
+  // past the closed field set (Object.keys only sees own keys) and into validation.
+  return proto === Object.prototype || proto === null;
 }
 
 function reportUnknownFields(
@@ -337,7 +341,7 @@ export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions
   const byId = new Map<string, CompiledRule>();
 
   for (const layer of LAYER_ORDER) {
-    const layerRules = rawDoc[layer];
+    const layerRules = Object.hasOwn(rawDoc, layer) ? rawDoc[layer] : undefined;
     if (layerRules === undefined) continue;
     if (!Array.isArray(layerRules)) {
       collector.add(layer, null, 'layer must be an array of rules');

@@ -253,4 +253,19 @@ describe('compilePolicy', () => {
     expect(compiled.rules).toHaveLength(1);
     expect(compiled.rules[0]!.check).toBe('toString');
   });
+
+  it('rejects policy documents whose fields live on a custom prototype', () => {
+    const rule = Object.create({ id: 'proto-rule', severity: 'error', action: 'block', message: 'm' });
+    expect(() => compilePolicy({ baseline: [rule] } as unknown as PolicyDocument)).toThrow(PolicyCompileError);
+
+    const doc = Object.create({
+      baseline: [{ id: 'r', severity: 'error', action: 'block', message: 'm' }],
+    });
+    expect(() => compilePolicy(doc as PolicyDocument)).toThrow(PolicyCompileError);
+
+    const match = Object.create({ component: 'Text' });
+    expect(() =>
+      compilePolicy({ baseline: [{ id: 'r', match, severity: 'error', action: 'block', message: 'm' }] } as unknown as PolicyDocument),
+    ).toThrow(PolicyCompileError);
+  });
 });
