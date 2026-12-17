@@ -295,27 +295,69 @@ function pushChild(
  * take a deterministic snapshot at any point. `reset()` + replay is the
  * resync path (v2 §5.2): a fresh createSurface stream rebuilds every surface.
  */
+function readOwnData(object: object, key: string): unknown {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+    return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class A2UISession {
   private readonly surfaces = new Map<string, SurfaceState>();
   private readonly issues: AdapterIssue[] = [];
 
   apply(message: A2UIMessage): void {
-    switch (message.kind) {
+    if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+      this.issues.push({
+        code: 'invalid-message-payload',
+        message: 'message is not a JSON object',
+      });
+      return;
+    }
+    const kind = readOwnData(message, 'kind');
+    const payload = readOwnData(message, 'payload');
+    if (
+      kind === 'createSurface' ||
+      kind === 'updateComponents' ||
+      kind === 'updateDataModel' ||
+      kind === 'deleteSurface' ||
+      kind === 'callRendererFunction' ||
+      kind === 'agentFunctionResponse'
+    ) {
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+        this.issues.push({
+          code: 'invalid-message-payload',
+          message: `"${kind}" payload is not a JSON object`,
+        });
+        return;
+      }
+    }
+    const version = readOwnData(message, 'version');
+    const messageIndex = readOwnData(message, 'messageIndex');
+    const safeMessage: A2UIMessage = {
+      kind: kind as A2UIMessage['kind'],
+      payload: payload as Record<string, unknown>,
+      ...(version !== undefined ? { version: version as string } : {}),
+      ...(typeof messageIndex === 'number' ? { messageIndex } : {}),
+    };
+    switch (kind) {
       case 'createSurface':
-        this.applyCreateSurface(message);
+        this.applyCreateSurface(safeMessage);
         break;
       case 'updateComponents':
-        this.applyUpdateComponents(message);
+        this.applyUpdateComponents(safeMessage);
         break;
       case 'updateDataModel':
-        this.applyUpdateDataModel(message);
+        this.applyUpdateDataModel(safeMessage);
         break;
       case 'deleteSurface':
-        this.applyDeleteSurface(message);
+        this.applyDeleteSurface(safeMessage);
         break;
       case 'callRendererFunction':
       case 'agentFunctionResponse':
-        this.recordVersion(message);
+        this.recordVersion(safeMessage);
         break;
     }
   }

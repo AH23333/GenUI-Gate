@@ -545,4 +545,38 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     const second = session.snapshot();
     expect(second.issues[0]!.message).toBe(original);
   });
+
+  it('records issues instead of throwing on malformed messages and never reads accessors', () => {
+    const session = new A2UISession();
+    const malformed = [
+      null,
+      'not a message',
+      { kind: 'createSurface' },
+      { kind: 'updateComponents' },
+      { kind: 'updateDataModel' },
+      { kind: 'deleteSurface' },
+      { kind: 'callRendererFunction' },
+      { kind: 'agentFunctionResponse' },
+      { kind: 'createSurface', payload: null },
+      { kind: 'updateComponents', payload: [] },
+    ] as unknown as A2UIMessage[];
+    expect(() => {
+      for (const message of malformed) session.apply(message);
+    }).not.toThrow();
+    const snapshot = session.snapshot();
+    expect(snapshot.surfaces).toEqual([]);
+    expect(snapshot.issues).toHaveLength(malformed.length);
+    expect(snapshot.issues.every((issue) => issue.code === 'invalid-message-payload')).toBe(true);
+
+    let reads = 0;
+    const accessor = {};
+    Object.defineProperty(accessor, 'kind', {
+      get() {
+        reads += 1;
+        throw new Error('must not read accessor kind');
+      },
+    });
+    expect(() => session.apply(accessor as unknown as A2UIMessage)).not.toThrow();
+    expect(reads).toBe(0);
+  });
 });
