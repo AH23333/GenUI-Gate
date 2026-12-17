@@ -203,6 +203,50 @@ function snapshotJsonRecord(value: unknown): JsonObject | null {
   return record;
 }
 
+function snapshotStringArray(value: unknown): string[] | null {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return null;
+  }
+  if (!isArray) return null;
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(value as object, 'length');
+  } catch {
+    return null;
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== 'number' ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value <= 0
+  ) {
+    return null;
+  }
+  const values: string[] = [];
+  for (let i = 0; i < lengthDescriptor.value; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value as object, String(i));
+    } catch {
+      return null;
+    }
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'string' ||
+      descriptor.value === ''
+    ) {
+      return null;
+    }
+    values.push(descriptor.value);
+  }
+  return values;
+}
+
 function okResponse(id: JsonRpcId, result: McpResult): JsonRpcSuccessResponse {
   return { jsonrpc: '2.0', id, result };
 }
@@ -457,11 +501,8 @@ function handleHelloCall(
     argsObj = argsSnapshot;
   }
   const rawVersions: unknown = argsObj?.['protocolVersions'];
-  if (
-    !Array.isArray(rawVersions) ||
-    rawVersions.length === 0 ||
-    Array.from(rawVersions).some((version) => typeof version !== 'string' || version === '')
-  ) {
+  const offered = snapshotStringArray(rawVersions);
+  if (offered === null) {
     return errorResponse(
       id,
       INVALID_PARAMS,
@@ -472,7 +513,6 @@ function handleHelloCall(
   if (rawAgent !== undefined && !isJsonObject(rawAgent)) {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.agent must be an object');
   }
-  const offered: string[] = rawVersions;
   const selected = GANP_PROTOCOL_VERSIONS.find((version) => offered.includes(version));
   if (selected === undefined) {
     return errorResponse(

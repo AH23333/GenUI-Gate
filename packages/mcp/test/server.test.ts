@@ -234,6 +234,54 @@ describe('handleMcpLine: other methods', () => {
     expect(unsupported.error.message).toContain('protocolVersions');
   });
 
+  it('rejects hostile protocolVersions arrays without invoking accessors or throwing', () => {
+    let reads = 0;
+    const accessor: unknown[] = [];
+    Object.defineProperty(accessor, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('protocolVersions getter must not run');
+      },
+    });
+    accessor.length = 1;
+    const invalidAccessor = expectError(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: accessor } } },
+        stubDeps,
+      ),
+    );
+    expect(invalidAccessor.error.code).toBe(-32602);
+    expect(invalidAccessor.error.message).toContain('protocolVersions');
+    expect(reads).toBe(0);
+
+    const hostileProxy = new Proxy(['0.1'], {
+      getOwnPropertyDescriptor(): never {
+        throw new Error('descriptor trap');
+      },
+    });
+    expect(
+      expectError(
+        handleMcpMessage(
+          { jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: hostileProxy } } },
+          stubDeps,
+        ),
+      ).error.code,
+    ).toBe(-32602);
+
+    const revocable = Proxy.revocable(['0.1'], {});
+    revocable.revoke();
+    expect(
+      expectError(
+        handleMcpMessage(
+          { jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: revocable.proxy } } },
+          stubDeps,
+        ),
+      ).error.code,
+    ).toBe(-32602);
+    expect(reads).toBe(0);
+  });
+
   it('returns JSON-RPC errors instead of throwing on hostile proxies and accessors', () => {
     let reads = 0;
     const accessorMethod: Record<string, unknown> = { jsonrpc: '2.0', id: 21 };
