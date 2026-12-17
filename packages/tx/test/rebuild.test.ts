@@ -680,6 +680,14 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'exceeds staged actions',
     },
     {
+      name: 'lock 前 staged 未中止',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('lock', {});
+      },
+      message: 'staged t1 was not aborted before locking',
+    },
+    {
       name: '原子撤销被 lock 打断',
       build: (ledger) => {
         ledger.append('stage', STAGE_BATCH);

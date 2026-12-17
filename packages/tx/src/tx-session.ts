@@ -569,6 +569,12 @@ export class TxSession {
           break;
         }
         case 'lock': {
+          // 存活会话 lock() 先写 stage-aborted（若有 staged）再写 lock；账本里
+          // lock 时仍有 staged 说明记录被篡改或乱序，不能让 pendingStage 与
+          // locked 同时成立（解锁后会复活本应被中止的提案）。
+          if (staged !== null) {
+            throw new RangeError(`ledger entry ${seq} (lock): staged ${staged.txId} was not aborted before locking`);
+          }
           locked = true;
           break;
         }
