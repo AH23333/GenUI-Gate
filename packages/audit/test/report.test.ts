@@ -109,7 +109,7 @@ describe('renderText', () => {
 
   it('strips control characters from all metadata fields (hashes, verdict, rule fields, issue code)', () => {
     const report = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
-    report.inputSha256 = 'sha\u001b[31m\nFORGED-SHA';
+    report.inputSha256 = 'sha\u001b[31m\u009b2J\nFORGED-SHA';
     report.surfaces[0]!.irHash = 'ir\nFORGED-IR';
     const hostile = report as unknown as {
       adapterIssues: unknown[];
@@ -130,6 +130,7 @@ describe('renderText', () => {
     hostile.adapterIssues = [{ code: 'parse-error\nFORGED-CODE', count: 1, samples: ['sample\nFORGED-SAMPLE'] }];
     const text = renderText(report);
     expect(text).not.toContain('\u001b');
+    expect(text).not.toContain('\u009b');
     expect(text).not.toMatch(/^FORGED/m);
     expect(text).not.toContain('\nFORGED');
     expect(text).toContain('FORGED-SHA');

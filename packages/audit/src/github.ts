@@ -1,12 +1,12 @@
 import type { AuditReport, RuleHit, SurfaceAudit } from './types';
 
 /**
- * Strips all C0 control characters and DEL from input-derived strings before
- * they reach workflow commands (same PIT-008 discipline as renderText: no
- * forged commands via embedded \r/\n, no terminal escape injection).
+ * Strips all C0/C1 control characters (including DEL) from input-derived strings
+ * before they reach workflow commands (same PIT-008 discipline as renderText:
+ * no forged commands via embedded \r/\n, no terminal escape injection).
  */
 function safeText(value: string): string {
-  return value.replace(/[\x00-\x1F\x7F]/g, '');
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
 /**

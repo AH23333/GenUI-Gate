@@ -11,13 +11,13 @@ export function renderJson(report: AuditReport): string {
 }
 
 /**
- * Strips all C0 control characters and DEL from input-derived strings before
- * they reach the terminal: no terminal escape injection, no forged report
- * lines via embedded \n/\r (defense recorded as PIT-008). renderText itself
- * only ever uses \n from `lines.join('\n')`, never from input.
+ * Strips all C0/C1 control characters (including DEL) from input-derived strings before
+ * they reach the terminal: no terminal escape injection (including 8-bit CSI/OSC),
+ * no forged report lines via embedded \n/\r (defense recorded as PIT-008). renderText
+ * itself only ever uses \n from `lines.join('\n')`, never from input.
  */
 function safeText(value: string): string {
-  return value.replace(/[\x00-\x1F\x7F]/g, '');
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
 /** Human-readable terminal report. No ANSI codes, no control characters, no timestamps. */

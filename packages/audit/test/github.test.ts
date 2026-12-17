@@ -153,6 +153,14 @@ describe('renderGithub', () => {
     expect(out).not.toContain('\u001b');
   });
 
+  it('strips C1 control characters from input-derived strings', () => {
+    const report = hostileReport();
+    report.surfaces[0]!.surfaceId = 'surf\u009b2J\u009d0;pwned\u009c';
+    const out = renderGithub(report, 'spec.json');
+    expect(out).not.toMatch(/[\u0080-\u009f]/u);
+    expect(out).toContain('surf2J0;pwned');
+  });
+
   it('strips control characters from the file property as well (PIT-008 parity)', () => {
     const out = renderGithub(blockedReport(), 'evil\u001b[31m\u0000\u0007:name,file.json');
     expect(out).not.toContain('\u001b');

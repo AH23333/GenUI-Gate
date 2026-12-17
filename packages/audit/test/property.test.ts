@@ -90,7 +90,19 @@ function countNodes(root: IRNode): number {
 }
 
 /** Every C0/C1 control character (plus DEL) an attacker could smuggle in an id. */
-const EVIL = fc.constantFrom('\x1b', '\x1b[2J', '\x1b]0;pwned\x07', '\r', '\n', '\r\n', '\x00', '\x07', '\x7f');
+const EVIL = fc.constantFrom(
+  '\x1b',
+  '\x1b[2J',
+  '\x1b]0;pwned\x07',
+  '\r',
+  '\n',
+  '\r\n',
+  '\x00',
+  '\x07',
+  '\x7f',
+  '\u009b2J',
+  '\u009d0;pwned\u009c',
+);
 
 const hostileArbitrary = fc.record({
   prefix: fc.string({ maxLength: 8 }),
@@ -101,7 +113,7 @@ const hostileArbitrary = fc.record({
 function hasNoControlChars(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    if (code !== 10 && (code < 32 || code === 127)) return false;
+    if (code !== 10 && (code < 32 || (code >= 127 && code <= 159))) return false;
   }
   return true;
 }

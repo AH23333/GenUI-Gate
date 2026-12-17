@@ -820,14 +820,15 @@ describe('ledger (方向清单⑤ 取证账本, CLI core)', () => {
     expect(io.out).toEqual(['ledger intact: 0 entries (empty chain)\n']);
   });
 
-  it('strips control characters from untrusted ledger kind names (PIT-008 parity)', () => {
+  it('strips C0/C1 control characters from untrusted ledger kind names (PIT-008 parity)', () => {
     const hostile = new TxLedger();
-    hostile.append('bad\u001b[31m\nforged', { note: 'x' });
+    hostile.append('bad\u001b[31m\u009b2J\nforged', { note: 'x' });
     const io = ioWith({ 'l.json': JSON.stringify(hostile.getEntries()) });
     expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(0);
     expect(io.out).toHaveLength(2);
-    expect(io.out[1]).toBe('kinds: bad[31mforged 1\n');
+    expect(io.out[1]).toBe('kinds: bad[31m2Jforged 1\n');
     expect(io.out.join('')).not.toContain('\u001b');
+    expect(io.out.join('')).not.toContain('\u009b');
   });
 
   it('ledger enforces MAX_INPUT_BYTES on the ledger, signing key, public key and anchor files', () => {

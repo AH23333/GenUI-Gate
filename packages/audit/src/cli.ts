@@ -448,7 +448,7 @@ function runKeygen(argv: string[], io: CliIo): number {
 
 /** PIT-008 control-character strip for input-derived strings printed to the terminal. */
 function safeText(value: string): string {
-  return value.replace(/[\x00-\x1F\x7F]/g, '');
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
 /** Map a failed bundle check to the verify exit code: policy-required is a caller fix (1), the rest are verification failures (2). */

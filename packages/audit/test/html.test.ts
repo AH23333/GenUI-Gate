@@ -50,7 +50,7 @@ function hostileReport(): AuditReport {
       {
         code: 'parse-error',
         count: 2,
-        samples: ['<script>document.cookie="x"</script>', '\u001b[31m forged line \u001b[0m'],
+        samples: ['<script>document.cookie="x"</script>', '\u001b[31m \u009b2J forged line \u001b[0m'],
       },
     ],
     surfaces: [
@@ -201,6 +201,7 @@ describe('renderHtml safety', () => {
   it('strips control characters from input-derived strings', () => {
     const html = renderHtml(hostileReport());
     expect(html).not.toContain('\u001b');
+    expect(html).not.toContain('\u009b');
     expect(html).not.toContain('\u0000');
     expect(html).toContain('forged line');
   });
