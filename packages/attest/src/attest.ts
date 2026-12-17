@@ -201,8 +201,8 @@ export function signLedgerAnchor(
   if (typeof tipHash !== 'string' || !TIP_HASH_PATTERN.test(tipHash)) {
     throw new RangeError("tipHash must be a 64-hex sha256 string or '' for an empty ledger");
   }
-  if (typeof entryCount !== 'number' || !Number.isInteger(entryCount) || entryCount < 0) {
-    throw new RangeError('entryCount must be a non-negative integer');
+  if (typeof entryCount !== 'number' || !Number.isSafeInteger(entryCount) || entryCount < 0) {
+    throw new RangeError('entryCount must be a non-negative safe integer');
   }
   if ((tipHash === '') !== (entryCount === 0)) {
     throw new RangeError("tipHash '' and entryCount 0 describe the empty ledger and must go together");
@@ -240,7 +240,7 @@ export function isLedgerAnchor(value: unknown): value is LedgerAnchor {
     typeof candidate['tipHash'] === 'string' &&
     TIP_HASH_PATTERN.test(candidate['tipHash']) &&
     typeof candidate['entryCount'] === 'number' &&
-    Number.isInteger(candidate['entryCount']) &&
+    Number.isSafeInteger(candidate['entryCount']) &&
     candidate['entryCount'] >= 0 &&
     (candidate['tipHash'] === '') === (candidate['entryCount'] === 0) &&
     typeof candidate['signature'] === 'string' &&

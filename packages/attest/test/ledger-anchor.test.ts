@@ -66,6 +66,9 @@ describe('signLedgerAnchor', () => {
     for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '3', null]) {
       expect(() => signLedgerAnchor(TIP, bad as number, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem })).toThrow(RangeError);
     }
+    for (const unsafe of [Number.MAX_SAFE_INTEGER + 1, 1e20]) {
+      expect(() => signLedgerAnchor(TIP, unsafe, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem })).toThrow(RangeError);
+    }
   });
 
   it('rejects mismatched tipHash/entryCount pairs', () => {
@@ -100,6 +103,8 @@ describe('isLedgerAnchor', () => {
     expect(isLedgerAnchor({ ...anchor(), formatVersion: 2 })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), entryCount: -1 })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), entryCount: 1.5 })).toBe(false);
+    expect(isLedgerAnchor({ ...anchor(), entryCount: 1e20 })).toBe(false);
+    expect(isLedgerAnchor({ ...anchor(), entryCount: Number.MAX_SAFE_INTEGER + 1 })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), signature: '' })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), tipHash: 'XYZ' })).toBe(false);
     expect(isLedgerAnchor({ ...anchor(), tipHash: 'A'.repeat(64) })).toBe(false);
