@@ -127,10 +127,15 @@ export class GateSurfaceController implements SurfaceController {
   };
 
   constructor(options: GateSurfaceOptions) {
+    if (options === null || typeof options !== 'object') {
+      throw new TypeError('options must be an object');
+    }
     if (typeof options.zone !== 'string' || options.zone === '') {
       throw new RangeError('zone must be a non-empty string');
     }
     if (
+      options.session === null ||
+      typeof options.session !== 'object' ||
       typeof options.session.stage !== 'function' ||
       typeof options.session.commit !== 'function'
     ) {

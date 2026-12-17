@@ -63,6 +63,12 @@ describe('constructor', () => {
     expect(() => new GateSurfaceController(Object.assign({}, base, { session: { stage: 1, commit: 2 } }))).toThrow(
       TypeError,
     );
+    for (const bad of [null, undefined, 42, 'session']) {
+      expect(() => new GateSurfaceController(Object.assign({}, base, { session: bad }))).toThrow(
+        'session must be a ProposalSession',
+      );
+    }
+    expect(() => new GateSurfaceController(null as unknown as GateSurfaceOptions)).toThrow('options must be an object');
   });
 
   it('初始快照字段 + 引用稳定', () => {
