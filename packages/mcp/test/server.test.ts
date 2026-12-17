@@ -724,3 +724,14 @@ describe('handleMcpLine: JSON-RPC framing', () => {
     expect(bom.id).toBe(1);
   });
 });
+
+describe('wiring policy pack resolution', () => {
+  it('rejects unknown and prototype-chain policy names with RangeError', () => {
+    for (const bad of ['constructor', '__proto__', 'toString', 'unknown']) {
+      expect(() => auditWithPolicy(PASSING_SPEC, bad as never)).toThrow(RangeError);
+      expect(() =>
+        verifyWithPolicy({}, { publicKeyPem: 'not a key', policy: bad as never }),
+      ).toThrow(RangeError);
+    }
+  });
+});
