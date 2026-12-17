@@ -123,8 +123,9 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(() => new ClosedLoop({ rules: [], surfaceId: 7 as unknown as string })).toThrow(RangeError);
   });
 
-  it('zone 空/非字符串抛 RangeError', () => {
+  it('zone 空/非字符串/保留聚合标签 * 抛 RangeError', () => {
     expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: '' })).toThrow(RangeError);
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: '*' })).toThrow(RangeError);
   });
 
   it('rules 非数组抛 TypeError', () => {

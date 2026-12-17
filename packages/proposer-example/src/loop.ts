@@ -135,6 +135,9 @@ export class ClosedLoop {
     if (typeof zone !== 'string' || zone === '') {
       throw new RangeError('zone must be a non-empty string');
     }
+    if (zone === '*') {
+      throw new RangeError('zone "*" is reserved for the global aggregate report');
+    }
     if (!Array.isArray(options.rules)) {
       throw new TypeError('options.rules must be an array of ProposerRule');
     }
