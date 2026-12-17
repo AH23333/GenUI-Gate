@@ -13,6 +13,47 @@ function matchesRule(rule: CompiledRule, node: IRNode): boolean {
   return true;
 }
 
+interface WalkFrame {
+  node: IRNode;
+  path: string;
+  exit: boolean;
+}
+
+/**
+ * 文档序显式栈遍历（slots 键序 + 子索引序），带祖先环检测。
+ * 共享子树（DAG）按引用各展开一次，只拒绝真正的祖先环——绕过适配器直调
+ * evaluatePolicy/computeTreeContext 的病态 IR 不会无限循环。
+ */
+function walkTree(root: IRNode, visit: (node: IRNode, path: string) => void): void {
+  const onPath = new Set<IRNode>();
+  const stack: WalkFrame[] = [{ node: root, path: '<root>', exit: false }];
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    if (frame.exit) {
+      onPath.delete(frame.node);
+      continue;
+    }
+    if (onPath.has(frame.node)) {
+      throw new RangeError(`policy traversal: cycle detected at ${frame.path}`);
+    }
+    onPath.add(frame.node);
+    visit(frame.node, frame.path);
+    stack.push({ node: frame.node, path: frame.path, exit: true });
+    const slotNames = Object.keys(frame.node.slots);
+    for (let i = slotNames.length - 1; i >= 0; i--) {
+      const slotName = slotNames[i]!;
+      const children = frame.node.slots[slotName]!;
+      for (let j = children.length - 1; j >= 0; j--) {
+        stack.push({
+          node: children[j]!,
+          path: `${frame.path}/slots.${slotName}[${j}]`,
+          exit: false,
+        });
+      }
+    }
+  }
+}
+
 /**
  * 组合级检查的树级上下文预计算（1.5）：
  * 单遍文档序遍历（显式栈、slots 键序 + 子索引序，与主遍历同序），
@@ -24,13 +65,8 @@ export function computeTreeContext(root: IRNode): TreeContext {
   let mains = 0;
   let hasLang = false;
   let lastHeadingLevel: number | null = null;
-  const stack: { node: IRNode; path: string }[] = [{ node: root, path: '<root>' }];
 
-  while (stack.length > 0) {
-    const frame = stack.pop()!;
-    const node = frame.node;
-    const path = frame.path;
-
+  walkTree(root, (node, path) => {
     if (isLandmarkNode(node)) landmarks += 1;
     if (a11yRole(node) === 'main') mains += 1;
     if (!hasLang && nodeDeclaresLang(node)) hasLang = true;
@@ -42,16 +78,7 @@ export function computeTreeContext(root: IRNode): TreeContext {
         lastHeadingLevel = level;
       }
     }
-
-    const slotNames = Object.keys(node.slots);
-    for (let i = slotNames.length - 1; i >= 0; i--) {
-      const slotName = slotNames[i]!;
-      const children = node.slots[slotName]!;
-      for (let j = children.length - 1; j >= 0; j--) {
-        stack.push({ node: children[j]!, path: `${path}/slots.${slotName}[${j}]` });
-      }
-    }
-  }
+  });
 
   return { landmarks, headingPrev, hasLang, mains };
 }
@@ -97,13 +124,8 @@ export function evaluatePolicy(compiled: CompiledPolicy, root: IRNode): PolicyEv
   const entries: TraceEntry[] = [];
   const fixRequests: FixRequest[] = [];
   const ctx = computeTreeContext(root);
-  const stack: { node: IRNode; path: string }[] = [{ node: root, path: '<root>' }];
 
-  while (stack.length > 0) {
-    const frame = stack.pop()!;
-    const node = frame.node;
-    const path = frame.path;
-
+  walkTree(root, (node, path) => {
     const candidates = mergeCandidates(compiled.buckets.get(node.type), compiled.buckets.get(null));
     for (const index of candidates) {
       const rule = compiled.rules[index]!;
@@ -140,16 +162,7 @@ export function evaluatePolicy(compiled: CompiledPolicy, root: IRNode): PolicyEv
         });
       }
     }
-
-    const slotNames = Object.keys(node.slots);
-    for (let i = slotNames.length - 1; i >= 0; i--) {
-      const slotName = slotNames[i]!;
-      const children = node.slots[slotName]!;
-      for (let j = children.length - 1; j >= 0; j--) {
-        stack.push({ node: children[j]!, path: `${path}/slots.${slotName}[${j}]` });
-      }
-    }
-  }
+  });
 
   return { entries, fixRequests };
 }

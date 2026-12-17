@@ -1,6 +1,6 @@
 import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { compilePolicy, evaluatePolicy } from '../src/index';
+import { compilePolicy, computeTreeContext, evaluatePolicy } from '../src/index';
 import type { PolicyDocument } from '../src/index';
 
 function makeNode(id: string, type: string, props: JsonObject, slots: Record<string, IRNode[]>): IRNode {
@@ -146,5 +146,24 @@ describe('evaluatePolicy', () => {
     const second = evaluatePolicy(compiled, root);
     expect(second.entries).toEqual(first.entries);
     expect(second.fixRequests).toEqual(first.fixRequests);
+  });
+
+  it('fails loud on cyclic IR instead of looping, while still expanding shared DAG nodes', () => {
+    const cyclic = makeNode('c', 'Column', {}, {});
+    cyclic.slots['children'] = [cyclic];
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'all', severity: 'info', action: 'pass', message: 'seen' }],
+    };
+    expect(() => computeTreeContext(cyclic)).toThrow(RangeError);
+    expect(() => evaluatePolicy(compilePolicy(doc), cyclic)).toThrow(/cycle detected/);
+
+    const shared = makeNode('s', 'Text', { text: 'hi' }, {});
+    const dag = makeNode('d', 'Column', {}, { a: [shared], b: [shared] });
+    const result = evaluatePolicy(compilePolicy(doc), dag);
+    expect(result.entries.map((entry) => entry.nodePath)).toEqual([
+      '<root>',
+      '<root>/slots.a[0]',
+      '<root>/slots.b[0]',
+    ]);
   });
 });
