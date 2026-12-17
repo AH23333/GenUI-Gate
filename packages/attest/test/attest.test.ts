@@ -83,6 +83,14 @@ describe('signVerdict', () => {
       /gateVersion/,
     );
   });
+
+  it('fails loud with RangeError when options is null or missing', () => {
+    for (const bad of [null, undefined]) {
+      expect(() =>
+        signVerdict(gateResult(), bad as unknown as Parameters<typeof signVerdict>[1]),
+      ).toThrow(RangeError);
+    }
+  });
 });
 
 describe('attestationSigningPayload', () => {

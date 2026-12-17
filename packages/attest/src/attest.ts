@@ -56,6 +56,9 @@ export function attestationSigningPayload(attestation: Omit<VerdictAttestation, 
  * Deterministic: the same key and inputs always produce the same signature.
  */
 export function signVerdict(gateResult: GateResult, options: SignVerdictOptions): VerdictAttestation {
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('options must be an object');
+  }
   if (typeof options.gateVersion !== 'string' || options.gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
@@ -192,6 +195,9 @@ export function signLedgerAnchor(
   entryCount: number,
   options: SignLedgerAnchorOptions,
 ): LedgerAnchor {
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('options must be an object');
+  }
   if (typeof tipHash !== 'string' || !TIP_HASH_PATTERN.test(tipHash)) {
     throw new RangeError("tipHash must be a 64-hex sha256 string or '' for an empty ledger");
   }

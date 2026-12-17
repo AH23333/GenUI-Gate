@@ -77,6 +77,14 @@ describe('signLedgerAnchor', () => {
     expect(() => signLedgerAnchor(TIP, 5, { gateVersion: '', privateKeyPem: KEY.privateKeyPem })).toThrow(RangeError);
     expect(() => signLedgerAnchor(TIP, 5, { gateVersion: 'v', privateKeyPem: 'not a pem' })).toThrow(RangeError);
   });
+
+  it('rejects null or missing options with RangeError', () => {
+    for (const bad of [null, undefined]) {
+      expect(() =>
+        signLedgerAnchor(TIP, 5, bad as unknown as Parameters<typeof signLedgerAnchor>[2]),
+      ).toThrow(RangeError);
+    }
+  });
 });
 
 describe('isLedgerAnchor', () => {
