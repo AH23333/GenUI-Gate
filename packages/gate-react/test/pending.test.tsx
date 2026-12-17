@@ -121,6 +121,74 @@ describe('pending 渲染态（v2 §5.2）', () => {
     expect(dragSpy).not.toHaveBeenCalled();
   });
 
+  it('swallows blur, key-press, auxclick, selection, clipboard, composition, scroll, form and hover events', () => {
+    const spies = {
+      blur: vi.fn(),
+      keyPress: vi.fn(),
+      auxClick: vi.fn(),
+      select: vi.fn(),
+      copy: vi.fn(),
+      cut: vi.fn(),
+      paste: vi.fn(),
+      composition: vi.fn(),
+      scroll: vi.fn(),
+      mouseOver: vi.fn(),
+      mouseOut: vi.fn(),
+      mouseEnter: vi.fn(),
+      mouseLeave: vi.fn(),
+      pointerEnter: vi.fn(),
+      pointerLeave: vi.fn(),
+      reset: vi.fn(),
+      invalid: vi.fn(),
+    };
+    render(
+      <PendingBoundary>
+        <form data-testid="pending-form" onReset={spies.reset}>
+          <input
+            onBlur={spies.blur}
+            onKeyPress={spies.keyPress}
+            onAuxClick={spies.auxClick}
+            onSelect={spies.select}
+            onCopy={spies.copy}
+            onCut={spies.cut}
+            onPaste={spies.paste}
+            onCompositionStart={spies.composition}
+            onScroll={spies.scroll}
+            onMouseOver={spies.mouseOver}
+            onMouseOut={spies.mouseOut}
+            onMouseEnter={spies.mouseEnter}
+            onMouseLeave={spies.mouseLeave}
+            onPointerEnter={spies.pointerEnter}
+            onPointerLeave={spies.pointerLeave}
+            onInvalid={spies.invalid}
+          />
+        </form>
+      </PendingBoundary>,
+    );
+    const input = screen.getByRole('textbox');
+    const form = screen.getByTestId('pending-form');
+    fireEvent.blur(input);
+    fireEvent.keyPress(input, { key: 'Enter' });
+    fireEvent(input, new MouseEvent('auxclick', { bubbles: true, cancelable: true }));
+    fireEvent.select(input);
+    fireEvent.copy(input);
+    fireEvent.cut(input);
+    fireEvent.paste(input);
+    fireEvent.compositionStart(input);
+    fireEvent.scroll(input);
+    fireEvent.mouseOver(input);
+    fireEvent.mouseOut(input);
+    fireEvent.mouseEnter(input);
+    fireEvent.mouseLeave(input);
+    fireEvent.pointerEnter(input);
+    fireEvent.pointerLeave(input);
+    fireEvent.invalid(input);
+    fireEvent.reset(form);
+    for (const [name, spy] of Object.entries(spies)) {
+      expect(spy, name).not.toHaveBeenCalled();
+    }
+  });
+
   it('对照组：PendingBoundary 之外事件正常派发', () => {
     const clickSpy = vi.fn();
     render(
