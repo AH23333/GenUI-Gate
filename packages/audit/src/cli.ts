@@ -412,6 +412,11 @@ function runKeygen(argv: string[], io: CliIo): number {
   return 0;
 }
 
+/** PIT-008 control-character strip for input-derived strings printed to the terminal. */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F]/g, '');
+}
+
 /** Map a failed bundle check to the verify exit code: policy-required is a caller fix (1), the rest are verification failures (2). */
 function verifyExitCode(check: AuditBundleCheck): number {
   return !check.ok && check.reason === 'policy-required' ? 1 : 2;
@@ -647,8 +652,9 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
       `ledger intact: ${inspection.entryCount} ${inspection.entryCount === 1 ? 'entry' : 'entries'}, tip ${inspection.tipHash}\n`,
     );
   }
+  // kind 来自不可信账本（tx inspectLedger 只要求非空字符串）——进终端前按 PIT-008 剥控制符
   const kindList = Object.entries(inspection.kindCounts)
-    .map(([kind, count]) => `${kind} ${count}`)
+    .map(([kind, count]) => `${safeText(kind)} ${count}`)
     .join(', ');
   if (kindList !== '') {
     io.stdout(`kinds: ${kindList}\n`);

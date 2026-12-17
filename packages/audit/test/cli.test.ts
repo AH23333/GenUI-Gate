@@ -713,6 +713,16 @@ describe('ledger (方向清单⑤ 取证账本, CLI core)', () => {
     expect(io.out).toEqual(['ledger intact: 0 entries (empty chain)\n']);
   });
 
+  it('strips control characters from untrusted ledger kind names (PIT-008 parity)', () => {
+    const hostile = new TxLedger();
+    hostile.append('bad\u001b[31m\nforged', { note: 'x' });
+    const io = ioWith({ 'l.json': JSON.stringify(hostile.getEntries()) });
+    expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(0);
+    expect(io.out).toHaveLength(2);
+    expect(io.out[1]).toBe('kinds: bad[31mforged 1\n');
+    expect(io.out.join('')).not.toContain('\u001b');
+  });
+
   it('exits 2 for a ledger that is not valid JSON', () => {
     const io = ioWith({ 'l.json': '{not json' });
     expect(runCli(['ledger', 'l.json'], io, 'v-test')).toBe(2);
