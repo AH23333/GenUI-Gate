@@ -93,6 +93,21 @@ describe('buildTimeline', () => {
     expect(timeline.entries[2]!.integrity).toBe('verified');
   });
 
+  it('防投毒：irPrime 非 JSON 或非 IR 形状时仍入线标 tampered 而不抛', () => {
+    const history = commitAll([T1, T2]);
+    const nonJson = {
+      ...history[0]!,
+      irPrime: { id: 'x', type: 'Column', props: { bad: Number.NaN }, slots: {} } as IRNode,
+    };
+    const nonIr = { ...history[1]!, irPrime: null as unknown as IRNode };
+    const timeline = buildTimeline([nonJson, nonIr]);
+    expect(timeline.tampered).toBe(true);
+    expect(timeline.entries.map((entry) => entry.integrity)).toEqual(['tampered', 'tampered']);
+    const zeros = { added: 0, removed: 0, changed: 0, unchanged: 0 };
+    expect(timeline.entries[0]!.diffCounts).toEqual(zeros);
+    expect(timeline.entries[1]!.diffCounts).toEqual(zeros);
+  });
+
   it('flaggedTrace / shadowTrace 计数口径', () => {
     const session = new ProposalSession();
     const trace: GateResult['trace'] = [

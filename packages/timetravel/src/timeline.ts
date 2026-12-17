@@ -1,5 +1,6 @@
 import type { VerdictAction } from '@genui/gate';
 import { specHash } from '@genui/ir';
+import type { IRNode } from '@genui/ir';
 import { diffTrees } from '@genui/session';
 import type { CommittedProposal, ProposalDiff } from '@genui/session';
 
@@ -60,6 +61,32 @@ function counts(diff: ProposalDiff): TimelineDiffCounts {
   };
 }
 
+const ZERO_COUNTS: TimelineDiffCounts = { added: 0, removed: 0, changed: 0, unchanged: 0 };
+
+/**
+ * 快照完整性对账：specHash 要求 irPrime 是 JSON 值；被投毒的 irPrime 可能含
+ * NaN/函数/循环引用，canonicalize 抛错同样归为 tampered（不能把整条时间线打崩）。
+ */
+function integrityOf(snap: CommittedProposal): 'verified' | 'tampered' {
+  try {
+    return specHash(snap.irPrime) === snap.irPrimeHash ? 'verified' : 'tampered';
+  } catch {
+    return 'tampered';
+  }
+}
+
+/**
+ * 现算 diff 计数；投毒快照可能根本不是可渲染 IRNode（null、slots 非数组、
+ * props 含非 JSON 值），此时 diff 不可算 → 零计数占位，条目仍入线展示 tampered。
+ */
+function safeCounts(previous: IRNode | null, next: IRNode): TimelineDiffCounts {
+  try {
+    return counts(diffTrees(previous, next));
+  } catch {
+    return ZERO_COUNTS;
+  }
+}
+
 function assertIndex(history: readonly CommittedProposal[], index: number, name: string): void {
   if (!Number.isInteger(index) || index < 0 || index >= history.length) {
     throw new RangeError(`${name} ${index} out of range (history length ${history.length})`);
@@ -75,11 +102,11 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   let tampered = false;
   for (let i = 0; i < history.length; i++) {
     const snap = history[i]!;
-    const integrity = specHash(snap.irPrime) === snap.irPrimeHash ? 'verified' : 'tampered';
+    const integrity = integrityOf(snap);
     if (integrity === 'tampered') tampered = true;
     const previous = i > 0 ? history[i - 1]!.irPrime : null;
     // tampered 快照照常入线（调试器要展示「哪条被动手脚」，不是吞掉）
-    const diff = diffTrees(previous, snap.irPrime);
+    const diff = safeCounts(previous, snap.irPrime);
     let flaggedTrace = 0;
     let shadowTrace = 0;
     for (const entry of snap.trace) {
@@ -95,7 +122,7 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
       verdict: snap.verdict,
       irPrimeHash: snap.irPrimeHash,
       integrity,
-      diffCounts: counts(diff),
+      diffCounts: diff,
       flaggedTrace,
       shadowTrace,
       focusHint: snap.focusHint,
