@@ -83,6 +83,29 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip2).toHaveBeenNthCalledWith(2, 'invalid-node', 'garbage');
   });
 
+  it('renderer 行（v2 §14）：missing/non-object props and non-plain slots → invalid-node', () => {
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const missingProps = { id: 'r', type: 'Label', slots: {} } as unknown as IRNode;
+    const { container } = render(<IrView node={missingProps} catalog={catalog} onSkip={onSkip} />);
+    expect(container.textContent).toBe('');
+    expect(onSkip).toHaveBeenCalledWith('invalid-node', missingProps);
+
+    cleanup();
+    const onSkip2 = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const arrayProps = { id: 'r', type: 'Label', props: [], slots: {} } as unknown as IRNode;
+    const { container: container2 } = render(<IrView node={arrayProps} catalog={catalog} onSkip={onSkip2} />);
+    expect(container2.textContent).toBe('');
+    expect(onSkip2).toHaveBeenCalledWith('invalid-node', arrayProps);
+
+    cleanup();
+    const onSkip3 = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const inheritedSlots = Object.create({ default: [n('l1', 'Label', { text: 'leak' })] }) as Record<string, IRNode[]>;
+    const protoSlots = { id: 'p', type: 'Panel', props: {}, slots: inheritedSlots } as IRNode;
+    const { container: container3 } = render(<IrView node={protoSlots} catalog={catalog} onSkip={onSkip3} />);
+    expect(container3.textContent).toBe('');
+    expect(onSkip3).toHaveBeenCalledWith('invalid-node', protoSlots);
+  });
+
   it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
     const cyclic = n('loop', 'Panel', {}, {});
     cyclic.slots['default'] = [cyclic];

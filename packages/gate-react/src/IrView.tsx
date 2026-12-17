@@ -40,17 +40,21 @@ interface IrContextValue {
 const EMPTY_ANCESTORS: ReadonlySet<IRNode> = new Set();
 const IrContext = createContext<IrContextValue | null>(null);
 
-/** 可渲染形状护栏（fail-closed）：缺 type/id 或 slots 非对象 → 渲染器拒绝（v2 §14 renderer 行） */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** 可渲染形状护栏（fail-closed）：缺 type/id 或 props/slots 非普通对象 → 渲染器拒绝（v2 §14 renderer 行） */
 function isRenderableIrNode(node: IRNode): boolean {
   return (
-    typeof node === 'object' &&
-    node !== null &&
+    isPlainObject(node) &&
     typeof node.type === 'string' &&
     node.type !== '' &&
     typeof node.id === 'string' &&
-    typeof node.slots === 'object' &&
-    node.slots !== null &&
-    !Array.isArray(node.slots)
+    isPlainObject(node.props) &&
+    isPlainObject(node.slots)
   );
 }
 
