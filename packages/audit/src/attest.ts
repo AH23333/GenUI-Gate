@@ -159,8 +159,18 @@ export function verifyBundleAgainstReport(
         message: `live surface "${surface.surfaceId}" (ir ${surface.irHash.slice(0, 12)}…) has no attestation in the bundle`,
       };
     }
-    const matchIndex = candidates.findIndex((entry) => entry.attestation.verdict === surface.verdict);
+    const matchIndex = candidates.findIndex(
+      (entry) => entry.surfaceId === surface.surfaceId && entry.attestation.verdict === surface.verdict,
+    );
     if (matchIndex === -1) {
+      const mislabeled = candidates.find((entry) => entry.attestation.verdict === surface.verdict);
+      if (mislabeled !== undefined) {
+        return {
+          ok: false,
+          reason: 'missing-surface',
+          message: `live surface "${surface.surfaceId}" has no attestation in the bundle (found entry labeled "${mislabeled.surfaceId}")`,
+        };
+      }
       const entry = candidates[0]!;
       return {
         ok: false,

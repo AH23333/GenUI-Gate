@@ -284,6 +284,16 @@ describe('audit attestation bundles', () => {
     expect(check).toMatchObject({ ok: false, reason: 'verdict-mismatch' });
   });
 
+  it('rejects an attestation relabeled to another surfaceId with missing-surface', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const relabeled = JSON.parse(JSON.stringify(bundle)) as AuditAttestationBundle;
+    relabeled.attestations[0]!.surfaceId = 'login';
+    expect(verifyAuditBundle(relabeled, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC })).toMatchObject({
+      ok: false,
+      reason: 'missing-surface',
+    });
+  });
+
   it('requires the policy pack when verifying a policy-signed bundle against a spec', () => {
     const compiled = compilePolicy(BASELINE_A11Y);
     const run = runAudit(PASSING_SPEC, {
