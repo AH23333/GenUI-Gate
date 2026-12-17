@@ -131,6 +131,19 @@ export interface CliIo {
 type LoadedPolicy = { ok: true; policy: PolicyEvaluator; meta: PolicyMeta } | { ok: false; error: string };
 
 /**
+ * Shared byte cap for every file the CLI reads (specs, bundles, keys, policy
+ * files, ledgers, anchors). Returns a caller-facing message when the file is
+ * larger than MAX_INPUT_BYTES, or undefined when it may be read.
+ */
+function inputSizeError(io: CliIo, path: string, label: string): string | undefined {
+  const bytes = io.size(path);
+  if (bytes > MAX_INPUT_BYTES) {
+    return `${label} "${path}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes`;
+  }
+  return undefined;
+}
+
+/**
  * Resolve a --policy value: builtin pack name or a JSON policy document path.
  * Fail-closed: any read/parse/compile failure surfaces as a usage error (exit 1),
  * never as a silently-missing policy.
@@ -146,6 +159,8 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
   } else {
     let raw: string;
     try {
+      const tooLarge = inputSizeError(io, value, 'policy file');
+      if (tooLarge !== undefined) return { ok: false, error: tooLarge };
       raw = io.read(value);
     } catch (error) {
       const detail = error instanceof Error ? `: ${error.message}` : '';
@@ -322,6 +337,11 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   if (attestKeyPath !== undefined && attestOutPath !== undefined) {
     let privateKeyPem: string;
     try {
+      const tooLarge = inputSizeError(io, attestKeyPath, 'signing key');
+      if (tooLarge !== undefined) {
+        io.stderr(`genui-audit: ${tooLarge}\n`);
+        return 1;
+      }
       privateKeyPem = io.read(attestKeyPath);
     } catch (error) {
       const detail = error instanceof Error ? `: ${error.message}` : '';
@@ -477,6 +497,11 @@ function runVerify(argv: string[], io: CliIo): number {
   const bundlePath = files[0]!;
   let publicKeyPem: string;
   try {
+    const tooLarge = inputSizeError(io, keyPath, 'public key');
+    if (tooLarge !== undefined) {
+      io.stderr(`genui-audit verify: ${tooLarge}\n`);
+      return 1;
+    }
     publicKeyPem = io.read(keyPath);
   } catch (error) {
     const detail = error instanceof Error ? `: ${error.message}` : '';
@@ -485,6 +510,11 @@ function runVerify(argv: string[], io: CliIo): number {
   }
   let bundleText: string;
   try {
+    const tooLarge = inputSizeError(io, bundlePath, 'bundle');
+    if (tooLarge !== undefined) {
+      io.stderr(`genui-audit verify: ${tooLarge}\n`);
+      return 1;
+    }
     bundleText = io.read(bundlePath);
   } catch (error) {
     const detail = error instanceof Error ? `: ${error.message}` : '';
@@ -569,8 +599,13 @@ Exit codes: 0 ledger intact (and anchor verified or written), 1 usage or
 file I/O error, 2 ledger or anchor verification failed.
 `;
 
-function readRequiredFile(io: CliIo, label: string, path: string, usage: string): { ok: true; text: string } | { ok: false; code: number } {
+function readRequiredFile(io: CliIo, label: string, path: string, _usage: string): { ok: true; text: string } | { ok: false; code: number } {
   try {
+    const tooLarge = inputSizeError(io, path, label);
+    if (tooLarge !== undefined) {
+      io.stderr(`genui-audit ledger: ${tooLarge}\n`);
+      return { ok: false, code: 1 };
+    }
     return { ok: true, text: io.read(path) };
   } catch (error) {
     const detail = error instanceof Error ? `: ${error.message}` : '';

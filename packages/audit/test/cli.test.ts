@@ -431,6 +431,18 @@ describe('--attest (signing through the CLI core)', () => {
     expect(io2.err[0]).toContain('must be used together');
   });
 
+  it('rejects an oversized --attest signing key without reading it', () => {
+    const io = signingIo();
+    io.sizeImpl = (path) => (path === 'key.pem' ? MAX_INPUT_BYTES + 1 : 0);
+    io.readImpl = (path) => {
+      if (path === 'key.pem') throw new Error('must not read oversized key');
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain(`signing key "key.pem" is ${MAX_INPUT_BYTES + 1} bytes, exceeding the input limit`);
+    expect(io.writes).toHaveLength(0);
+  });
+
   it('writes a signed bundle next to the unchanged stdout report', () => {
     const io = signingIo();
     expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', PASSING_FIXTURE], io, 'v-test')).toBe(0);
@@ -572,6 +584,28 @@ describe('keygen and verify (CLI core)', () => {
     expect(runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', 'huge.json'], io, 'v-test')).toBe(1);
     expect(io.err[0]).toContain(`spec file "huge.json" is ${MAX_INPUT_BYTES + 1} bytes`);
     expect(io.out).toEqual([]);
+  });
+
+  it('verify enforces MAX_INPUT_BYTES on the public key, bundle and custom policy files', () => {
+    const bundleText = signFixture();
+    for (const [paths, argv, errText] of [
+      [new Set(['key.pem']), ['verify', 'b.json', '--key', 'key.pem'], 'public key "key.pem"'],
+      [new Set(['b.json']), ['verify', 'b.json', '--key', 'key.pem'], 'bundle "b.json"'],
+      [new Set(['pol.json']), ['verify', 'b.json', '--key', 'key.pem', '--policy', 'pol.json'], 'policy file "pol.json"'],
+    ] as Array<[Set<string>, string[], string]>) {
+      const io = new RecordingIo();
+      io.readImpl = (path) => {
+        if (paths.has(path)) throw new Error('must not read oversized file');
+        if (path === 'key.pem') return pair.publicKeyPem;
+        if (path === 'b.json') return bundleText;
+        return readFileSync(path, 'utf8');
+      };
+      io.sizeImpl = (path) => (paths.has(path) ? MAX_INPUT_BYTES + 1 : 0);
+      expect(runCli(argv, io, 'v-test')).toBe(1);
+      expect(io.err[0]).toContain(`"${[...paths][0]}" is ${MAX_INPUT_BYTES + 1} bytes, exceeding the input limit`);
+      expect(io.err[0]).toContain(errText);
+      expect(io.out).toEqual([]);
+    }
   });
 
   it('verify checks signatures only without --spec', () => {
@@ -736,6 +770,35 @@ describe('ledger (方向清单⑤ 取证账本, CLI core)', () => {
     expect(io.out).toHaveLength(2);
     expect(io.out[1]).toBe('kinds: bad[31mforged 1\n');
     expect(io.out.join('')).not.toContain('\u001b');
+  });
+
+  it('ledger enforces MAX_INPUT_BYTES on the ledger, signing key, public key and anchor files', () => {
+    const signIo = ioWith({ 'l.json': ledgerText, 'key.pem': pair.privateKeyPem });
+    expect(runCli(['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'a.json'], signIo, 'v-test')).toBe(0);
+    const anchorText = signIo.writes[0]!.text;
+    const cases: Array<[string, string[]]> = [
+      ['l.json', ['ledger', 'l.json']],
+      ['key.pem', ['ledger', 'l.json', '--sign', 'key.pem', '--anchor-out', 'out.json']],
+      ['pub.pem', ['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json']],
+      ['a.json', ['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json']],
+    ];
+    for (const [huge, argv] of cases) {
+      const io = ioWith({
+        'l.json': ledgerText,
+        'key.pem': pair.privateKeyPem,
+        'pub.pem': pair.publicKeyPem,
+        'a.json': anchorText,
+      });
+      const baseRead = io.readImpl;
+      io.readImpl = (path) => {
+        if (path === huge) throw new Error('must not read oversized file');
+        return baseRead(path);
+      };
+      io.sizeImpl = (path) => (path === huge ? MAX_INPUT_BYTES + 1 : 0);
+      expect(runCli(argv, io, 'v-test')).toBe(1);
+      expect(io.err[0]).toContain(`"${huge}" is ${MAX_INPUT_BYTES + 1} bytes, exceeding the input limit`);
+      expect(io.err[0]).toMatch(/^genui-audit ledger: /);
+    }
   });
 
   it('exits 2 for a ledger that is not valid JSON', () => {
