@@ -67,6 +67,13 @@ function checkEnumKeyword(value: unknown, path: string, errors: string[]): void 
   }
 }
 
+function checkConstKeyword(value: unknown, path: string, errors: string[]): void {
+  if (value === undefined) return;
+  if (!isJsonValue(value)) {
+    errors.push(`${path}.const: must be a JSON value`);
+  }
+}
+
 function checkRequiredKeyword(value: unknown, path: string, errors: string[]): void {
   if (value === undefined) return;
   if (!Array.isArray(value) || value.length === 0) {
@@ -94,6 +101,7 @@ function checkSchemaKeywords(schema: JsonSchemaSubset, path: string, errors: str
     errors.push(`${path}.type: must be one of object|array|string|number|boolean|null`);
   }
   checkEnumKeyword(schema.enum, path, errors);
+  checkConstKeyword(schema.const, path, errors);
   checkRequiredKeyword(schema.required, path, errors);
   checkFiniteNumberKeyword(schema.minimum, 'minimum', path, errors);
   checkFiniteNumberKeyword(schema.maximum, 'maximum', path, errors);

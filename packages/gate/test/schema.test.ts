@@ -64,6 +64,24 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     }
   });
 
+  it('rejects non-JSON const values at manifest validation (instead of crashing later in canonicalize)', () => {
+    const badValues: unknown[] = [Number.NaN, Number.POSITIVE_INFINITY, () => 1, Symbol('s'), { a: undefined }];
+    for (const bad of badValues) {
+      const schema = { const: bad } as unknown as JsonSchemaSubset;
+      const errors = schemaShapeErrors(schema);
+      expect(errors.some((error) => error.includes('.const: must be a JSON value'))).toBe(true);
+      expect(() => validateCatalog({ Bad: { propsSchema: schema } })).toThrow(SchemaManifestError);
+      expect(() =>
+        gate(leaf('n', 'Bad', { a: 1 }), { catalog: { Bad: { propsSchema: schema } } }),
+      ).toThrow(SchemaManifestError);
+    }
+    for (const good of [null, false, 0, 'x', [1, 'a'], { k: 'v' }]) {
+      const schema = { const: good } as JsonSchemaSubset;
+      expect(schemaShapeErrors(schema)).toEqual([]);
+      expect(() => validateCatalog({ Good: { propsSchema: schema } })).not.toThrow();
+    }
+  });
+
   it('validateCatalog collects all component errors into one message', () => {
     const catalog: Catalog = {
       Good: { propsSchema: { type: 'object', properties: { a: { type: 'string' } } } },
