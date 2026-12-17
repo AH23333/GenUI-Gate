@@ -915,7 +915,7 @@ export class TxSession {
     if (slot === null) {
       return { status: 'no-staged', tx: null, error: null, compensated: 0, orphaned: 0 };
     }
-    if (slot.unit.requiresConfirmation && !confirmed) {
+    if (slot.unit.requiresConfirmation && confirmed !== true) {
       this.ledger.append('commit-denied', {
         txId: slot.unit.id,
         reason: 'confirmation-required',

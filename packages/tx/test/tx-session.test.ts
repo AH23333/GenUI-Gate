@@ -216,6 +216,19 @@ describe('TxSession.commit（单笔）', () => {
     expect(result.status).toBe('committed');
   });
 
+  it('确认把门严格要求 confirmed === true：truthy 非布尔值不能绕过', async () => {
+    const session = new TxSession();
+    const { action } = makeAction({ requiresConfirmation: true });
+    session.stage(action);
+    for (const bad of ['true', 1, {}, []] as unknown[]) {
+      const denied = await session.commit(bad as never);
+      expect(denied.status).toBe('confirmation-required');
+      expect(session.getStaged()).not.toBeNull();
+    }
+    const result = await session.commit(true);
+    expect(result.status).toBe('committed');
+  });
+
   it('apply 抛错 → apply-failed，commit-failed 带 failedAtIndex/appliedEvidence 落账', async () => {
     const session = new TxSession();
     const { action } = makeAction({ applyThrows: new Error('disk full') });
