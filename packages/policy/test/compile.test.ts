@@ -218,6 +218,18 @@ describe('compilePolicy', () => {
     expect(compiled.checks['always']).toBe(BUILTIN_CHECKS['always']);
   });
 
+  it('refuses host checks that shadow a builtin check name', () => {
+    const shadow = (): boolean => false;
+    const compiled = compilePolicy(
+      {
+        baseline: [{ id: 'r', check: 'always', severity: 'info', action: 'pass', message: 'm' }],
+      },
+      { checks: { always: shadow } },
+    );
+    expect(compiled.checks['always']).toBe(BUILTIN_CHECKS['always']);
+    expect(compiled.rules[0]!.checkFn).toBe(BUILTIN_CHECKS['always']);
+  });
+
   it('rejects prototype-method check names instead of silently matching them', () => {
     // 修复前：`checks['toString']` 等命中原型链非 undefined → 编译静默通过，
     // 且 `rule.checkFn(...)` 方法调用形态 this=rule → 原型方法恒真 → 规则全树命中

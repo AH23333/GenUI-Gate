@@ -331,7 +331,8 @@ export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions
       collector.add(null, null, `policy document has unknown field "${key}" (closed field set: baseline, org, app, runtime)`);
     }
   }
-  const checks: CheckRegistry = { ...BUILTIN_CHECKS, ...options.checks };
+  // 宿主注册的 check 只能「扩充」：内置项后展开占位，宿主无法以同名覆盖/移除内置谓词
+  const checks: CheckRegistry = { ...options.checks, ...BUILTIN_CHECKS };
   const rules: CompiledRule[] = [];
   const byId = new Map<string, CompiledRule>();
 
