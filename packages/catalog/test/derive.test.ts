@@ -288,6 +288,27 @@ describe('catalog derivation', () => {
     });
   });
 
+  it('uses the mapped (instantiated) property type, not the original declaration type', () => {
+    const { catalog, warnings } = generateFromSource(`
+      interface BaseProps { a: string; b: string }
+      type Doubled = { [K in keyof BaseProps]: number };
+      export interface WrapperProps { mapped: Doubled; optional: Partial<BaseProps> }
+      export type GenuiCatalogProps = { Mapped: WrapperProps };
+    `);
+    expect(warnings).toEqual([]);
+    expect(catalog.Mapped!.propsSchema.properties!.mapped).toEqual({
+      type: 'object',
+      properties: { a: { type: 'number' }, b: { type: 'number' } },
+      required: ['a', 'b'],
+      additionalProperties: false,
+    });
+    expect(catalog.Mapped!.propsSchema.properties!.optional).toEqual({
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'string' } },
+      additionalProperties: false,
+    });
+  });
+
   it('treats Record<string, number> as an indexed object without additionalProperties', () => {
     const { catalog } = generateFromSource(`
       export interface RecProps { dict: Record<string, number> }

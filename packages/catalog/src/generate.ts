@@ -232,7 +232,10 @@ function deriveObjectSchema(type: Type, path: string, depth: number, ctx: Derive
       // question token: mapped types like Partial<T>/Pick<T,K> link back to the
       // original (non-optional) declarations but mark the symbols optional.
       const optional = (symbol.getFlags() & SymbolFlags.Optional) !== 0;
-      let propType = declaration.getType();
+      // The symbol's instantiated type, not declaration.getType(): mapped types
+      // (e.g. { [K in keyof T]: number }) link back to the original declarations,
+      // whose declared type is the pre-mapping type.
+      let propType = symbol.getTypeAtLocation(declaration);
       if (propType.isUnion()) {
         const nonVoid = propType.getUnionTypes().filter((member) => !isVoidish(member));
         if (nonVoid.length === 0) {
