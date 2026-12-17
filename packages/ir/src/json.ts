@@ -137,6 +137,13 @@ export function canonicalize(root: JsonValue): string {
     if (!isPlainObjectOrArray(value)) {
       throw new CanonicalizationError('only plain objects and arrays are supported', path);
     }
+    let isArray: boolean;
+    try {
+      // getPrototypeOf trap 可在上一步检查后撤销 Proxy：第二次 IsArray 不得泄漏 TypeError。
+      isArray = Array.isArray(value);
+    } catch {
+      throw new CanonicalizationError('only plain objects and arrays are supported', path);
+    }
     if (stack.length >= MAX_JSON_DEPTH) {
       throw new CanonicalizationError(`depth exceeds ${MAX_JSON_DEPTH}`, path);
     }
@@ -144,7 +151,7 @@ export function canonicalize(root: JsonValue): string {
       throw new CanonicalizationError('cyclic reference', path);
     }
     onPath.add(value);
-    if (Array.isArray(value)) {
+    if (isArray) {
       const lengthRead = readOwnDataProperty(value, 'length');
       if (
         !lengthRead.ok ||

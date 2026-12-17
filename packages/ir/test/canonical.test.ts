@@ -177,6 +177,17 @@ describe('canonicalize', () => {
     revoked.revoke();
     expect(isJsonValue(revoked.proxy)).toBe(false);
     expect(() => canonicalize(revoked.proxy as JsonValue)).toThrow(CanonicalizationError);
+
+    const dynamicRevocable = Proxy.revocable(
+      { a: 1 },
+      {
+        getPrototypeOf(target) {
+          dynamicRevocable.revoke();
+          return Object.getPrototypeOf(target);
+        },
+      },
+    );
+    expect(() => canonicalize(dynamicRevocable.proxy as JsonValue)).toThrow(CanonicalizationError);
   });
 });
 
