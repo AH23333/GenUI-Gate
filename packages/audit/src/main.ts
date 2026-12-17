@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { runCli } from './cli';
 
 function readVersion(): string {
@@ -22,6 +22,9 @@ const code = runCli(
       writeFileSync(path, text, 'utf8');
     },
     exists: (path) => existsSync(path),
+    remove: (path) => {
+      unlinkSync(path);
+    },
     stdout: (text) => {
       process.stdout.write(text);
     },

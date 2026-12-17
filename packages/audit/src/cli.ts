@@ -126,6 +126,8 @@ export interface CliIo {
   stderr(text: string): void;
   /** Optional existence probe (keygen refuses to overwrite key files when provided). */
   exists?(path: string): boolean;
+  /** Optional cleanup hook (keygen rolls back a half-written key pair when provided alongside exists). */
+  remove?(path: string): void;
 }
 
 type LoadedPolicy = { ok: true; policy: PolicyEvaluator; meta: PolicyMeta } | { ok: false; error: string };
@@ -418,10 +420,19 @@ function runKeygen(argv: string[], io: CliIo): number {
     return 1;
   }
   const pair = generateAttestationKeyPair();
+  let signingWritten = false;
   try {
     io.write(signingPath, pair.privateKeyPem);
+    signingWritten = true;
     io.write(verifyingPath, pair.publicKeyPem);
   } catch (error) {
+    if (signingWritten && io.exists !== undefined && io.remove !== undefined) {
+      try {
+        io.remove(signingPath);
+      } catch {
+        // Preserve the original write error; the stale signing key is reported below.
+      }
+    }
     const detail = error instanceof Error ? `: ${error.message}` : '';
     io.stderr(`genui-audit keygen: cannot write key files into "${dir}"${detail}\n`);
     return 1;

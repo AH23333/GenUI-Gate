@@ -22,12 +22,14 @@ class RecordingIo implements CliIo {
   readonly out: string[] = [];
   readonly err: string[] = [];
   readonly writes: Array<{ path: string; text: string }> = [];
+  readonly removed: string[] = [];
   sizeImpl: (path: string) => number = () => 0;
   readImpl: (path: string) => string = () => {
     throw new Error('not configured');
   };
   writeImpl: (path: string, text: string) => void = () => {};
   existsImpl: (path: string) => boolean = () => false;
+  removeImpl: (path: string) => void = () => {};
 
   size(path: string): number {
     return this.sizeImpl(path);
@@ -44,6 +46,11 @@ class RecordingIo implements CliIo {
 
   exists(path: string): boolean {
     return this.existsImpl(path);
+  }
+
+  remove(path: string): void {
+    this.removed.push(path);
+    this.removeImpl(path);
   }
 
   stdout(text: string): void {
@@ -533,6 +540,25 @@ describe('keygen and verify (CLI core)', () => {
     expect(runCli(['keygen', 'keys'], io, 'v-test')).toBe(0);
     expect(io.writes[0]!.path).toBe(join('keys', 'genui-signing.pem'));
     expect(io.writes[1]!.path).toBe(join('keys', 'genui-verifying.pem'));
+  });
+
+  it('keygen removes the signing key when writing the verifying key fails', () => {
+    const io = new RecordingIo();
+    io.writeImpl = (path) => {
+      if (path.endsWith('genui-verifying.pem')) throw new Error('ENOSPC');
+    };
+    expect(runCli(['keygen'], io, 'v-test')).toBe(1);
+    expect(io.removed).toEqual(['genui-signing.pem']);
+    expect(io.err[0]).toContain('cannot write key files into ".": ENOSPC');
+
+    const stubborn = new RecordingIo();
+    stubborn.writeImpl = io.writeImpl;
+    stubborn.removeImpl = () => {
+      throw new Error('EPERM');
+    };
+    expect(runCli(['keygen'], stubborn, 'v-test')).toBe(1);
+    expect(stubborn.removed).toEqual(['genui-signing.pem']);
+    expect(stubborn.err[0]).toContain('cannot write key files into ".": ENOSPC');
   });
 
   it('keygen refuses to overwrite existing key files', () => {
