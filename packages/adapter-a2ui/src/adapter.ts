@@ -304,6 +304,77 @@ function readOwnData(object: object, key: string): unknown {
   }
 }
 
+function snapshotPayload(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null) return null;
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return null;
+  }
+  if (isArray) return null;
+  let names: string[];
+  try {
+    names = Object.getOwnPropertyNames(value);
+  } catch {
+    return null;
+  }
+  const copy = Object.create(null) as Record<string, unknown>;
+  for (const key of names) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      return null;
+    }
+    if (descriptor === undefined || !('value' in descriptor)) return null;
+    Object.defineProperty(copy, key, {
+      value: descriptor.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return copy;
+}
+
+function snapshotArrayData(value: unknown): unknown[] | null {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return null;
+  }
+  if (!isArray) return null;
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(value as object, 'length');
+  } catch {
+    return null;
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== 'number' ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value < 0
+  ) {
+    return null;
+  }
+  const items: unknown[] = [];
+  for (let i = 0; i < lengthDescriptor.value; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value as object, String(i));
+    } catch {
+      return null;
+    }
+    if (descriptor === undefined || !('value' in descriptor)) return null;
+    items.push(descriptor.value);
+  }
+  return items;
+}
+
 export class A2UISession {
   private readonly surfaces = new Map<string, SurfaceState>();
   private readonly issues: AdapterIssue[] = [];
@@ -317,22 +388,25 @@ export class A2UISession {
       return;
     }
     const kind = readOwnData(message, 'kind');
-    const payload = readOwnData(message, 'payload');
-    if (
+    const rawPayload = readOwnData(message, 'payload');
+    const knownKind =
       kind === 'createSurface' ||
       kind === 'updateComponents' ||
       kind === 'updateDataModel' ||
       kind === 'deleteSurface' ||
       kind === 'callRendererFunction' ||
-      kind === 'agentFunctionResponse'
-    ) {
-      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      kind === 'agentFunctionResponse';
+    let payload: unknown = rawPayload;
+    if (knownKind) {
+      const payloadSnapshot = snapshotPayload(rawPayload);
+      if (payloadSnapshot === null) {
         this.issues.push({
           code: 'invalid-message-payload',
           message: `"${kind}" payload is not a JSON object`,
         });
         return;
       }
+      payload = payloadSnapshot;
     }
     const version = readOwnData(message, 'version');
     const messageIndex = readOwnData(message, 'messageIndex');
@@ -552,7 +626,8 @@ export class A2UISession {
   }
 
   private upsertComponents(state: SurfaceState, raw: unknown, message: A2UIMessage): void {
-    if (!Array.isArray(raw) || raw.length === 0) {
+    const rawItems = snapshotArrayData(raw);
+    if (rawItems === null || rawItems.length === 0) {
       this.pushIssue(message, {
         code: 'invalid-components',
         message: '"components" is missing or not a non-empty array',
@@ -561,8 +636,22 @@ export class A2UISession {
       return;
     }
     const seen = new Set<string>();
-    for (const entry of raw) {
-      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    for (const entry of rawItems) {
+      if (typeof entry !== 'object' || entry === null) {
+        this.pushIssue(message, {
+          code: 'invalid-components',
+          message: 'components entry is not a JSON object',
+          surfaceId: state.surfaceId,
+        });
+        continue;
+      }
+      let entryIsArray: boolean;
+      try {
+        entryIsArray = Array.isArray(entry);
+      } catch {
+        entryIsArray = true;
+      }
+      if (entryIsArray) {
         this.pushIssue(message, {
           code: 'invalid-components',
           message: 'components entry is not a JSON object',
@@ -580,7 +669,7 @@ export class A2UISession {
         continue;
       }
       const component = entry as RawComponent;
-      const id = component['id'];
+      const id = readOwnData(component, 'id');
       if (typeof id !== 'string' || id === '') {
         this.pushIssue(message, {
           code: 'missing-component-id',
@@ -589,7 +678,8 @@ export class A2UISession {
         });
         continue;
       }
-      if (typeof component['component'] !== 'string') {
+      const componentType = readOwnData(component, 'component');
+      if (typeof componentType !== 'string') {
         this.pushIssue(message, {
           code: 'missing-component-type',
           message: `component "${id}" is missing a string "component" type`,

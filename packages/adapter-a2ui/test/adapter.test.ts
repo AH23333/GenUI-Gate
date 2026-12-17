@@ -579,4 +579,60 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(() => session.apply(accessor as unknown as A2UIMessage)).not.toThrow();
     expect(reads).toBe(0);
   });
+
+  it('records issues instead of throwing on hostile payloads and components arrays', () => {
+    let reads = 0;
+    const session = new A2UISession();
+
+    const payload: Record<string, unknown> = {};
+    Object.defineProperty(payload, 'surfaceId', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('payload surfaceId getter must not run');
+      },
+    });
+    expect(() => session.apply({ kind: 'createSurface', payload })).not.toThrow();
+    expect(session.snapshot().issues.map((issue) => issue.code)).toEqual(['invalid-message-payload']);
+
+    const proxyPayload = new Proxy({}, {
+      ownKeys(): never {
+        throw new Error('payload ownKeys trap');
+      },
+    });
+    expect(() =>
+      session.apply({ kind: 'deleteSurface', payload: proxyPayload }),
+    ).not.toThrow();
+    expect(session.snapshot().issues.at(-1)!.code).toBe('invalid-message-payload');
+
+    const hostileComponents: unknown[] = [];
+    Object.defineProperty(hostileComponents, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('components entry getter must not run');
+      },
+    });
+    hostileComponents.length = 1;
+    session.apply({
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: hostileComponents },
+    });
+    expect(session.snapshot().issues.some((issue) => issue.code === 'invalid-components')).toBe(true);
+
+    const componentWithGetter = { component: 'Text' };
+    Object.defineProperty(componentWithGetter, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('component id getter must not run');
+      },
+    });
+    session.apply({
+      kind: 'updateComponents',
+      payload: { surfaceId: 's', components: [componentWithGetter] },
+    });
+    expect(session.snapshot().issues.some((issue) => issue.code === 'invalid-components')).toBe(true);
+    expect(reads).toBe(0);
+  });
 });
