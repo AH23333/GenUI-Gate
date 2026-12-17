@@ -433,7 +433,7 @@ export class A2UISession {
       }
       pointer = path;
     }
-    if (!('value' in payload)) {
+    if (!Object.hasOwn(payload, 'value')) {
       this.pushIssue(message, {
         code: 'invalid-data-model',
         message: '"updateDataModel.value" is missing',
@@ -442,7 +442,7 @@ export class A2UISession {
       return;
     }
     const value = payload['value'];
-    if (value !== undefined && !isJsonValue(value)) {
+    if (!isJsonValue(value)) {
       this.pushIssue(message, {
         code: 'invalid-data-model',
         message: '"updateDataModel.value" is not a plain JSON value',
@@ -464,7 +464,7 @@ export class A2UISession {
         state.dataModel = clone(root) as Record<string, unknown>;
         return;
       }
-      pointerSet(state.dataModel, pointer, value === undefined ? null : clone(value as JsonValue));
+      pointerSet(state.dataModel, pointer, clone(value as JsonValue));
     } catch (error) {
       if (error instanceof PointerError) {
         this.pushIssue(message, {

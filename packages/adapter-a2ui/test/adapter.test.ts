@@ -385,6 +385,26 @@ describe('input boundary hardening (adapter-side TD-004, v2 §14 adapter row)', 
     expect(snapshot.surfaces[0]!.dataModel).toEqual({ user: 'Ada' });
   });
 
+  it('rejects an own value: undefined and ignores an inherited value key', () => {
+    const session = new A2UISession();
+    session.applyAll([
+      msg(CREATE_MAIN),
+      msg('{"version":"1.0","updateDataModel":{"surfaceId":"main","value":{"user":"Ada"}}}'),
+    ]);
+    session.apply({
+      kind: 'updateDataModel',
+      payload: { surfaceId: 'main', path: '/user', value: undefined } as unknown as Record<string, unknown>,
+    });
+    const inherited = Object.assign(Object.create({ value: 'inherited' }) as object, {
+      surfaceId: 'main',
+      path: '/user',
+    });
+    session.apply({ kind: 'updateDataModel', payload: inherited });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-data-model', 'invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ user: 'Ada' });
+  });
+
   it('rejects a cyclic components entry and keeps the valid ones', () => {
     const cyclic: Record<string, unknown> = { id: 'cyc', component: 'Text' };
     cyclic['props'] = { back: cyclic };
