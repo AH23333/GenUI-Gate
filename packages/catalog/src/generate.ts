@@ -182,11 +182,26 @@ function deriveIntersection(type: Type, path: string, depth: number, ctx: Derive
     return {};
   }
   const properties: Record<string, JsonSchemaSubset> = {};
+  const conflicting = new Set<string>();
   const required: string[] = [];
   let additional = ctx.strict;
   for (const part of parts) {
     for (const key of Object.keys(part.properties ?? {})) {
-      setOwnKey(properties, key, part.properties![key]!);
+      if (conflicting.has(key)) continue;
+      const next = part.properties![key]!;
+      if (Object.hasOwn(properties, key)) {
+        const existing = properties[key]!;
+        if (JSON.stringify(existing) !== JSON.stringify(next)) {
+          conflicting.add(key);
+          setOwnKey(properties, key, {});
+          warn(
+            ctx,
+            `${path}.${key}: conflicting property schemas across intersection members — left unconstrained`,
+          );
+        }
+      } else {
+        setOwnKey(properties, key, next);
+      }
     }
     for (const key of part.required ?? []) {
       if (!required.includes(key)) required.push(key);

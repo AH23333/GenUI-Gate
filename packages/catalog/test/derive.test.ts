@@ -429,6 +429,24 @@ describe('catalog derivation', () => {
     expect(warnings.join('\n')).toContain('intersection with non-object members');
   });
 
+  it('leaves conflicting intersection properties unconstrained with a warning', () => {
+    const { catalog, warnings } = generateFromSource(`
+      export type ConflictProps = { label: string; shared: boolean } & { label: number; shared: boolean };
+      export type GenuiCatalogProps = { Conflict: ConflictProps };
+    `);
+    expect(catalog.Conflict).toEqual({
+      propsSchema: {
+        type: 'object',
+        properties: { label: {}, shared: { type: 'boolean' } },
+        required: ['label', 'shared'],
+        additionalProperties: false,
+      },
+    });
+    const text = warnings.join('\n');
+    expect(text).toContain('Conflict.label');
+    expect(text).toContain('conflicting property');
+  });
+
   it('warns on empty enums', () => {
     const { catalog, warnings } = generateFromSource(`
       export enum Empty {}
