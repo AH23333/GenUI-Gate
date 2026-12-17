@@ -108,6 +108,27 @@ describe('buildTimeline', () => {
     expect(timeline.entries[1]!.diffCounts).toEqual(zeros);
   });
 
+  it('防投毒：null 快照、非数组 trace 与非对象 trace 条目也不抛', () => {
+    const history = commitAll([T1, T2]);
+    const badTrace = { ...history[1]!, trace: null as unknown as GateResult['trace'] };
+    const badEntries = {
+      ...history[1]!,
+      trace: [null, 'x', { action: 'block', shadowAction: 'block' }] as unknown as GateResult['trace'],
+    };
+    const timeline = buildTimeline([
+      null as unknown as CommittedProposal,
+      badTrace,
+      badEntries,
+    ]);
+    expect(timeline.entries).toHaveLength(3);
+    expect(timeline.entries[0]!.integrity).toBe('tampered');
+    expect(timeline.entries[0]!.diffCounts).toEqual({ added: 0, removed: 0, changed: 0, unchanged: 0 });
+    expect(timeline.entries[1]!.flaggedTrace).toBe(0);
+    expect(timeline.entries[2]!.flaggedTrace).toBe(1);
+    expect(timeline.entries[2]!.shadowTrace).toBe(1);
+    expect(() => JSON.stringify(timeline)).not.toThrow();
+  });
+
   it('flaggedTrace / shadowTrace 计数口径', () => {
     const session = new ProposalSession();
     const trace: GateResult['trace'] = [

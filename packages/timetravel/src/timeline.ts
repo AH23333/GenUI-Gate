@@ -79,11 +79,25 @@ function integrityOf(snap: CommittedProposal): 'verified' | 'tampered' {
  * 现算 diff 计数；投毒快照可能根本不是可渲染 IRNode（null、slots 非数组、
  * props 含非 JSON 值），此时 diff 不可算 → 零计数占位，条目仍入线展示 tampered。
  */
-function safeCounts(previous: IRNode | null, next: IRNode): TimelineDiffCounts {
+function safeCounts(previous: IRNode | null, next: IRNode | null): TimelineDiffCounts {
+  if (next === null) return ZERO_COUNTS;
   try {
     return counts(diffTrees(previous, next));
   } catch {
     return ZERO_COUNTS;
+  }
+}
+
+function snapshotRecord(value: unknown): Partial<CommittedProposal> {
+  return value !== null && typeof value === 'object' ? (value as Partial<CommittedProposal>) : {};
+}
+
+function irPrimeOf(snap: unknown): IRNode | null {
+  try {
+    const value = (snap as { irPrime?: unknown } | null | undefined)?.irPrime;
+    return value !== null && typeof value === 'object' ? (value as IRNode) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -102,30 +116,48 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   let tampered = false;
   for (let i = 0; i < history.length; i++) {
     const snap = history[i]!;
+    const record = snapshotRecord(snap);
     const integrity = integrityOf(snap);
     if (integrity === 'tampered') tampered = true;
-    const previous = i > 0 ? history[i - 1]!.irPrime : null;
+    const previous = i > 0 ? irPrimeOf(history[i - 1]) : null;
     // tampered 快照照常入线（调试器要展示「哪条被动手脚」，不是吞掉）
-    const diff = safeCounts(previous, snap.irPrime);
+    const diff = safeCounts(previous, irPrimeOf(snap));
     let flaggedTrace = 0;
     let shadowTrace = 0;
-    for (const entry of snap.trace) {
-      if (entry.action !== 'pass') flaggedTrace += 1;
-      if (entry.shadowAction !== undefined) shadowTrace += 1;
+    let rawTrace: unknown;
+    try {
+      rawTrace = record.trace;
+    } catch {
+      rawTrace = undefined;
     }
+    const traceEntries: readonly unknown[] = Array.isArray(rawTrace) ? rawTrace : [];
+    for (const entry of traceEntries) {
+      if (entry === null || typeof entry !== 'object') continue;
+      const trace = entry as { action?: unknown; shadowAction?: unknown };
+      if (trace.action !== 'pass') flaggedTrace += 1;
+      if (trace.shadowAction !== undefined) shadowTrace += 1;
+    }
+    const verdict: VerdictAction =
+      record.verdict === 'pass' ||
+      record.verdict === 'transform' ||
+      record.verdict === 'requireApproval' ||
+      record.verdict === 'block'
+        ? record.verdict
+        : 'block';
     entries.push({
       index: i,
-      proposalId: snap.id,
-      zone: snap.zone,
-      seq: snap.seq,
-      committedSeq: snap.committedSeq,
-      verdict: snap.verdict,
-      irPrimeHash: snap.irPrimeHash,
+      proposalId: typeof record.id === 'string' ? record.id : '',
+      zone: typeof record.zone === 'string' ? record.zone : '',
+      seq: typeof record.seq === 'number' && Number.isFinite(record.seq) ? record.seq : 0,
+      committedSeq:
+        typeof record.committedSeq === 'number' && Number.isFinite(record.committedSeq) ? record.committedSeq : 0,
+      verdict,
+      irPrimeHash: typeof record.irPrimeHash === 'string' ? record.irPrimeHash : '',
       integrity,
       diffCounts: diff,
       flaggedTrace,
       shadowTrace,
-      focusHint: snap.focusHint,
+      focusHint: typeof record.focusHint === 'string' ? record.focusHint : null,
     });
   }
   return { entries, tampered };
