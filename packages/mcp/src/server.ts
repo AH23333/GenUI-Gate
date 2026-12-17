@@ -120,16 +120,87 @@ const INVALID_REQUEST = -32600;
 const INVALID_PARAMS = -32602;
 const METHOD_NOT_FOUND = -32601;
 
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+const ACCESSOR_FIELD = Symbol('accessor-field');
+
+interface MessageSnapshot {
+  keys: Set<string>;
+  values: JsonObject;
+}
+
+function snapshotMessage(value: unknown): MessageSnapshot | null {
+  if (typeof value !== 'object' || value === null) return null;
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return null;
+  }
+  if (isArray) return null;
+  let names: string[];
+  try {
+    names = Object.getOwnPropertyNames(value);
+  } catch {
+    return null;
+  }
+  const keys = new Set<string>();
+  const values = Object.create(null) as JsonObject;
+  for (const key of names) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      return null;
+    }
+    if (descriptor === undefined) return null;
+    keys.add(key);
+    Object.defineProperty(values, key, {
+      value: 'value' in descriptor ? descriptor.value : ACCESSOR_FIELD,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return { keys, values };
 }
 
 function isJsonObject(value: unknown): value is JsonObject {
-  if (!isRecord(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  // JSON objects are plain data (or null-prototype maps); a custom prototype could
-  // smuggle inherited params/arguments fields past explicit JSON shape checks.
-  return proto === Object.prototype || proto === null;
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    // JSON objects are plain data (or null-prototype maps); a custom prototype could
+    // smuggle inherited params/arguments fields past explicit JSON shape checks.
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
+function snapshotJsonRecord(value: unknown): JsonObject | null {
+  if (!isJsonObject(value)) return null;
+  let names: string[];
+  try {
+    names = Object.getOwnPropertyNames(value);
+  } catch {
+    return null;
+  }
+  const record: JsonObject = {};
+  for (const key of names) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      return null;
+    }
+    if (descriptor === undefined || !('value' in descriptor)) return null;
+    Object.defineProperty(record, key, {
+      value: descriptor.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return record;
 }
 
 function okResponse(id: JsonRpcId, result: McpResult): JsonRpcSuccessResponse {
@@ -158,13 +229,14 @@ export function handleMcpLine(line: string, deps: McpServerDeps): JsonRpcRespons
 }
 
 export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpcResponse | undefined {
-  if (!isRecord(message)) {
+  const snapshot = snapshotMessage(message);
+  if (snapshot === null) {
     return errorResponse(null, INVALID_REQUEST, 'Invalid Request: expected a JSON-RPC 2.0 object');
   }
   // Notifications (no own id member) never get a reply, even when malformed.
   // JSON is prototype-free, so inherited members must not be treated as request fields.
-  if (!Object.hasOwn(message, 'id')) return undefined;
-  const rawId: unknown = message['id'];
+  if (!snapshot.keys.has('id')) return undefined;
+  const rawId: unknown = snapshot.values['id'];
   if (
     rawId !== null &&
     typeof rawId !== 'string' &&
@@ -173,22 +245,24 @@ export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpc
     return errorResponse(null, INVALID_REQUEST, 'Invalid Request: id must be a string, finite number, or null');
   }
   const id: JsonRpcId = rawId;
-  const jsonrpc = Object.hasOwn(message, 'jsonrpc') ? message['jsonrpc'] : undefined;
+  const jsonrpc = snapshot.keys.has('jsonrpc') ? snapshot.values['jsonrpc'] : undefined;
   if (jsonrpc !== '2.0') {
     return errorResponse(id, INVALID_REQUEST, 'Invalid Request: jsonrpc must be "2.0"');
   }
-  const method: unknown = Object.hasOwn(message, 'method') ? message['method'] : undefined;
+  const method: unknown = snapshot.keys.has('method') ? snapshot.values['method'] : undefined;
   if (typeof method !== 'string' || method === '') {
     return errorResponse(id, INVALID_REQUEST, 'Invalid Request: missing method');
   }
-  const rawParams: unknown = Object.hasOwn(message, 'params') ? message['params'] : undefined;
+  const rawParams: unknown = snapshot.keys.has('params') ? snapshot.values['params'] : undefined;
   let params: JsonObject | undefined;
   if (rawParams === undefined || rawParams === null) {
     params = undefined;
-  } else if (isJsonObject(rawParams)) {
-    params = rawParams;
   } else {
-    return errorResponse(id, INVALID_REQUEST, 'Invalid Request: params must be an object');
+    const paramsSnapshot = snapshotJsonRecord(rawParams);
+    if (paramsSnapshot === null) {
+      return errorResponse(id, INVALID_REQUEST, 'Invalid Request: params must be an object');
+    }
+    params = paramsSnapshot;
   }
   return dispatchRequest(method, params, id, deps);
 }
@@ -269,10 +343,12 @@ function handleAuditCall(
   let argsObj: JsonObject | undefined;
   if (args === undefined || args === null) {
     argsObj = undefined;
-  } else if (isJsonObject(args)) {
-    argsObj = args;
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    const argsSnapshot = snapshotJsonRecord(args);
+    if (argsSnapshot === null) {
+      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    }
+    argsObj = argsSnapshot;
   }
   const spec: unknown = argsObj?.['spec'];
   if (typeof spec !== 'string') {
@@ -313,10 +389,12 @@ function handleLedgerCall(
   let argsObj: JsonObject | undefined;
   if (args === undefined || args === null) {
     argsObj = undefined;
-  } else if (isJsonObject(args)) {
-    argsObj = args;
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    const argsSnapshot = snapshotJsonRecord(args);
+    if (argsSnapshot === null) {
+      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    }
+    argsObj = argsSnapshot;
   }
   const entries: unknown = argsObj?.['entries'];
   if (typeof entries !== 'string') {
@@ -371,10 +449,12 @@ function handleHelloCall(
   let argsObj: JsonObject | undefined;
   if (args === undefined || args === null) {
     argsObj = undefined;
-  } else if (isJsonObject(args)) {
-    argsObj = args;
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    const argsSnapshot = snapshotJsonRecord(args);
+    if (argsSnapshot === null) {
+      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    }
+    argsObj = argsSnapshot;
   }
   const rawVersions: unknown = argsObj?.['protocolVersions'];
   if (
@@ -445,10 +525,12 @@ function handleVerifyCall(
   let argsObj: JsonObject | undefined;
   if (args === undefined || args === null) {
     argsObj = undefined;
-  } else if (isJsonObject(args)) {
-    argsObj = args;
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    const argsSnapshot = snapshotJsonRecord(args);
+    if (argsSnapshot === null) {
+      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
+    }
+    argsObj = argsSnapshot;
   }
   const rawBundle: unknown = argsObj?.['bundle'];
   if (typeof rawBundle !== 'string' && !isJsonObject(rawBundle)) {

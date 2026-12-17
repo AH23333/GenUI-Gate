@@ -234,6 +234,71 @@ describe('handleMcpLine: other methods', () => {
     expect(unsupported.error.message).toContain('protocolVersions');
   });
 
+  it('returns JSON-RPC errors instead of throwing on hostile proxies and accessors', () => {
+    let reads = 0;
+    const accessorMethod: Record<string, unknown> = { jsonrpc: '2.0', id: 21 };
+    Object.defineProperty(accessorMethod, 'method', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('method getter must not run');
+      },
+    });
+    const invalidMethod = expectError(handleMcpMessage(accessorMethod, stubDeps));
+    expect(invalidMethod.id).toBe(21);
+    expect(invalidMethod.error.code).toBe(-32600);
+    expect(invalidMethod.error.message).toContain('missing method');
+
+    const accessorId: Record<string, unknown> = { jsonrpc: '2.0', method: 'ping' };
+    Object.defineProperty(accessorId, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('id getter must not run');
+      },
+    });
+    const invalidId = expectError(handleMcpMessage(accessorId, stubDeps));
+    expect(invalidId.id).toBeNull();
+    expect(invalidId.error.code).toBe(-32600);
+
+    const accessorParams: Record<string, unknown> = { jsonrpc: '2.0', id: 22, method: 'ping' };
+    Object.defineProperty(accessorParams, 'params', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('params getter must not run');
+      },
+    });
+    const invalidParams = expectError(handleMcpMessage(accessorParams, stubDeps));
+    expect(invalidParams.id).toBe(22);
+    expect(invalidParams.error.code).toBe(-32600);
+
+    const hostileProxy = new Proxy(
+      { jsonrpc: '2.0', id: 23, method: 'ping' },
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('descriptor trap');
+        },
+      },
+    );
+    expect(expectError(handleMcpMessage(hostileProxy, stubDeps)).error.code).toBe(-32600);
+
+    const hostileParamsProxy = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('prototype trap');
+      },
+    });
+    expect(
+      expectError(
+        handleMcpMessage(
+          { jsonrpc: '2.0', id: 24, method: 'tools/call', params: hostileParamsProxy },
+          stubDeps,
+        ),
+      ).error.code,
+    ).toBe(-32600);
+    expect(reads).toBe(0);
+  });
+
   it('rejects unknown request methods with -32601', () => {
     const res = expectError(send({ jsonrpc: '2.0', id: 3, method: 'resources/list' }));
     expect(res.id).toBe(3);
