@@ -91,10 +91,16 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   return { ...unsigned, signature: signature.toString('base64') };
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 /** Runtime shape guard for attestations arriving from untrusted JSON. */
 export function isAttestation(value: unknown): value is VerdictAttestation {
-  if (value === null || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
+  if (!isPlainRecord(value)) return false;
+  const candidate = value;
   return (
     candidate['formatVersion'] === ATTESTATION_FORMAT_VERSION &&
     typeof candidate['gateVersion'] === 'string' &&
@@ -230,8 +236,8 @@ export function signLedgerAnchor(
 
 /** Runtime shape guard for ledger anchors arriving from untrusted JSON. */
 export function isLedgerAnchor(value: unknown): value is LedgerAnchor {
-  if (value === null || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
+  if (!isPlainRecord(value)) return false;
+  const candidate = value;
   return (
     candidate['formatVersion'] === LEDGER_ANCHOR_FORMAT_VERSION &&
     candidate['kind'] === LEDGER_ANCHOR_KIND &&

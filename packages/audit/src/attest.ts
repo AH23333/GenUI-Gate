@@ -78,17 +78,24 @@ export type AuditBundleCheck =
     };
 
 /** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
 export function isAuditBundle(value: unknown): value is AuditAttestationBundle {
-  if (value === null || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
+  if (!isPlainRecord(value)) return false;
+  const candidate = value;
   if (candidate['formatVersion'] !== AUDIT_BUNDLE_FORMAT_VERSION) return false;
   if (typeof candidate['gateVersion'] !== 'string' || candidate['gateVersion'].length === 0) return false;
   if (typeof candidate['inputSha256'] !== 'string' || !SHA256_HEX_PATTERN.test(candidate['inputSha256'])) return false;
   if (candidate['policyHash'] !== null && (typeof candidate['policyHash'] !== 'string' || !SHA256_HEX_PATTERN.test(candidate['policyHash']))) return false;
   if (!Array.isArray(candidate['attestations'])) return false;
   for (const entry of candidate['attestations']) {
-    if (entry === null || typeof entry !== 'object') return false;
-    const e = entry as Record<string, unknown>;
+    if (!isPlainRecord(entry)) return false;
+    const e = entry;
     if (typeof e['surfaceId'] !== 'string' || e['surfaceId'].length === 0) return false;
     if (typeof e['irHash'] !== 'string' || !SHA256_HEX_PATTERN.test(e['irHash'])) return false;
     if (!isAttestation(e['attestation'])) return false;

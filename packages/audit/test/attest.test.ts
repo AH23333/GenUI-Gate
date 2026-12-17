@@ -169,6 +169,19 @@ describe('audit attestation bundles', () => {
     }
   });
 
+  it('rejects bundles and entries whose fields are only inherited from a prototype', () => {
+    const signed = signRun(runAudit(PASSING_SPEC));
+    expect(isAuditBundle(Object.create(signed))).toBe(false);
+    expect(verifyAuditBundle(Object.create(signed), { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+    const base = signed as unknown as Record<string, unknown>;
+    const validEntry = (base['attestations'] as Array<Record<string, unknown>>)[0]!;
+    const inheritedEntry = Object.create(validEntry);
+    expect(isAuditBundle({ ...signed, attestations: [inheritedEntry] })).toBe(false);
+  });
+
   it('rejects malformed attestation entries with bad-format', () => {
     const base = signRun(runAudit(PASSING_SPEC)) as unknown as Record<string, unknown>;
     const validEntry = (base['attestations'] as Array<Record<string, unknown>>)[0]!;

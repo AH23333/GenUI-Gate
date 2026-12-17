@@ -185,6 +185,13 @@ describe('verifyAttestation', () => {
     });
   }
 
+  it('rejects attestations whose fields are only inherited from a prototype', () => {
+    const inherited = Object.create(SIGNED);
+    expect(isAttestation(inherited)).toBe(false);
+    const check = verifyAttestation(inherited, KEY.publicKeyPem);
+    expect(check).toMatchObject({ ok: false, reason: 'bad-format' });
+  });
+
   it('enforces the expected IR binding', () => {
     const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
     expect(verifyAttestation(attestation, KEY.publicKeyPem, { irHash: canonicalHash(IR as unknown as JsonValue) }).ok).toBe(true);

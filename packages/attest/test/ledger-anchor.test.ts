@@ -150,6 +150,11 @@ describe('verifyLedgerAnchor', () => {
     }
   });
 
+  it('rejects anchors whose fields are only inherited from a prototype', () => {
+    const inherited = Object.create(anchor());
+    expect(verifyLedgerAnchor(inherited, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+  });
+
   it('checks expected bindings after the signature', () => {
     const signed = anchor();
     expect(verifyLedgerAnchor(signed, KEY.publicKeyPem, { tipHash: 'b'.repeat(64) })).toMatchObject({
