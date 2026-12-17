@@ -155,6 +155,37 @@ describe('verifyLedgerAnchor', () => {
     expect(verifyLedgerAnchor(inherited, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
   });
 
+  it('rejects hostile getters and proxies with bad-format without throwing', () => {
+    let reads = 0;
+    const withGetter = { ...anchor() };
+    Object.defineProperty(withGetter, 'gateVersion', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('boom');
+      },
+    });
+    expect(isLedgerAnchor(withGetter)).toBe(false);
+    expect(reads).toBe(0);
+    expect(verifyLedgerAnchor(withGetter, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const badPrototype = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('proto boom');
+      },
+    });
+    expect(isLedgerAnchor(badPrototype)).toBe(false);
+    expect(verifyLedgerAnchor(badPrototype, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const badDescriptor = new Proxy(anchor(), {
+      getOwnPropertyDescriptor() {
+        throw new Error('descriptor boom');
+      },
+    });
+    expect(isLedgerAnchor(badDescriptor)).toBe(false);
+    expect(verifyLedgerAnchor(badDescriptor, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+  });
+
   it('checks expected bindings after the signature', () => {
     const signed = anchor();
     expect(verifyLedgerAnchor(signed, KEY.publicKeyPem, { tipHash: 'b'.repeat(64) })).toMatchObject({

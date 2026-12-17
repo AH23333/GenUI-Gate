@@ -192,6 +192,37 @@ describe('verifyAttestation', () => {
     expect(check).toMatchObject({ ok: false, reason: 'bad-format' });
   });
 
+  it('rejects hostile getters and proxies with bad-format without throwing', () => {
+    let reads = 0;
+    const withGetter = { ...SIGNED };
+    Object.defineProperty(withGetter, 'formatVersion', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('boom');
+      },
+    });
+    expect(isAttestation(withGetter)).toBe(false);
+    expect(reads).toBe(0);
+    expect(verifyAttestation(withGetter, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const badPrototype = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('proto boom');
+      },
+    });
+    expect(isAttestation(badPrototype)).toBe(false);
+    expect(verifyAttestation(badPrototype, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const badDescriptor = new Proxy(SIGNED, {
+      getOwnPropertyDescriptor() {
+        throw new Error('descriptor boom');
+      },
+    });
+    expect(isAttestation(badDescriptor)).toBe(false);
+    expect(verifyAttestation(badDescriptor, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+  });
+
   it('enforces the expected IR binding', () => {
     const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
     expect(verifyAttestation(attestation, KEY.publicKeyPem, { irHash: canonicalHash(IR as unknown as JsonValue) }).ok).toBe(true);

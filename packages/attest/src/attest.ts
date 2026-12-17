@@ -93,27 +93,64 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  try {
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
+function ownDataProperty(record: Record<string, unknown>, key: string): { present: true; value: unknown } | { present: false } {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined || !('value' in descriptor)) return { present: false };
+    return { present: true, value: descriptor.value };
+  } catch {
+    return { present: false };
+  }
+}
+
+/**
+ * Validate and snapshot an attestation from own data properties only. Reading
+ * once into a fresh plain object means accessors are never invoked and hostile
+ * proxies/getters cannot change fields between shape checking and verification.
+ */
+function snapshotAttestation(value: unknown): VerdictAttestation | null {
+  if (!isPlainRecord(value)) return null;
+  const formatVersion = ownDataProperty(value, 'formatVersion');
+  if (!formatVersion.present || formatVersion.value !== ATTESTATION_FORMAT_VERSION) return null;
+  const gateVersion = ownDataProperty(value, 'gateVersion');
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
+  const irHash = ownDataProperty(value, 'irHash');
+  if (!irHash.present || typeof irHash.value !== 'string' || !IR_HASH_PATTERN.test(irHash.value)) return null;
+  const verdict = ownDataProperty(value, 'verdict');
+  if (!verdict.present || typeof verdict.value !== 'string' || !VERDICT_ACTIONS.includes(verdict.value as VerdictAction)) {
+    return null;
+  }
+  const policyHash = ownDataProperty(value, 'policyHash');
+  if (
+    !policyHash.present ||
+    (policyHash.value !== null &&
+      (typeof policyHash.value !== 'string' || !POLICY_HASH_PATTERN.test(policyHash.value)))
+  ) {
+    return null;
+  }
+  const signature = ownDataProperty(value, 'signature');
+  if (!signature.present || typeof signature.value !== 'string' || signature.value.length === 0) return null;
+  return {
+    formatVersion: ATTESTATION_FORMAT_VERSION,
+    gateVersion: gateVersion.value,
+    irHash: irHash.value,
+    verdict: verdict.value as VerdictAction,
+    policyHash: policyHash.value as string | null,
+    signature: signature.value,
+  };
 }
 
 /** Runtime shape guard for attestations arriving from untrusted JSON. */
 export function isAttestation(value: unknown): value is VerdictAttestation {
-  if (!isPlainRecord(value)) return false;
-  const candidate = value;
-  return (
-    candidate['formatVersion'] === ATTESTATION_FORMAT_VERSION &&
-    typeof candidate['gateVersion'] === 'string' &&
-    candidate['gateVersion'].length > 0 &&
-    typeof candidate['irHash'] === 'string' &&
-    IR_HASH_PATTERN.test(candidate['irHash']) &&
-    typeof candidate['verdict'] === 'string' &&
-    VERDICT_ACTIONS.includes(candidate['verdict'] as VerdictAction) &&
-    (candidate['policyHash'] === null ||
-      (typeof candidate['policyHash'] === 'string' && POLICY_HASH_PATTERN.test(candidate['policyHash']))) &&
-    typeof candidate['signature'] === 'string' &&
-    candidate['signature'].length > 0
-  );
+  return snapshotAttestation(value) !== null;
 }
 
 /**
@@ -130,13 +167,14 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }
-  if (!isAttestation(value)) {
+  const attestation = snapshotAttestation(value);
+  if (attestation === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed verdict attestation' };
   }
-  const payload = Buffer.from(attestationSigningPayload(value), 'utf8');
+  const payload = Buffer.from(attestationSigningPayload(attestation), 'utf8');
   // Buffer.from base64-decodes leniently; garbage flows into the verify call
   // below and comes back as bad-signature.
-  const signature = Buffer.from(value.signature, 'base64');
+  const signature = Buffer.from(attestation.signature, 'base64');
   let valid = false;
   try {
     valid = cryptoVerify(null, payload, publicKey, signature);
@@ -146,30 +184,30 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  if (expected?.irHash !== undefined && expected.irHash !== value.irHash) {
+  if (expected?.irHash !== undefined && expected.irHash !== attestation.irHash) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `attestation is bound to ir ${value.irHash.slice(0, 12)}…, expected ${expected.irHash.slice(0, 12)}…`,
+      message: `attestation is bound to ir ${attestation.irHash.slice(0, 12)}…, expected ${expected.irHash.slice(0, 12)}…`,
     };
   }
-  if (expected?.gateVersion !== undefined && expected.gateVersion !== value.gateVersion) {
+  if (expected?.gateVersion !== undefined && expected.gateVersion !== attestation.gateVersion) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `attestation carries gate version "${value.gateVersion}", expected "${expected.gateVersion}"`,
+      message: `attestation carries gate version "${attestation.gateVersion}", expected "${expected.gateVersion}"`,
     };
   }
-  if (expected?.policyHash !== undefined && expected.policyHash !== value.policyHash) {
+  if (expected?.policyHash !== undefined && expected.policyHash !== attestation.policyHash) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: value.policyHash === null
+      message: attestation.policyHash === null
         ? 'attestation was signed without a policy, expected one'
         : 'attestation was signed with a different policy',
     };
   }
-  return { ok: true, attestation: value };
+  return { ok: true, attestation };
 }
 
 /**
@@ -236,22 +274,39 @@ export function signLedgerAnchor(
 
 /** Runtime shape guard for ledger anchors arriving from untrusted JSON. */
 export function isLedgerAnchor(value: unknown): value is LedgerAnchor {
-  if (!isPlainRecord(value)) return false;
-  const candidate = value;
-  return (
-    candidate['formatVersion'] === LEDGER_ANCHOR_FORMAT_VERSION &&
-    candidate['kind'] === LEDGER_ANCHOR_KIND &&
-    typeof candidate['gateVersion'] === 'string' &&
-    candidate['gateVersion'].length > 0 &&
-    typeof candidate['tipHash'] === 'string' &&
-    TIP_HASH_PATTERN.test(candidate['tipHash']) &&
-    typeof candidate['entryCount'] === 'number' &&
-    Number.isSafeInteger(candidate['entryCount']) &&
-    candidate['entryCount'] >= 0 &&
-    (candidate['tipHash'] === '') === (candidate['entryCount'] === 0) &&
-    typeof candidate['signature'] === 'string' &&
-    candidate['signature'].length > 0
-  );
+  return snapshotLedgerAnchor(value) !== null;
+}
+
+function snapshotLedgerAnchor(value: unknown): LedgerAnchor | null {
+  if (!isPlainRecord(value)) return null;
+  const formatVersion = ownDataProperty(value, 'formatVersion');
+  if (!formatVersion.present || formatVersion.value !== LEDGER_ANCHOR_FORMAT_VERSION) return null;
+  const kind = ownDataProperty(value, 'kind');
+  if (!kind.present || kind.value !== LEDGER_ANCHOR_KIND) return null;
+  const gateVersion = ownDataProperty(value, 'gateVersion');
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
+  const tipHash = ownDataProperty(value, 'tipHash');
+  if (!tipHash.present || typeof tipHash.value !== 'string' || !TIP_HASH_PATTERN.test(tipHash.value)) return null;
+  const entryCount = ownDataProperty(value, 'entryCount');
+  if (
+    !entryCount.present ||
+    typeof entryCount.value !== 'number' ||
+    !Number.isSafeInteger(entryCount.value) ||
+    entryCount.value < 0
+  ) {
+    return null;
+  }
+  if ((tipHash.value === '') !== (entryCount.value === 0)) return null;
+  const signature = ownDataProperty(value, 'signature');
+  if (!signature.present || typeof signature.value !== 'string' || signature.value.length === 0) return null;
+  return {
+    formatVersion: LEDGER_ANCHOR_FORMAT_VERSION,
+    kind: LEDGER_ANCHOR_KIND,
+    gateVersion: gateVersion.value,
+    tipHash: tipHash.value,
+    entryCount: entryCount.value,
+    signature: signature.value,
+  };
 }
 
 /**
@@ -272,13 +327,14 @@ export function verifyLedgerAnchor(
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }
-  if (!isLedgerAnchor(value)) {
+  const anchor = snapshotLedgerAnchor(value);
+  if (anchor === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed ledger anchor' };
   }
-  const payload = Buffer.from(ledgerAnchorSigningPayload(value), 'utf8');
+  const payload = Buffer.from(ledgerAnchorSigningPayload(anchor), 'utf8');
   // Buffer.from base64-decodes leniently; garbage flows into the verify call
   // below and comes back as bad-signature.
-  const signature = Buffer.from(value.signature, 'base64');
+  const signature = Buffer.from(anchor.signature, 'base64');
   let valid = false;
   try {
     valid = cryptoVerify(null, payload, publicKey, signature);
@@ -288,26 +344,26 @@ export function verifyLedgerAnchor(
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  if (expected?.tipHash !== undefined && expected.tipHash !== value.tipHash) {
+  if (expected?.tipHash !== undefined && expected.tipHash !== anchor.tipHash) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `anchor commits to tip ${value.tipHash === '' ? '(empty)' : `${value.tipHash.slice(0, 12)}…`}, expected ${expected.tipHash === '' ? '(empty)' : `${expected.tipHash.slice(0, 12)}…`}`,
+      message: `anchor commits to tip ${anchor.tipHash === '' ? '(empty)' : `${anchor.tipHash.slice(0, 12)}…`}, expected ${expected.tipHash === '' ? '(empty)' : `${expected.tipHash.slice(0, 12)}…`}`,
     };
   }
-  if (expected?.entryCount !== undefined && expected.entryCount !== value.entryCount) {
+  if (expected?.entryCount !== undefined && expected.entryCount !== anchor.entryCount) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `anchor covers ${value.entryCount} entries, expected ${expected.entryCount}`,
+      message: `anchor covers ${anchor.entryCount} entries, expected ${expected.entryCount}`,
     };
   }
-  if (expected?.gateVersion !== undefined && expected.gateVersion !== value.gateVersion) {
+  if (expected?.gateVersion !== undefined && expected.gateVersion !== anchor.gateVersion) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `anchor carries gate version "${value.gateVersion}", expected "${expected.gateVersion}"`,
+      message: `anchor carries gate version "${anchor.gateVersion}", expected "${expected.gateVersion}"`,
     };
   }
-  return { ok: true, anchor: value };
+  return { ok: true, anchor };
 }
