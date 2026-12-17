@@ -108,6 +108,19 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     expect(() => validateCatalog({ AlsoBad: 'nope' as never })).toThrow(/entry must be an object/);
   });
 
+  it('rejects sparse enum and required arrays (holes are not entries)', () => {
+    const sparseEnum: unknown[] = [];
+    sparseEnum[1] = 'x';
+    expect(() => validateCatalog({ X: { propsSchema: { enum: sparseEnum as never } } })).toThrow(
+      /enum: entries must be JSON values/,
+    );
+    const sparseRequired: unknown[] = [];
+    sparseRequired[1] = 'label';
+    expect(() => validateCatalog({ X: { propsSchema: { required: sparseRequired as never } } })).toThrow(
+      /required: entries must be non-empty strings/,
+    );
+  });
+
   it('rejects custom-prototype catalog, entry, and schema objects', () => {
     const inheritedSchema = Object.create({ type: 'string' }) as JsonSchemaSubset;
     expect(schemaShapeErrors(inheritedSchema).length).toBeGreaterThan(0);

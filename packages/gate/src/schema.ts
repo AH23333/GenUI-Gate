@@ -66,7 +66,7 @@ function checkEnumKeyword(value: unknown, path: string, errors: string[]): void 
   if (value === undefined) return;
   if (!Array.isArray(value) || value.length === 0) {
     errors.push(`${path}.enum: must be a non-empty array`);
-  } else if (!value.every((candidate) => isJsonValue(candidate))) {
+  } else if (!Array.from(value).every((candidate) => isJsonValue(candidate))) {
     errors.push(`${path}.enum: entries must be JSON values`);
   }
 }
@@ -82,7 +82,7 @@ function checkRequiredKeyword(value: unknown, path: string, errors: string[]): v
   if (value === undefined) return;
   if (!Array.isArray(value) || value.length === 0) {
     errors.push(`${path}.required: must be a non-empty array`);
-  } else if (!value.every((key) => typeof key === 'string' && key.length > 0)) {
+  } else if (!Array.from(value).every((key) => typeof key === 'string' && key.length > 0)) {
     errors.push(`${path}.required: entries must be non-empty strings`);
   }
 }
