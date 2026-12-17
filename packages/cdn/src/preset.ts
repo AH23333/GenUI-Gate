@@ -30,6 +30,12 @@ export function auditWithPreset(rawInput: string, preset: CdnPresetId): AuditRep
   if (preset === 'none') {
     return audit(rawInput);
   }
+  // Own-property guard: JS consumers (the CDN bundle has no type checker) passing a
+  // prototype-chain name such as '__proto__' must be rejected, not compile Object.prototype
+  // into an empty policy and silently audit without the requested pack.
+  if (typeof preset !== 'string' || !Object.hasOwn(BUILTIN_POLICIES, preset)) {
+    throw new RangeError(`unknown policy preset "${String(preset)}"`);
+  }
   const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
   return audit(rawInput, {
     policy: (ir) => evaluatePolicy(compiled, ir),

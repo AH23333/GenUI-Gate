@@ -220,4 +220,12 @@ describe('cdn preset (source level)', () => {
       report.surfaces[0]?.ruleHits.some((hit) => hit.ruleId === 'sec-prompt-injection-text' && hit.shadow === true),
     ).toBe(true);
   });
+
+  it('rejects unknown presets instead of compiling a prototype-chain value (__proto__ fail-closed)', () => {
+    for (const preset of ['__proto__', 'constructor', 'toString', 'bogus', '', undefined, null, 42]) {
+      expect(() => auditWithPreset(PASS_SPEC, preset as unknown as Parameters<typeof auditWithPreset>[1])).toThrow(
+        RangeError,
+      );
+    }
+  });
 });
