@@ -505,6 +505,10 @@ export class TxSession {
                 `ledger entry ${seq} (revert-failed): actionIndex ${actionIndex} does not match the atomic undo position`,
               );
             }
+            const kind = requireString(payload, 'actionKind', seq);
+            if (kind !== pendingAtomic.kinds[actionIndex]) {
+              throw new RangeError(`ledger entry ${seq} (revert-failed): actionKind mismatch at index ${actionIndex}`);
+            }
             for (let i = 0; i <= actionIndex; i++) {
               orphaned.push({ txId, actionIndex: i, kind: pendingAtomic.kinds[i]! });
             }
