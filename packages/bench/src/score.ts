@@ -54,12 +54,13 @@ function reportRuleIds(report: AuditReport): string[] {
 
 /**
  * 报告级裁决（打分口径，比 auditExitCode 更严）：
- * parse 错误、零 surface、任一 blocked surface 均计 block，否则取最差 surface 裁决。
- * 阻断空壳/删库式「修复」：surfaceCount=0 不给免费 pass。
+ * parse 错误、零 surface、零存活 surface、任一 blocked surface 均计 block，
+ * 否则取最差 surface 裁决。
+ * 阻断空壳/删库式「修复」：零 surface 或 create+delete 后零存活 surface 不给免费 pass。
  */
 function reportVerdict(report: AuditReport): VerdictAction {
   if (report.parseError) return 'block';
-  if (report.surfaceCount === 0) return 'block';
+  if (report.surfaceCount === 0 || report.liveSurfaceCount === 0) return 'block';
   let verdict: VerdictAction = 'pass';
   for (const surfaceAudit of report.surfaces) {
     const current: VerdictAction = surfaceAudit.blocked ? 'block' : surfaceAudit.verdict;

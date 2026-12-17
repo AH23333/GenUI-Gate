@@ -180,6 +180,18 @@ describe('scorer semantics', () => {
     expect(score.verdictAfter).toBe('block');
   });
 
+  it('a surface created then deleted is an empty shell, not a free pass', () => {
+    const task = CORPUS.find((candidate) => candidate.id === 'repair-a11y-landmark');
+    expect(task).toBeDefined();
+    const deletedShell = JSON.stringify([
+      { createSurface: { surfaceId: 'repair-a11y-landmark' }, version: 'v1' },
+      { deleteSurface: { surfaceId: 'repair-a11y-landmark' } },
+    ]);
+    const score = scoreRepair(task!, deletedShell);
+    expect(score.passed).toBe(false);
+    expect(score.verdictAfter).toBe('block');
+  });
+
   it('structural seeds audit to block, reference repairs back to pass', () => {
     for (const task of CORPUS) {
       if (task.category !== 'structural') continue;
