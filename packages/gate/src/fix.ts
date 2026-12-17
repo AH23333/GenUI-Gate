@@ -62,23 +62,112 @@ export function parseNodePath(path: string): PathSegment[] | null {
   return segments;
 }
 
+interface OwnField {
+  ok: boolean;
+  present: boolean;
+  value: unknown;
+}
+
+function readOwnField(record: object, key: string): OwnField {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { ok: true, present: false, value: undefined };
+    if (!('value' in descriptor)) return { ok: false, present: true, value: undefined };
+    return { ok: true, present: true, value: descriptor.value };
+  } catch {
+    return { ok: false, present: true, value: undefined };
+  }
+}
+
+function readSlotsRecord(node: object): Record<string, unknown> | null {
+  const read = readOwnField(node, 'slots');
+  if (!read.ok || !read.present || typeof read.value !== 'object' || read.value === null) return null;
+  try {
+    if (Array.isArray(read.value)) return null;
+  } catch {
+    return null;
+  }
+  return read.value as Record<string, unknown>;
+}
+
+function copyDataArray(value: object, length: number): unknown[] | null {
+  const out = new Array<unknown>(length);
+  for (let i = 0; i < length; i++) {
+    const read = readOwnField(value, String(i));
+    if (!read.ok) return null;
+    if (read.present) out[i] = read.value;
+  }
+  return out;
+}
+
+function cloneSlotsWithUpdate(
+  slots: Record<string, unknown>,
+  updatedSlot: string,
+  newChildren: IRNode[],
+): Record<string, IRNode[]> | null {
+  let keys: string[];
+  try {
+    keys = Object.keys(slots);
+  } catch {
+    return null;
+  }
+  const out: Record<string, IRNode[]> = {};
+  for (const key of keys) {
+    const read = readOwnField(slots, key);
+    if (!read.ok || !read.present) return null;
+    const value = key === updatedSlot ? newChildren : (read.value as IRNode[]);
+    Object.defineProperty(out, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
 function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Applied | null {
   if (segments.length === 0) {
     const result = fixer(node);
     if (result === null) return null;
     return { node: result.node, before: result.before, after: result.after };
   }
+  if (node === null || typeof node !== 'object') return null;
   const seg = segments[0]!;
-  const children = Object.hasOwn(node.slots, seg.slot) ? node.slots[seg.slot] : undefined;
-  if (children === undefined || seg.index >= children.length) return null;
-  const child = children[seg.index]!;
-  const applied = applyAtPath(child, segments.slice(1), fixer);
+  const slots = readSlotsRecord(node);
+  if (slots === null) return null;
+  const slotRead = readOwnField(slots, seg.slot);
+  if (!slotRead.ok || !slotRead.present) return null;
+  const children = slotRead.value;
+  let isArray = false;
+  try {
+    isArray = Array.isArray(children);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) return null;
+  const lengthRead = readOwnField(children as object, 'length');
+  if (
+    !lengthRead.ok ||
+    !lengthRead.present ||
+    typeof lengthRead.value !== 'number' ||
+    !Number.isSafeInteger(lengthRead.value) ||
+    lengthRead.value < 0
+  ) {
+    return null;
+  }
+  if (seg.index >= lengthRead.value) return null;
+  const childRead = readOwnField(children as object, String(seg.index));
+  if (!childRead.ok || !childRead.present) return null;
+  const applied = applyAtPath(childRead.value as IRNode, segments.slice(1), fixer);
   if (applied === null) return null;
-  const newChildren = children.slice();
+  const copied = copyDataArray(children as object, lengthRead.value);
+  if (copied === null) return null;
+  const newChildren = copied as IRNode[];
   newChildren[seg.index] = applied.node;
-  const slots: Record<string, IRNode[]> = { ...node.slots };
-  slots[seg.slot] = newChildren;
-  return { node: { ...node, slots }, before: applied.before, after: applied.after };
+  const nextSlots = cloneSlotsWithUpdate(slots, seg.slot, newChildren);
+  if (nextSlots === null) return null;
+  return { node: { ...node, slots: nextSlots }, before: applied.before, after: applied.after };
 }
 
 function degrade(request: FixRequest, reason: string): TraceEntry {

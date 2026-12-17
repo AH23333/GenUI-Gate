@@ -297,6 +297,73 @@ describe('applyFixes', () => {
     expect(result.trace[0]!.before).toBe(0);
     expect(result.trace[0]!.after).toBe(1);
   });
+
+  it('degrades hostile node and slot descriptors without running getters', () => {
+    let reads = 0;
+
+    const children: unknown[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return makeNode('t1', 'Text', { label: 'x' }, {});
+      },
+    });
+    const childGetterIr = makeNode('r', 'Row', {}, { content: children as IRNode[] });
+    const childGetterResult = applyFixes(
+      childGetterIr,
+      [request({ nodePath: '<root>/slots.content[0]' })],
+      FIXERS,
+    );
+    expect(childGetterResult.applied).toBe(0);
+    expect(childGetterResult.ir).toBe(childGetterIr);
+    expect(childGetterResult.trace[0]).toMatchObject({ action: 'block' });
+
+    const slotsGetter: Record<string, unknown> = { id: 'r2', type: 'Row', props: {} };
+    Object.defineProperty(slotsGetter, 'slots', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    const slotsGetterResult = applyFixes(
+      slotsGetter as unknown as IRNode,
+      [request({ nodePath: '<root>/slots.content[0]' })],
+      FIXERS,
+    );
+    expect(slotsGetterResult.applied).toBe(0);
+    expect(slotsGetterResult.trace[0]).toMatchObject({ action: 'block' });
+
+    const validChild = makeNode('t2', 'Text', {}, {});
+    const siblingSlots: Record<string, IRNode[]> = { content: [validChild] };
+    Object.defineProperty(siblingSlots, 'other', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const siblingGetterIr = makeNode('r3', 'Row', {}, siblingSlots);
+    const siblingGetterResult = applyFixes(
+      siblingGetterIr,
+      [request({ nodePath: '<root>/slots.content[0]' })],
+      FIXERS,
+    );
+    expect(siblingGetterResult.applied).toBe(0);
+    expect(siblingGetterResult.trace[0]).toMatchObject({ action: 'block' });
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedResult = applyFixes(
+      revoked as unknown as IRNode,
+      [request({ nodePath: '<root>/slots.content[0]' })],
+      FIXERS,
+    );
+    expect(revokedResult.applied).toBe(0);
+    expect(revokedResult.trace[0]).toMatchObject({ action: 'block' });
+    expect(reads).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
