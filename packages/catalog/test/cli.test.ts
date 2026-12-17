@@ -63,6 +63,24 @@ describe('catalog CLI', () => {
     expect(parsed.Text!.propsSchema.additionalProperties).toBeUndefined();
   });
 
+  it('reports a clean error (exit 1) when --out cannot be written', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const { io, captured } = makeIo();
+    const outPath = join(dir, 'catalog.json');
+    const failingIo = {
+      ...io,
+      write: () => {
+        throw new Error('EACCES: permission denied');
+      },
+    };
+    const code = runCatalogCli([join(dir, 'entry.ts'), '--json', '--out', outPath], failingIo, '0.1.0');
+    expect(code).toBe(1);
+    expect(captured.stderrText).toContain(`error: cannot write output file "${outPath}"`);
+    expect(captured.stderrText).toContain('EACCES');
+    expect(captured.stdoutText).toBe('');
+  });
+
   it('reports usage errors', () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');

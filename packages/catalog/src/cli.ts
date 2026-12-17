@@ -81,8 +81,17 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
     const text = json
       ? renderCatalogJson(result.catalog)
       : renderCatalogModule(result.catalog, { sourceLabel: entry, mapName });
-    if (out !== undefined) io.write(out, text);
-    else io.stdout(text);
+    if (out !== undefined) {
+      try {
+        io.write(out, text);
+      } catch (error) {
+        const detail = error instanceof Error ? `: ${error.message}` : '';
+        io.stderr(`error: cannot write output file "${out}"${detail}\n`);
+        return 1;
+      }
+    } else {
+      io.stdout(text);
+    }
     for (const warning of result.warnings) {
       io.stderr(`warning: ${warning}\n`);
     }
