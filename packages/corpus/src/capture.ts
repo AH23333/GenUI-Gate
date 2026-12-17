@@ -106,13 +106,19 @@ export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: Capt
  * would later reject (or worse, silently accept with lost provenance).
  */
 function validateCaptureRequest(request: CaptureRequest): void {
+  if (request === null || typeof request !== 'object') {
+    throw new Error('capture: request must be an object');
+  }
+  if (typeof request.raw !== 'string') {
+    throw new Error('capture: raw must be a string (verbatim agent output)');
+  }
   if (request.raw === '') {
     throw new Error('capture: raw must not be empty (verbatim agent output; failures are corpus data too)');
   }
   if (request.raw.trim() === '') {
     throw new Error('capture: raw must not be whitespace-only');
   }
-  if (!FILE_RE.test(request.file)) {
+  if (typeof request.file !== 'string' || !FILE_RE.test(request.file)) {
     throw new Error(
       `capture: file name "${request.file}" must match [a-z0-9][a-z0-9._-]*.(json|jsonl) ` +
         '(lowercase, no path separators; pick a safe name or pass --out)',
@@ -121,21 +127,24 @@ function validateCaptureRequest(request: CaptureRequest): void {
   if (request.file.endsWith('.meta.json')) {
     throw new Error('capture: file name must not end with .meta.json (that suffix is reserved for sidecars)');
   }
-  if (request.group !== undefined && !GROUP_RE.test(request.group)) {
+  if (request.group !== undefined && (typeof request.group !== 'string' || !GROUP_RE.test(request.group))) {
     throw new Error(
       `capture: group "${request.group}" must match [a-z0-9][a-z0-9-]* (single lowercase directory segment)`,
     );
   }
-  if (request.name === '') {
+  if (typeof request.name !== 'string' || request.name === '') {
     throw new Error('capture: --name must be a non-empty string (provenance is required)');
   }
-  if (request.license === '') {
+  if (typeof request.license !== 'string' || request.license === '') {
     throw new Error('capture: --license must be a non-empty SPDX id (provenance is required)');
   }
-  if (request.url !== undefined && request.url === '') {
+  if (request.url !== undefined && (typeof request.url !== 'string' || request.url === '')) {
     throw new Error('capture: --url must be a non-empty string when present');
   }
-  if (request.capturedAt !== undefined && !isValidIsoDate(request.capturedAt)) {
+  if (
+    request.capturedAt !== undefined &&
+    (typeof request.capturedAt !== 'string' || !isValidIsoDate(request.capturedAt))
+  ) {
     throw new Error(`capture: --captured-at "${request.capturedAt}" must be an ISO 8601 date (YYYY-MM-DD)`);
   }
 }

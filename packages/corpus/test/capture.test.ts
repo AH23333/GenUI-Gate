@@ -172,6 +172,25 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     );
   });
 
+  it('rejects non-string request fields instead of writing a sidecar the loader will reject', () => {
+    const cases: Array<[keyof CaptureRequest, unknown, RegExp]> = [
+      ['raw', 42, /raw must be a string/],
+      ['file', 42, /file name/],
+      ['group', 42, /group/],
+      ['name', undefined, /--name/],
+      ['name', 42, /--name/],
+      ['license', undefined, /--license/],
+      ['license', 42, /--license/],
+      ['url', 42, /--url/],
+      ['capturedAt', 42, /--captured-at/],
+    ];
+    for (const [field, bad, pattern] of cases) {
+      const { io, files } = makeIo();
+      expect(() => captureSpecimen(io, ROOTS, makeRequest({ [field]: bad } as unknown as Partial<CaptureRequest>)), field).toThrow(pattern);
+      expect(Object.keys(files), field).toEqual([]);
+    }
+  });
+
   it('rejects format-valid but impossible calendar dates and accepts leap day', () => {
     for (const capturedAt of ['2026-02-30', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '0000-01-01']) {
       const { io, files } = makeIo();
