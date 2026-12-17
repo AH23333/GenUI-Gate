@@ -221,6 +221,11 @@ describe('verifyAttestation', () => {
     });
     expect(isAttestation(badDescriptor)).toBe(false);
     expect(verifyAttestation(badDescriptor, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const revoked = Proxy.revocable(SIGNED, {});
+    revoked.revoke();
+    expect(isAttestation(revoked.proxy)).toBe(false);
+    expect(verifyAttestation(revoked.proxy, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
   });
 
   it('enforces the expected IR binding', () => {

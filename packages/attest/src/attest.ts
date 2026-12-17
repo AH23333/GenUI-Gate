@@ -91,8 +91,16 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   return { ...unsigned, signature: signature.toString('base64') };
 }
 
+function isArrayValue(value: unknown): boolean {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value === null || typeof value !== 'object' || isArrayValue(value)) return false;
   try {
     const proto = Object.getPrototypeOf(value);
     return proto === Object.prototype || proto === null;
