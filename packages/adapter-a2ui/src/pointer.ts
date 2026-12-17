@@ -45,6 +45,88 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
   return typeof value === 'object' && value !== null;
 }
 
+type OwnRead =
+  | { readonly kind: 'data'; readonly value: unknown }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'hostile' };
+
+/** 仅按自有数据描述符读取：accessor 不执行 getter，revoked Proxy 不抛原始 TypeError。 */
+function readOwn(record: object, key: string): OwnRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'hostile' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'hostile' };
+  }
+}
+
+function classifyArray(value: unknown): 'array' | 'object' | 'hostile' {
+  try {
+    return Array.isArray(value) ? 'array' : 'object';
+  } catch {
+    return 'hostile';
+  }
+}
+
+/** 自有属性写入，绝不触发 `__proto__` setter（PIT-009）。 */
+function writeOwn(record: object, key: string, value: unknown): void {
+  try {
+    Object.defineProperty(record, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  } catch {
+    throw new PointerError(`cannot write property "${key}"`);
+  }
+}
+
+function arrayLength(container: object): number {
+  const length = readOwn(container, 'length');
+  if (
+    length.kind !== 'data' ||
+    typeof length.value !== 'number' ||
+    !Number.isSafeInteger(length.value) ||
+    length.value < 0
+  ) {
+    throw new PointerError('array length is not readable');
+  }
+  return length.value;
+}
+
+function deleteArrayEntry(container: object, index: number, length: number): void {
+  for (let i = index; i < length - 1; i++) {
+    const next = readOwn(container, String(i + 1));
+    if (next.kind === 'hostile') {
+      throw new PointerError(`array entry ${i + 1} is not an own data property`);
+    }
+    if (next.kind === 'missing') {
+      try {
+        if (!Reflect.deleteProperty(container, String(i))) {
+          throw new PointerError(`cannot delete array entry ${i}`);
+        }
+      } catch (error) {
+        if (error instanceof PointerError) throw error;
+        throw new PointerError(`cannot delete array entry ${i}`);
+      }
+    } else {
+      writeOwn(container, String(i), next.value);
+    }
+  }
+  try {
+    if (!Reflect.deleteProperty(container, String(length - 1))) {
+      throw new PointerError(`cannot delete array entry ${length - 1}`);
+    }
+    Object.defineProperty(container, 'length', { value: length - 1 });
+  } catch (error) {
+    if (error instanceof PointerError) throw error;
+    throw new PointerError('cannot shrink array length');
+  }
+}
+
 /**
  * Resolves the parent container and final key for `tokens` inside `root`,
  * creating intermediate plain objects along the way (upsert semantics).
@@ -57,7 +139,11 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
   for (let i = 0; i < tokens.length - 1; i++) {
     const token = tokens[i]!;
     let ensured: unknown;
-    if (Array.isArray(container)) {
+    const kind = classifyArray(container);
+    if (kind === 'hostile') {
+      throw new PointerError('pointer container is not readable');
+    }
+    if (kind === 'array') {
       const index = toIndex(token);
       if (index === undefined) {
         throw new PointerError(`token "${token}" is not a valid array index`);
@@ -65,19 +151,35 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
       if (index >= POINTER_MAX_ARRAY_LENGTH) {
         throw new PointerError(`array index "${token}" exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
       }
-      if (index > container.length) {
-        for (let i = container.length; i < index; i++) container[i] = null;
+      const length = arrayLength(container);
+      if (index > length) {
+        for (let pad = length; pad < index; pad++) writeOwn(container, String(pad), null);
       }
-      if (container[index] === undefined || container[index] === null) {
-        container[index] = {};
+      const existing = readOwn(container, String(index));
+      if (existing.kind === 'hostile') {
+        throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not an own data property`);
       }
-      ensured = container[index];
+      if (existing.kind === 'missing' || existing.value === undefined || existing.value === null) {
+        writeOwn(container, String(index), {});
+      }
+      const ensuredRead = readOwn(container, String(index));
+      if (ensuredRead.kind !== 'data') {
+        throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not readable`);
+      }
+      ensured = ensuredRead.value;
     } else {
-      const existing = Object.hasOwn(container, token) ? container[token] : undefined;
-      if (existing === undefined || existing === null) {
-        defineOwn(container, token, {});
+      const existing = readOwn(container, token);
+      if (existing.kind === 'hostile') {
+        throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not an own data property`);
       }
-      ensured = Object.hasOwn(container, token) ? container[token] : undefined;
+      if (existing.kind === 'missing' || existing.value === undefined || existing.value === null) {
+        writeOwn(container, token, {});
+      }
+      const ensuredRead = readOwn(container, token);
+      if (ensuredRead.kind !== 'data') {
+        throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not readable`);
+      }
+      ensured = ensuredRead.value;
     }
     if (!isContainer(ensured)) {
       throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not an object or array`);
@@ -97,27 +199,21 @@ export function pointerGet(root: Record<string, unknown>, pointer: string): unkn
   let current: unknown = root;
   for (const token of tokens) {
     if (current === null || typeof current !== 'object') return undefined;
-    if (Array.isArray(current)) {
-      current = current[toIndex(token) ?? -1];
+    const kind = classifyArray(current);
+    if (kind === 'hostile') return undefined;
+    if (kind === 'array') {
+      const index = toIndex(token);
+      if (index === undefined) return undefined;
+      const entry = readOwn(current, String(index));
+      if (entry.kind !== 'data') return undefined;
+      current = entry.value;
       continue;
     }
-    const record = current as Record<string, unknown>;
-    current = Object.hasOwn(record, token) ? record[token] : undefined;
+    const entry = readOwn(current, token);
+    if (entry.kind !== 'data') return undefined;
+    current = entry.value;
   }
   return current;
-}
-
-/**
- * Assigns an own property without ever invoking the `__proto__` setter
- * (bracket assignment on plain objects hijacks the prototype; PIT-009).
- */
-function defineOwn(container: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(container, key, {
-    value,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
 }
 
 /**
@@ -126,12 +222,19 @@ function defineOwn(container: Record<string, unknown>, key: string, value: unkno
  * Own-property semantics: writes never reach the prototype chain (PIT-009).
  */
 export function pointerSet(root: Record<string, unknown>, pointer: string, value: unknown): void {
+  if (!isContainer(root)) {
+    throw new PointerError('pointer root must be an object or array');
+  }
   const tokens = pointerTokens(pointer);
   if (tokens.length === 0) {
     throw new PointerError('cannot replace the whole document through pointerSet');
   }
   const { container, key } = resolve(root, tokens);
-  if (Array.isArray(container)) {
+  const kind = classifyArray(container);
+  if (kind === 'hostile') {
+    throw new PointerError('pointer container is not readable');
+  }
+  if (kind === 'array') {
     const index = toIndex(key);
     if (index === undefined) {
       throw new PointerError(`token "${key}" is not a valid array index`);
@@ -139,19 +242,41 @@ export function pointerSet(root: Record<string, unknown>, pointer: string, value
     if (index >= POINTER_MAX_ARRAY_LENGTH) {
       throw new PointerError(`array index "${key}" exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
     }
+    const length = arrayLength(container);
+    const existing = index < length ? readOwn(container, String(index)) : { kind: 'missing' as const };
+    if (existing.kind === 'hostile') {
+      throw new PointerError(`array entry "${key}" is not an own data property`);
+    }
     if (value === null) {
-      container.splice(index, 1);
+      if (index < length) deleteArrayEntry(container, index, length);
       return;
     }
-    if (index > container.length) {
-      for (let i = container.length; i < index; i++) container[i] = null;
+    if (index > length) {
+      for (let pad = length; pad < index; pad++) writeOwn(container, String(pad), null);
     }
-    container[index] = value;
+    writeOwn(container, String(index), value);
     return;
   }
   if (value === null) {
-    if (Object.hasOwn(container, key)) delete container[key];
+    const existing = readOwn(container, key);
+    if (existing.kind === 'hostile') {
+      throw new PointerError(`property "${key}" is not an own data property`);
+    }
+    if (existing.kind === 'data') {
+      try {
+        if (!Reflect.deleteProperty(container, key)) {
+          throw new PointerError(`cannot delete property "${key}"`);
+        }
+      } catch (error) {
+        if (error instanceof PointerError) throw error;
+        throw new PointerError(`cannot delete property "${key}"`);
+      }
+    }
     return;
   }
-  defineOwn(container, key, value);
+  const existing = readOwn(container, key);
+  if (existing.kind === 'hostile') {
+    throw new PointerError(`property "${key}" is not an own data property`);
+  }
+  writeOwn(container, key, value);
 }

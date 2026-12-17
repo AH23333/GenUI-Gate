@@ -49,6 +49,69 @@ describe('pointerGet', () => {
     expect(pointerGet(model(), '/missing/key')).toBeUndefined();
     expect(pointerGet(model(), '/user/name/deep')).toBeUndefined();
   });
+
+  it('fails closed on hostile accessors and revoked proxies without invoking getters', () => {
+    let reads = 0;
+    const accessor: Record<string, unknown> = {};
+    Object.defineProperty(accessor, 'x', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { y: 1 };
+      },
+    });
+    expect(pointerGet(accessor, '/x/y')).toBeUndefined();
+    expect(reads).toBe(0);
+
+    const arr = [{ y: 1 }];
+    Object.defineProperty(arr, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { y: 1 };
+      },
+    });
+    expect(pointerGet({ arr }, '/arr/0/y')).toBeUndefined();
+    expect(reads).toBe(0);
+
+    const revoked = Proxy.revocable({ a: 1 }, {});
+    revoked.revoke();
+    expect(pointerGet(revoked.proxy, '/a')).toBeUndefined();
+    expect(pointerGet(revoked.proxy, '')).toBe(revoked.proxy);
+
+    expect(() => pointerSet(null as unknown as Record<string, unknown>, '/a', 1)).toThrow(PointerError);
+    const accessorRoot: Record<string, unknown> = {};
+    Object.defineProperty(accessorRoot, 'a', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    expect(() => pointerSet(accessorRoot, '/a/b', 1)).toThrow(PointerError);
+    expect(() => pointerSet(accessorRoot, '/a', null)).toThrow(PointerError);
+    expect(reads).toBe(0);
+
+    const revokedRoot = Proxy.revocable({}, {});
+    revokedRoot.revoke();
+    expect(() => pointerSet(revokedRoot.proxy, '/a', 1)).toThrow(PointerError);
+
+    const arrRoot: unknown[] = [1];
+    Object.defineProperty(arrRoot, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    expect(() => pointerSet(arrRoot as unknown as Record<string, unknown>, '/0/x', 1)).toThrow(
+      PointerError,
+    );
+    expect(() =>
+      pointerSet(arrRoot as unknown as Record<string, unknown>, '/0', null),
+    ).toThrow(PointerError);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('pointerSet', () => {
