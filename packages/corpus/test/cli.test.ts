@@ -377,4 +377,27 @@ describe('corpus capture CLI', () => {
       expect(t.writes.size, args.join(' ')).toBe(0);
     }
   });
+
+  it('strips terminal control characters from input-derived output', () => {
+    const t = makeIo();
+    t.files.set(
+      'evilroot/g\x1b[31m/demo.json',
+      readFileSync(join(ROOTS.officialRoot, 'basic-v1', '00_simple-text.json'), 'utf8'),
+    );
+    const roots: CorpusRoots = {
+      officialRoot: 'evilroot',
+      communityRoot: 'empty',
+      officialDisplay: 'evilroot',
+      communityDisplay: 'empty',
+    };
+    const code = runCorpusCli(t.io, roots, PATHS, VERSION, ['list']);
+    expect(code).toBe(0);
+    const text = t.out.join('');
+    expect(text).not.toMatch(/[\x00-\x09\x0B-\x1F\x7F]/);
+    expect(text).toContain('g[31m-demo');
+
+    const bad = makeIo();
+    expect(runCorpusCli(bad.io, ROOTS, PATHS, VERSION, ['bogus\x1b[2J\nx'])).toBe(1);
+    expect(bad.err.join('')).not.toMatch(/[\x00-\x09\x0B-\x1F\x7F]/);
+  });
 });

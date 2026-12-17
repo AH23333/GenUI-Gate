@@ -58,6 +58,11 @@ export interface CliPaths {
 const MODES = ['list', 'validate', 'build', 'capture'] as const;
 type Mode = (typeof MODES)[number];
 
+/** Strips all C0 control characters and DEL from terminal output (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F]/g, '');
+}
+
 export function runCorpusCli(
   io: CliIo,
   roots: CorpusRoots,
@@ -84,14 +89,14 @@ export function runCorpusCli(
     return 0;
   }
   if (!(MODES as readonly string[]).includes(mode)) {
-    io.stderr(`corpus: unknown mode "${mode}"\n\n${USAGE}`);
+    io.stderr(`corpus: unknown mode "${safeText(mode)}"\n\n${USAGE}`);
     return 1;
   }
   if (mode === 'capture') {
     return runCapture(io, roots, argv.slice(1));
   }
   if (argv.length > 1) {
-    io.stderr(`corpus: unexpected argument "${argv[1] ?? ''}"\n\n${USAGE}`);
+    io.stderr(`corpus: unexpected argument "${safeText(argv[1] ?? '')}"\n\n${USAGE}`);
     return 1;
   }
 
@@ -99,7 +104,7 @@ export function runCorpusCli(
   try {
     specimens = loadCorpus(io, roots);
   } catch (error) {
-    io.stderr(`corpus: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
     return 1;
   }
 
@@ -120,7 +125,7 @@ function runList(io: CliIo, specimens: readonly CorpusSpecimen[]): number {
   for (const specimen of specimens) {
     const pass = auditExitCode(specimen.report) === 0;
     lines.push(
-      `${specimen.id.padEnd(46)}${specimen.group.padEnd(14)}${specimen.source.kind.padEnd(14)}${(pass ? 'PASS' : 'BLOCK').padEnd(7)}${specimen.report.surfaceCount}`,
+      `${safeText(specimen.id).padEnd(46)}${safeText(specimen.group).padEnd(14)}${safeText(specimen.source.kind).padEnd(14)}${(pass ? 'PASS' : 'BLOCK').padEnd(7)}${specimen.report.surfaceCount}`,
     );
   }
   lines.push('');
@@ -157,7 +162,7 @@ function runBuild(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpecimen
     return 0;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    io.stderr(`corpus: cannot write build output: ${detail}\n`);
+    io.stderr(`corpus: cannot write build output: ${safeText(detail)}\n`);
     return 1;
   }
 }
@@ -254,14 +259,14 @@ function describeCaptureResult(report: AuditReport): string {
 function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): number {
   const parsed = parseCaptureArgs(args);
   if (!parsed.ok) {
-    io.stderr(`corpus: ${parsed.error}\n\n${USAGE}`);
+    io.stderr(`corpus: ${safeText(parsed.error)}\n\n${USAGE}`);
     return 1;
   }
   let raw: string;
   try {
     raw = io.read(parsed.file);
   } catch {
-    io.stderr(`corpus: cannot read capture input ${parsed.file}\n`);
+    io.stderr(`corpus: cannot read capture input ${safeText(parsed.file)}\n`);
     return 1;
   }
   let specimens: CorpusSpecimen[];
@@ -270,7 +275,7 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
   } catch (error) {
     io.stderr(
       `corpus: the current corpus does not load (${
-        error instanceof Error ? error.message : String(error)
+        safeText(error instanceof Error ? error.message : String(error))
       }); fix it before capturing\n`,
     );
     return 1;
@@ -278,7 +283,7 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
   const id = captureSpecimenId({ file: parsed.out, group: parsed.group });
   if (specimens.some((specimen) => specimen.id === id)) {
     io.stderr(
-      `corpus: specimen id "${id}" already exists in the corpus; pick another --out name or --group\n`,
+      `corpus: specimen id "${safeText(id)}" already exists in the corpus; pick another --out name or --group\n`,
     );
     return 1;
   }
@@ -295,16 +300,16 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
   try {
     result = captureSpecimen(io, roots, request);
   } catch (error) {
-    io.stderr(`corpus: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
     return 1;
   }
   const group = parsed.group ?? 'community';
   const lines: string[] = ['GenUI Gate corpus capture', ''];
-  lines.push(`  id:      ${result.id}`);
-  lines.push(`  group:   ${group}`);
+  lines.push(`  id:      ${safeText(result.id)}`);
+  lines.push(`  group:   ${safeText(group)}`);
   lines.push(`  result:  ${describeCaptureResult(result.report)}`);
-  lines.push(`  wrote:   ${result.specimenPath}`);
-  lines.push(`           ${result.sidecarPath}`);
+  lines.push(`  wrote:   ${safeText(result.specimenPath)}`);
+  lines.push(`           ${safeText(result.sidecarPath)}`);
   lines.push('');
   lines.push('next: pnpm corpus build && pnpm corpus validate');
   lines.push('      commit the specimen + sidecar + refreshed manifest.json together');
