@@ -400,7 +400,10 @@ export class SessionMetrics {
     return {
       zones: zoneReports,
       global: this.report(GLOBAL_ZONE, global),
-      eventLog: [...this.log],
+      eventLog: this.log.map((entry) => ({
+        seq: entry.seq,
+        event: { ...entry.event } as SessionEvent,
+      })),
       // samples=0 的 label 不进报告：meanMs = 0/0 = NaN 会破坏 PerfStat.meanMs: number
       // 契约（JSON 序列化静默变 null，KAN-067）；「stats 只覆盖被采样记录的样本」——
       // 无样本即无条目，calls 状态保留（达到采样间隔后条目自然出现）
@@ -477,7 +480,9 @@ export class SessionMetrics {
 
   private appendLog(event: SessionEvent): void {
     this.eventSeq += 1;
-    this.log.push({ seq: this.eventSeq, event });
+    // 事件是扁平 JSON 结构：入日志与出快照各复制一次，调用方或快照消费者
+    // 变异条目/事件对象都不能污染内部日志或后续 snapshot。
+    this.log.push({ seq: this.eventSeq, event: { ...event } as SessionEvent });
     if (this.log.length > this.maxEventLog) {
       this.log.shift();
     }

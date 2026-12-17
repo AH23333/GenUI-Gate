@@ -464,6 +464,22 @@ describe('事件日志（有界，确定性 seq）', () => {
     expect(log.map((e) => e.event)).toEqual(raw);
     expect(log.map((e) => e.seq)).toEqual(raw.map((_, i) => i + 1));
   });
+
+  it('eventLog 入日志与 snapshot 均为隔离副本：外部变异不污染后续快照', () => {
+    const { session, metrics } = wired();
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    const input: SessionEvent = { kind: 'zone-unlocked', zone: 'z' };
+    metrics.onEvent(input);
+    const snapshot = metrics.snapshot();
+    const entry = snapshot.eventLog[1]! as unknown as { seq: number; event: { zone: string } };
+    entry.seq = 999;
+    entry.event.zone = 'hacked';
+    input.zone = 'mutated-after-onEvent';
+    const fresh = metrics.snapshot();
+    expect(fresh.eventLog[1]!.seq).toBe(2);
+    expect((fresh.eventLog[1]!.event as { zone: string }).zone).toBe('z');
+    expect(fresh.eventLog[0]!.seq).toBe(1);
+  });
 });
 
 describe('perf 采样（确定性 every-Nth，无随机）', () => {
