@@ -16,6 +16,7 @@ import type {
 
 const VERDICT_ACTIONS: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
 const POLICY_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const IR_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
 export const ATTESTATION_FORMAT_VERSION = 1 as const;
 export const LEDGER_ANCHOR_FORMAT_VERSION = 1 as const;
@@ -96,6 +97,7 @@ export function isAttestation(value: unknown): value is VerdictAttestation {
     typeof candidate['gateVersion'] === 'string' &&
     candidate['gateVersion'].length > 0 &&
     typeof candidate['irHash'] === 'string' &&
+    IR_HASH_PATTERN.test(candidate['irHash']) &&
     typeof candidate['verdict'] === 'string' &&
     VERDICT_ACTIONS.includes(candidate['verdict'] as VerdictAction) &&
     (candidate['policyHash'] === null ||
