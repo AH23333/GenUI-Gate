@@ -134,6 +134,42 @@ interface Frame {
   path: string;
 }
 
+interface OwnField {
+  ok: boolean;
+  present: boolean;
+  value: unknown;
+}
+
+function readOwnField(record: object, key: string): OwnField {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { ok: true, present: false, value: undefined };
+    if (!('value' in descriptor)) return { ok: false, present: true, value: undefined };
+    return { ok: true, present: true, value: descriptor.value };
+  } catch {
+    return { ok: false, present: true, value: undefined };
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    return !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
+function unreadableNode(path: string, detail: string): TraceEntry {
+  return {
+    ruleId: 'limits.unreadable-node',
+    severity: 'critical',
+    action: 'block',
+    nodePath: path,
+    message: `node at ${path} is unreadable (${detail})`,
+  };
+}
+
 export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
   const violations: TraceEntry[] = [];
   const onPath = new Set<IRNode>();
@@ -144,6 +180,10 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     const { node, path } = frame;
     if (frame.kind === 'exit') {
       onPath.delete(node);
+      continue;
+    }
+    if (node === null || typeof node !== 'object') {
+      violations.push(unreadableNode(path, 'node must be an object'));
       continue;
     }
     if (onPath.has(node)) {
@@ -160,7 +200,32 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     onPath.add(node);
     stack.push({ kind: 'exit', node, path });
 
-    for (const [key, value] of Object.entries(node.props)) {
+    const propsRead = readOwnField(node, 'props');
+    if (!propsRead.ok || !propsRead.present || !isPlainRecord(propsRead.value)) {
+      violations.push(unreadableNode(path, 'unreadable props descriptor'));
+      continue;
+    }
+    const props = propsRead.value;
+    let propKeys: string[];
+    try {
+      propKeys = Object.keys(props);
+    } catch {
+      violations.push(unreadableNode(path, 'unreadable prop keys'));
+      continue;
+    }
+    for (const key of propKeys) {
+      const propRead = readOwnField(props, key);
+      if (!propRead.ok || !propRead.present) {
+        violations.push({
+          ruleId: 'budget.scan-budget',
+          severity: 'critical',
+          action: 'block',
+          nodePath: `${path}.props.${key}`,
+          message: `prop "${key}" is unreadable and cannot be proven within budget`,
+        });
+        continue;
+      }
+      const value = propRead.value as JsonValue;
       const budget = { left: PROP_SCAN_BUDGET, exhausted: false };
       const findings: PropFinding[] = [];
       scanProps(value, key, key, budget, findings);
@@ -194,14 +259,55 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
       }
     }
 
-    for (const slotName of Object.keys(node.slots)) {
-      const children = node.slots[slotName]!;
-      for (let i = children.length - 1; i >= 0; i--) {
-        stack.push({
-          kind: 'enter',
-          node: children[i]!,
-          path: `${path}/slots.${slotName}[${i}]`,
-        });
+    const slotsRead = readOwnField(node, 'slots');
+    if (!slotsRead.ok || !slotsRead.present || !isPlainRecord(slotsRead.value)) {
+      violations.push(unreadableNode(path, 'unreadable slots descriptor'));
+      continue;
+    }
+    const slots = slotsRead.value;
+    let slotNames: string[];
+    try {
+      slotNames = Object.keys(slots);
+    } catch {
+      violations.push(unreadableNode(path, 'unreadable slot names'));
+      continue;
+    }
+    for (const slotName of slotNames) {
+      const slotRead = readOwnField(slots, slotName);
+      if (!slotRead.ok || !slotRead.present) {
+        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'unreadable slot descriptor'));
+        continue;
+      }
+      const children = slotRead.value;
+      let isArray = false;
+      try {
+        isArray = Array.isArray(children);
+      } catch {
+        isArray = false;
+      }
+      if (!isArray) {
+        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'slot value must be an array'));
+        continue;
+      }
+      const lengthRead = readOwnField(children as object, 'length');
+      if (
+        !lengthRead.ok ||
+        !lengthRead.present ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
+        continue;
+      }
+      for (let i = lengthRead.value - 1; i >= 0; i--) {
+        const childPath = `${path}/slots.${slotName}[${i}]`;
+        const childRead = readOwnField(children as object, String(i));
+        if (!childRead.ok || !childRead.present) {
+          violations.push(unreadableNode(childPath, 'unreadable child descriptor'));
+          continue;
+        }
+        stack.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
       }
     }
   }

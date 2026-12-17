@@ -260,4 +260,64 @@ describe('gate pipeline with budget stage', () => {
     expect(gate(ir, { budget: { maxTextLength: 3 } }).verdict).toBe('block');
     expect(gate(ir, { budget: { maxTextLength: 5 } }).verdict).toBe('pass');
   });
+
+  it('fails closed on hostile node, prop, and slot descriptors without running getters', () => {
+    let reads = 0;
+    const propFieldGetter: JsonObject = {};
+    Object.defineProperty(propFieldGetter, 'content', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    const propViolations = checkBudget(node('n1', propFieldGetter), DEFAULT_BUDGETS);
+    expect(propViolations.some((v) => v.action === 'block' && v.nodePath === '<root>.props.content')).toBe(true);
+
+    const propsGetter: Record<string, unknown> = { id: 'n2', type: 'Text', slots: {} };
+    Object.defineProperty(propsGetter, 'props', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    const propsViolations = checkBudget(propsGetter as unknown as IRNode, DEFAULT_BUDGETS);
+    expect(
+      propsViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block'),
+    ).toBe(true);
+
+    const gateResult = gate(propsGetter as unknown as IRNode);
+    expect(gateResult.verdict).toBe('block');
+    expect(gateResult.trace.some((t) => t.ruleId === 'limits.unreadable-node' && t.action === 'block')).toBe(true);
+
+    const children: unknown[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return node('c', {});
+      },
+    });
+    const slotIr: IRNode = {
+      id: 'n3',
+      type: 'Text',
+      props: {},
+      slots: { default: children as IRNode[] },
+    };
+    const slotViolations = checkBudget(slotIr, DEFAULT_BUDGETS);
+    expect(
+      slotViolations.some(
+        (v) => v.ruleId === 'limits.unreadable-node' && v.nodePath === '<root>/slots.default[0]',
+      ),
+    ).toBe(true);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedViolations = checkBudget(revoked as unknown as IRNode, DEFAULT_BUDGETS);
+    expect(
+      revokedViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block'),
+    ).toBe(true);
+    expect(reads).toBe(0);
+  });
 });
