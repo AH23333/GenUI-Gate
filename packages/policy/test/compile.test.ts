@@ -43,6 +43,36 @@ describe('compilePolicy', () => {
     expect(compiled.policyHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('rejects non-object documents and unknown top-level fields (no silent empty policy)', () => {
+    for (const bad of [null, undefined, 42, 'baseline', []]) {
+      const error = expectIssue(bad as unknown as PolicyDocument, 'policy document must be an object');
+      expect(error.issues).toEqual([
+        { layer: null, ruleId: null, message: 'policy document must be an object' },
+      ]);
+    }
+    const typo = expectIssue(
+      { basline: [{ id: 'r', severity: 'error', action: 'block', message: 'm' }] } as unknown as PolicyDocument,
+      'policy document has unknown field "basline"',
+    );
+    expect(typo.issues).toEqual([
+      {
+        layer: null,
+        ruleId: null,
+        message: 'policy document has unknown field "basline" (closed field set: baseline, org, app, runtime)',
+      },
+    ]);
+    const mixed = expectIssue(
+      {
+        baseline: [{ id: 'r', severity: 'info', action: 'pass', message: 'm' }],
+        app: [{ id: 'bad', check: 'nope', severity: 'info', action: 'pass', message: 'm' }],
+        extra: true,
+      } as unknown as PolicyDocument,
+      'policy document has unknown field "extra"',
+    );
+    expect(mixed.issues).toHaveLength(2);
+    expect(mixed.issues[1]).toEqual({ layer: 'app', ruleId: 'bad', message: 'unknown check "nope"' });
+  });
+
   it('defaults mode to enforce and check to always', () => {
     const compiled = compilePolicy({
       baseline: [{ id: 'r1', severity: 'info', action: 'pass', message: 'm' }],

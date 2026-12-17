@@ -90,9 +90,9 @@ export interface PolicyEvaluation {
   fixRequests: FixRequest[];
 }
 
-/** 编译错误的机器可读形态（含规则 ID，v2 §7.1：带规则 ID 报错） */
+/** 编译错误的机器可读形态（含规则 ID，v2 §7.1：带规则 ID 报错；layer=null 为文档级错误） */
 export interface PolicyIssue {
-  layer: PolicyLayerName;
+  layer: PolicyLayerName | null;
   ruleId: string | null;
   message: string;
 }

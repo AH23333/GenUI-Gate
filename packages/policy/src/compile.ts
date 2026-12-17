@@ -60,7 +60,7 @@ export class PolicyCompileError extends Error {
   readonly issues: readonly PolicyIssue[];
 
   constructor(issues: readonly PolicyIssue[]) {
-    super(`policy compilation failed with ${issues.length} issue(s):\n${issues.map((issue) => `  [${issue.layer}${issue.ruleId === null ? '' : `/${issue.ruleId}`}] ${issue.message}`).join('\n')}`);
+    super(`policy compilation failed with ${issues.length} issue(s):\n${issues.map((issue) => `  [${issue.layer ?? 'document'}${issue.ruleId === null ? '' : `/${issue.ruleId}`}] ${issue.message}`).join('\n')}`);
     this.name = 'PolicyCompileError';
     this.issues = issues;
   }
@@ -68,7 +68,7 @@ export class PolicyCompileError extends Error {
 
 interface Collector {
   issues: PolicyIssue[];
-  add(layer: PolicyLayerName, ruleId: string | null, message: string): void;
+  add(layer: PolicyLayerName | null, ruleId: string | null, message: string): void;
 }
 
 function makeCollector(): Collector {
@@ -312,6 +312,8 @@ export interface CompilePolicyOptions {
 
 /**
  * 编译策略文档（v2 §7.1）：
+ * - 文档根封闭字段集（仅 baseline/org/app/runtime）——非对象文档或未知顶层字段
+ *   （如层名拼写错误 "basline"）→ 编译错误，绝不静默编译成空策略（fail-open）；
  * - 分层合并单调收紧——放宽低层规则（action/severity/mode 任一降档）→ 编译错误（带规则 ID）；
  * - 同层同 ID 重复 → 编译错误；
  * - 编译产物 = 索引化谓词表（按组件分桶），policyHash = 合并后规则集 canonical JSON 的 sha256；
@@ -319,12 +321,22 @@ export interface CompilePolicyOptions {
  */
 export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions = {}): CompiledPolicy {
   const collector = makeCollector();
+  const rawDoc: unknown = doc;
+  if (!isObject(rawDoc)) {
+    collector.add(null, null, 'policy document must be an object');
+    throw new PolicyCompileError(collector.issues);
+  }
+  for (const key of Object.keys(rawDoc)) {
+    if (!(LAYER_ORDER as readonly string[]).includes(key)) {
+      collector.add(null, null, `policy document has unknown field "${key}" (closed field set: baseline, org, app, runtime)`);
+    }
+  }
   const checks: CheckRegistry = { ...BUILTIN_CHECKS, ...options.checks };
   const rules: CompiledRule[] = [];
   const byId = new Map<string, CompiledRule>();
 
   for (const layer of LAYER_ORDER) {
-    const layerRules = (doc as Record<string, unknown>)[layer];
+    const layerRules = rawDoc[layer];
     if (layerRules === undefined) continue;
     if (!Array.isArray(layerRules)) {
       collector.add(layer, null, 'layer must be an array of rules');
