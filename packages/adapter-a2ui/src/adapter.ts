@@ -471,7 +471,15 @@ export class A2UISession {
   }
 
   applyAll(messages: A2UIMessage[]): void {
-    for (const message of messages) this.apply(message);
+    const items = snapshotArrayData(messages);
+    if (items === null) {
+      this.issues.push({
+        code: 'invalid-message-payload',
+        message: 'messages is not an array',
+      });
+      return;
+    }
+    for (const message of items) this.apply(message as A2UIMessage);
   }
 
   reset(): void {

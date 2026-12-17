@@ -689,4 +689,33 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.issues.map((issue) => issue.code)).toEqual(['invalid-data-model', 'missing-root']);
     expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
+
+  it('snapshots applyAll message arrays via data descriptors without running getters', () => {
+    let reads = 0;
+    const hostile: unknown[] = [];
+    Object.defineProperty(hostile, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('messages entry getter must not run');
+      },
+    });
+    hostile.length = 1;
+    const session = new A2UISession();
+    expect(() => session.applyAll(hostile as unknown as A2UIMessage[])).not.toThrow();
+    expect(reads).toBe(0);
+    expect(session.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: 'messages is not an array' },
+    ]);
+
+    const revocable = Proxy.revocable([], {});
+    revocable.revoke();
+    const revokedSession = new A2UISession();
+    expect(() =>
+      revokedSession.applyAll(revocable.proxy as unknown as A2UIMessage[]),
+    ).not.toThrow();
+    expect(revokedSession.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: 'messages is not an array' },
+    ]);
+  });
 });
