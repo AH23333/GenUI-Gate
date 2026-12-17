@@ -14,14 +14,48 @@ interface ExtractOutcome {
   issue?: AdapterIssue;
 }
 
+function parseError(index: number, message: string): ExtractOutcome {
+  return { issue: { code: 'parse-error', message, messageIndex: index } };
+}
+
 export function extractMessage(value: unknown, index: number): ExtractOutcome {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { issue: { code: 'parse-error', message: 'stream entry is not a JSON object', messageIndex: index } };
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return parseError(index, 'stream entry is not a readable JSON object');
+  }
+  if (typeof value !== 'object' || value === null || isArray) {
+    return parseError(index, 'stream entry is not a JSON object');
   }
   const envelope = value as Record<string, unknown>;
+  const ownData = new Map<string, unknown>();
+  const enumerableKeys: string[] = [];
+  let names: string[];
+  try {
+    names = Object.getOwnPropertyNames(envelope);
+  } catch {
+    return parseError(index, 'stream entry keys are not readable');
+  }
+  for (const name of names) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(envelope, name);
+    } catch {
+      return parseError(index, 'stream entry descriptor is not readable');
+    }
+    if (descriptor === undefined) {
+      return parseError(index, 'stream entry descriptor is not readable');
+    }
+    if (!('value' in descriptor)) {
+      return parseError(index, 'stream entry contains an accessor property');
+    }
+    ownData.set(name, descriptor.value);
+    if (descriptor.enumerable) enumerableKeys.push(name);
+  }
   const present: A2UIMessageKind[] = [];
   for (const key of MESSAGE_KEYS) {
-    if (Object.hasOwn(envelope, key)) present.push(key);
+    if (ownData.has(key)) present.push(key);
   }
   if (present.length === 0) {
     return {
@@ -42,8 +76,20 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
     };
   }
   const kind = present[0]!;
-  const payload = envelope[kind];
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+  const payload = ownData.get(kind);
+  let payloadIsArray = false;
+  try {
+    payloadIsArray = Array.isArray(payload);
+  } catch {
+    return {
+      issue: {
+        code: 'invalid-message-payload',
+        message: `"${kind}" payload is not a JSON object`,
+        messageIndex: index,
+      },
+    };
+  }
+  if (typeof payload !== 'object' || payload === null || payloadIsArray) {
     return {
       issue: {
         code: 'invalid-message-payload',
@@ -53,7 +99,7 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
     };
   }
   const allowed = new Set<string>(['version', kind]);
-  for (const key of Object.keys(envelope)) {
+  for (const key of enumerableKeys) {
     if (!allowed.has(key)) {
       return {
         issue: {
@@ -64,7 +110,7 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
       };
     }
   }
-  const version = Object.hasOwn(envelope, 'version') ? envelope['version'] : undefined;
+  const version = ownData.has('version') ? ownData.get('version') : undefined;
   return {
     message: {
       kind,

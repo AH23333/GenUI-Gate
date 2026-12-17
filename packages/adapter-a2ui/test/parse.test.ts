@@ -125,3 +125,42 @@ describe('parseA2UISpec', () => {
     expect(parseA2UISpec('42').issues[0]?.code).toBe('parse-error');
   });
 });
+
+describe('extractMessage hostile descriptors', () => {
+  it('rejects accessor and revoked envelopes/payloads without running getters', () => {
+    let reads = 0;
+    const accessorEnvelope: Record<string, unknown> = { version: '1.0' };
+    Object.defineProperty(accessorEnvelope, 'createSurface', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { surfaceId: 's1' };
+      },
+    });
+    const accessorOutcome = extractMessage(accessorEnvelope, 0);
+    expect(accessorOutcome.issue?.code).toBe('parse-error');
+
+    const versionAccessor: Record<string, unknown> = {};
+    Object.defineProperty(versionAccessor, 'version', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '1.0';
+      },
+    });
+    versionAccessor['createSurface'] = { surfaceId: 's1' };
+    const versionOutcome = extractMessage(versionAccessor, 1);
+    expect(versionOutcome.issue?.code).toBe('parse-error');
+
+    const { proxy: revokedEnvelope, revoke: revokeEnvelope } = Proxy.revocable({}, {});
+    revokeEnvelope();
+    expect(() => extractMessage(revokedEnvelope, 2)).not.toThrow();
+    expect(extractMessage(revokedEnvelope, 2).issue?.code).toBe('parse-error');
+
+    const { proxy: revokedPayload, revoke: revokePayload } = Proxy.revocable({}, {});
+    revokePayload();
+    const payloadOutcome = extractMessage({ createSurface: revokedPayload }, 3);
+    expect(payloadOutcome.issue?.code).toBe('invalid-message-payload');
+    expect(reads).toBe(0);
+  });
+});
