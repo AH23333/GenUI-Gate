@@ -202,6 +202,9 @@ function toCommittedUnit(unit: ReplayedUnit): CommittedUnit {
 }
 
 function assertActionShape(action: TxAction): void {
+  if (action === null || typeof action !== 'object') {
+    throw new RangeError('action must be an object');
+  }
   if (typeof action.kind !== 'string' || action.kind === '') {
     throw new RangeError('action.kind must be a non-empty string');
   }
@@ -629,7 +632,7 @@ export class TxSession {
     if (typeof txId !== 'string' || txId === '') {
       throw new RangeError('txId must be a non-empty string');
     }
-    if (typeof token.abort !== 'function') {
+    if (token === null || typeof token !== 'object' || typeof token.abort !== 'function') {
       throw new RangeError('inflight token must expose an abort() function');
     }
     if (this.mutating) {

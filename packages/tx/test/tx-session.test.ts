@@ -497,6 +497,8 @@ describe('TxSession.stageBatch（切片 3：all-or-nothing）', () => {
     expect(() => session.stageBatch([])).toThrow(RangeError);
     const malformed = makeAction();
     expect(() => session.stageBatch([{ ...malformed.action, kind: '' }])).toThrow(RangeError);
+    expect(() => session.stage(null as unknown as TxAction)).toThrow(RangeError);
+    expect(() => session.stageBatch([null as unknown as TxAction])).toThrow(RangeError);
     expect(session.getLedger().length).toBe(0);
   });
 
@@ -1221,6 +1223,9 @@ describe('TxSession.registerInflight（切片 5：in-flight 取消，KAN-041）'
     expect(() => session.registerInflight('t1', {} as AbortToken)).toThrow(
       /inflight token must expose an abort\(\) function/,
     );
+    expect(() => session.registerInflight('t1', null as unknown as AbortToken)).toThrow(RangeError);
+    expect(() => session.registerInflight('t1', undefined as unknown as AbortToken)).toThrow(RangeError);
+    expect(() => session.registerInflight('t1', 42 as unknown as AbortToken)).toThrow(RangeError);
   });
 
   it('commit 进行中注册 → RangeError（单写者把门延伸到注册面）', async () => {
