@@ -272,7 +272,7 @@ export class ProposalSession {
   /** 注册进行中请求（v2 §10）：回滚即取消；未注册的存量请求不承诺取消 */
   registerInflight(zone: string, token: AbortToken): void {
     assertZone(zone);
-    if (typeof token.abort !== 'function') {
+    if (token === null || typeof token !== 'object' || typeof token.abort !== 'function') {
       throw new RangeError('inflight token must expose an abort() function');
     }
     this.zoneState(zone).inflight.push(token);

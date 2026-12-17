@@ -347,6 +347,9 @@ describe('revert (v2 §10 回滚)', () => {
     const bad: AbortToken = { abort: () => {} };
     Object.assign(bad, { abort: 'not-a-function' });
     expect(() => session.registerInflight('z', bad)).toThrow(RangeError);
+    expect(() => session.registerInflight('z', null as unknown as AbortToken)).toThrow(RangeError);
+    expect(() => session.registerInflight('z', undefined as unknown as AbortToken)).toThrow(RangeError);
+    expect(() => session.registerInflight('z', 42 as unknown as AbortToken)).toThrow(RangeError);
   });
 
   it('环形逐出：ringSize=2 时第 3 次 commit 逐出最旧快照（snapshot-evicted）', () => {
