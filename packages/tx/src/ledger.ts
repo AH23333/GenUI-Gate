@@ -84,18 +84,38 @@ function deepFreeze<T>(value: T): T {
 }
 
 /** 条目形状谓词（非抛式——恢复路径 fail-loud 抛 RangeError，取证路径把形状问题当结果返回） */
+function readOwnDataProperty(record: Record<string, unknown>, key: string): { present: boolean; value: unknown } {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (descriptor === undefined || !('value' in descriptor)) return { present: false, value: undefined };
+  return { present: true, value: descriptor.value };
+}
+
 function isWellFormedEntry(entry: unknown): boolean {
-  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
-  const candidate = entry as { seq?: unknown; kind?: unknown; prevHash?: unknown; hash?: unknown; payload?: unknown };
-  return (
-    typeof candidate.seq === 'number' &&
-    Number.isInteger(candidate.seq) &&
-    typeof candidate.kind === 'string' &&
-    candidate.kind !== '' &&
-    typeof candidate.prevHash === 'string' &&
-    typeof candidate.hash === 'string' &&
-    isJsonValue(candidate.payload)
-  );
+  try {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
+    const proto = Object.getPrototypeOf(entry);
+    if (proto !== Object.prototype && proto !== null) return false;
+    const record = entry as Record<string, unknown>;
+    const seq = readOwnDataProperty(record, 'seq');
+    const kind = readOwnDataProperty(record, 'kind');
+    const prevHash = readOwnDataProperty(record, 'prevHash');
+    const hash = readOwnDataProperty(record, 'hash');
+    const payload = readOwnDataProperty(record, 'payload');
+    if (!seq.present || !kind.present || !prevHash.present || !hash.present || !payload.present) {
+      return false;
+    }
+    return (
+      typeof seq.value === 'number' &&
+      Number.isInteger(seq.value) &&
+      typeof kind.value === 'string' &&
+      kind.value !== '' &&
+      typeof prevHash.value === 'string' &&
+      typeof hash.value === 'string' &&
+      isJsonValue(payload.value)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** 恢复源条目形状校验（恢复路径输入不可信——垃圾 JSON fail-loud 拒收） */
@@ -148,35 +168,44 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
  * 把问题当结果报告——事故现场可能正是破损链，取证工具不能拒绝对话）。
  */
 export function inspectLedger(input: unknown): LedgerInspection {
-  if (!Array.isArray(input)) {
-    return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
-  }
-  for (let i = 0; i < input.length; i++) {
-    if (!isWellFormedEntry(input[i])) {
-      return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
+  try {
+    if (!Array.isArray(input)) {
+      return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
     }
-  }
-  const entries = input as readonly TxLedgerEntry[];
-  const verification = verifyChain(entries);
-  if (!verification.ok) {
+    for (let i = 0; i < input.length; i++) {
+      if (!isWellFormedEntry(input[i])) {
+        return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
+      }
+    }
+    const entries = input as readonly TxLedgerEntry[];
+    const verification = verifyChain(entries);
+    if (!verification.ok) {
+      return {
+        status: 'chain-broken',
+        firstBrokenIndex: verification.firstBrokenIndex ?? entries.length,
+        entryCount: entries.length,
+      };
+    }
+    // kind 来自不可信账本（只要求非空字符串，无 NAME_PATTERN 约束）——普通对象上
+    // `counts['__proto__'] = n` 会走原型 setter 静默 no-op（计数丢失）、`'constructor'`
+    // 读到 Object 构造器做 `Object + 1` 字符串拼接污染 Record<string, number> 契约
+    // （探针实证 sum 2≠4）。null-prototype 聚合 + 展开拷贝（DefineOwnProperty 语义，
+    // 不走 setter）保证任意 kind 的计数落到自有键（KAN-062 同类，KAN-066）。
+    const counts = Object.create(null) as Record<string, number>;
+    for (const entry of entries) {
+      counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
+    }
+    const kindCounts: Record<string, number> = { ...counts };
+    const tipHash = entries.length === 0 ? '' : entries[entries.length - 1]!.hash;
+    return { status: 'ok', entryCount: entries.length, tipHash, kindCounts };
+  } catch {
+    // Hostile accessors/proxies may throw during shape checks, hashing or counting.
     return {
-      status: 'chain-broken',
-      firstBrokenIndex: verification.firstBrokenIndex ?? entries.length,
-      entryCount: entries.length,
+      status: 'shape-error',
+      message: 'entries could not be inspected as a well-formed chain entry array',
+      entryIndex: null,
     };
   }
-  // kind 来自不可信账本（只要求非空字符串，无 NAME_PATTERN 约束）——普通对象上
-  // `counts['__proto__'] = n` 会走原型 setter 静默 no-op（计数丢失）、`'constructor'`
-  // 读到 Object 构造器做 `Object + 1` 字符串拼接污染 Record<string, number> 契约
-  // （探针实证 sum 2≠4）。null-prototype 聚合 + 展开拷贝（DefineOwnProperty 语义，
-  // 不走 setter）保证任意 kind 的计数落到自有键（KAN-062 同类，KAN-066）。
-  const counts = Object.create(null) as Record<string, number>;
-  for (const entry of entries) {
-    counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
-  }
-  const kindCounts: Record<string, number> = { ...counts };
-  const tipHash = entries.length === 0 ? '' : entries[entries.length - 1]!.hash;
-  return { status: 'ok', entryCount: entries.length, tipHash, kindCounts };
 }
 
 /** 追加式哈希链账本（单写者；entries 不可变，getEntries 返回副本） */

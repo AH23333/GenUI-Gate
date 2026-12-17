@@ -70,6 +70,44 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     }
   });
 
+  it('rejects prototype-inherited entries and never throws on accessors or proxy inputs', () => {
+    const base = buildLedger().getEntries();
+    const inherited = Object.create(base[0]!);
+    expect(inspectLedger([inherited])).toMatchObject({ status: 'shape-error', entryIndex: 0 });
+    expect(() => TxLedger.fromEntries([inherited] as unknown as TxLedgerEntry[])).toThrow(RangeError);
+
+    const accessor: Record<string, unknown> = { ...base[0] };
+    let reads = 0;
+    Object.defineProperty(accessor, 'kind', {
+      get() {
+        reads += 1;
+        return base[0]!.kind;
+      },
+      enumerable: true,
+    });
+    expect(inspectLedger([accessor])).toMatchObject({ status: 'shape-error', entryIndex: 0 });
+    expect(reads).toBe(0);
+
+    const throwing: Record<string, unknown> = {};
+    Object.defineProperty(throwing, 'seq', {
+      get() {
+        throw new Error('boom');
+      },
+      enumerable: true,
+    });
+    expect(() => inspectLedger([throwing])).not.toThrow();
+    expect(inspectLedger([throwing])).toMatchObject({ status: 'shape-error', entryIndex: 0 });
+
+    const proxyArray = new Proxy([], {
+      get(target, prop, receiver) {
+        if (prop === 'length') throw new Error('proxy boom');
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(() => inspectLedger(proxyArray)).not.toThrow();
+    expect(inspectLedger(proxyArray)).toMatchObject({ status: 'shape-error', entryIndex: null });
+  });
+
   it('chain-broken：篡改 payload 首失配下标 1', () => {
     const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
     entries[1]!.payload = { tampered: true };
