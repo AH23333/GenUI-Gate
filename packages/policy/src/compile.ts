@@ -81,12 +81,101 @@ function makeCollector(): Collector {
   };
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
+type SnapshotFailure = 'not-object' | 'accessor' | 'hostile';
+
+type SnapshotResult<T> = { ok: true; value: T } | { ok: false; reason: SnapshotFailure };
+
+function snapshotFailureMessage(label: string, reason: SnapshotFailure, expected: string): string {
+  if (reason === 'accessor') return `${label} must not contain accessor properties`;
+  if (reason === 'hostile') return `${label} could not be read safely`;
+  return `${label} ${expected}`;
+}
+
+function snapshotPlainRecord(value: unknown): SnapshotResult<Record<string, unknown>> {
+  if (typeof value !== 'object' || value === null) return { ok: false, reason: 'not-object' };
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return { ok: false, reason: 'hostile' };
+  }
+  if (isArray) return { ok: false, reason: 'not-object' };
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    return { ok: false, reason: 'hostile' };
+  }
   // Policy documents are plain JSON data: a custom prototype could smuggle fields
-  // past the closed field set (Object.keys only sees own keys) and into validation.
-  return proto === Object.prototype || proto === null;
+  // past the closed field set (own keys only) and into validation.
+  if (proto !== Object.prototype && proto !== null) return { ok: false, reason: 'not-object' };
+  let keys: string[];
+  try {
+    keys = Object.getOwnPropertyNames(value);
+  } catch {
+    return { ok: false, reason: 'hostile' };
+  }
+  const record: Record<string, unknown> = {};
+  for (const key of keys) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      return { ok: false, reason: 'hostile' };
+    }
+    if (descriptor === undefined) return { ok: false, reason: 'hostile' };
+    if (!('value' in descriptor)) return { ok: false, reason: 'accessor' };
+    Object.defineProperty(record, key, {
+      value: descriptor.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return { ok: true, value: record };
+}
+
+function snapshotArray(value: unknown): SnapshotResult<unknown[]> {
+  if (typeof value !== 'object' || value === null) return { ok: false, reason: 'not-object' };
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return { ok: false, reason: 'hostile' };
+  }
+  if (!isArray) return { ok: false, reason: 'not-object' };
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      return { ok: false, reason: 'hostile' };
+    }
+    length = descriptor.value;
+  } catch {
+    return { ok: false, reason: 'hostile' };
+  }
+  const items: unknown[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+    } catch {
+      return { ok: false, reason: 'hostile' };
+    }
+    if (descriptor === undefined) {
+      items.push(undefined);
+      continue;
+    }
+    if (!('value' in descriptor)) return { ok: false, reason: 'accessor' };
+    items.push(descriptor.value);
+  }
+  return { ok: true, value: items };
 }
 
 function reportUnknownFields(
@@ -114,12 +203,13 @@ function validateName(value: unknown, what: string): string | null {
 
 function validateStringArray(value: unknown, what: string, errors: string[]): string[] | null {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) {
-    errors.push(`${what} must be an array of prop names`);
+  const snapshot = snapshotArray(value);
+  if (!snapshot.ok) {
+    errors.push(snapshotFailureMessage(what, snapshot.reason, 'must be an array of prop names'));
     return null;
   }
   const names: string[] = [];
-  for (const item of value) {
+  for (const item of snapshot.value) {
     const error = validateName(item, `${what} entry`);
     if (error !== null) {
       errors.push(error);
@@ -138,31 +228,35 @@ interface ValidatedMatch {
 
 function validateMatch(layer: PolicyLayerName, ruleId: string, value: unknown, collector: Collector): ValidatedMatch | null {
   if (value === undefined) return { component: null, present: [], absent: [] };
-  if (!isObject(value)) {
-    collector.add(layer, ruleId, 'match must be an object');
+  const matchSnapshot = snapshotPlainRecord(value);
+  if (!matchSnapshot.ok) {
+    collector.add(layer, ruleId, snapshotFailureMessage('match', matchSnapshot.reason, 'must be an object'));
     return null;
   }
-  reportUnknownFields(value, MATCH_FIELDS, layer, ruleId, 'match', 'closed set: component, props', collector);
+  const match = matchSnapshot.value;
+  reportUnknownFields(match, MATCH_FIELDS, layer, ruleId, 'match', 'closed set: component, props', collector);
   let component: string | null = null;
-  if (value['component'] !== undefined) {
-    const error = validateName(value['component'], 'match.component');
+  if (match['component'] !== undefined) {
+    const error = validateName(match['component'], 'match.component');
     if (error !== null) {
       collector.add(layer, ruleId, error);
       return null;
     }
-    component = value['component'] as string;
+    component = match['component'] as string;
   }
-  if (value['props'] === undefined) {
+  if (match['props'] === undefined) {
     return { component, present: [], absent: [] };
   }
-  if (!isObject(value['props'])) {
-    collector.add(layer, ruleId, 'match.props must be an object');
+  const propsSnapshot = snapshotPlainRecord(match['props']);
+  if (!propsSnapshot.ok) {
+    collector.add(layer, ruleId, snapshotFailureMessage('match.props', propsSnapshot.reason, 'must be an object'));
     return null;
   }
-  reportUnknownFields(value['props'], PROPS_FIELDS, layer, ruleId, 'match.props', 'closed set: present, absent', collector);
+  const props = propsSnapshot.value;
+  reportUnknownFields(props, PROPS_FIELDS, layer, ruleId, 'match.props', 'closed set: present, absent', collector);
   const errors: string[] = [];
-  const presentResult = validateStringArray(value['props']['present'], 'match.props.present', errors);
-  const absentResult = validateStringArray(value['props']['absent'], 'match.props.absent', errors);
+  const presentResult = validateStringArray(props['present'], 'match.props.present', errors);
+  const absentResult = validateStringArray(props['absent'], 'match.props.absent', errors);
   if (presentResult === null || absentResult === null) {
     for (const message of errors) collector.add(layer, ruleId, message);
     return null;
@@ -202,29 +296,31 @@ function validateMessage(raw: unknown): string | null {
 }
 
 function validateRule(layer: PolicyLayerName, value: unknown, collector: Collector): CompiledRule | null {
-  if (!isObject(value)) {
-    collector.add(layer, null, 'rule must be an object');
+  const ruleSnapshot = snapshotPlainRecord(value);
+  if (!ruleSnapshot.ok) {
+    collector.add(layer, null, snapshotFailureMessage('rule', ruleSnapshot.reason, 'must be an object'));
     return null;
   }
-  reportUnknownFields(value, RULE_FIELDS, layer, null, 'rule', 'closed field set, v2 7.2: policy documents are data, not code', collector);
-  const idError = validateName(value['id'], 'rule.id');
+  const rule = ruleSnapshot.value;
+  reportUnknownFields(rule, RULE_FIELDS, layer, null, 'rule', 'closed field set, v2 7.2: policy documents are data, not code', collector);
+  const idError = validateName(rule['id'], 'rule.id');
   if (idError !== null) {
     collector.add(layer, null, idError);
     return null;
   }
-  const ruleId = value['id'] as string;
+  const ruleId = rule['id'] as string;
 
-  const match = validateMatch(layer, ruleId, value['match'], collector);
+  const match = validateMatch(layer, ruleId, rule['match'], collector);
   if (match === null) return null;
 
-  const severity = readEnumField(value['severity'], SEVERITIES);
+  const severity = readEnumField(rule['severity'], SEVERITIES);
   if (severity === null) {
-    collector.add(layer, ruleId, `invalid severity "${String(value['severity'])}"`);
+    collector.add(layer, ruleId, `invalid severity "${String(rule['severity'])}"`);
     return null;
   }
-  const action = readEnumField(value['action'], ACTIONS);
+  const action = readEnumField(rule['action'], ACTIONS);
   if (action === null) {
-    collector.add(layer, ruleId, `invalid action "${String(value['action'])}"`);
+    collector.add(layer, ruleId, `invalid action "${String(rule['action'])}"`);
     return null;
   }
   if (!isValidVerdictCombo(severity, action)) {
@@ -232,26 +328,26 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
     return null;
   }
 
-  const mode = value['mode'] === undefined ? 'enforce' : readEnumField(value['mode'], MODES);
+  const mode = rule['mode'] === undefined ? 'enforce' : readEnumField(rule['mode'], MODES);
   if (mode === null) {
-    collector.add(layer, ruleId, `invalid mode "${String(value['mode'])}" (off | shadow | enforce)`);
+    collector.add(layer, ruleId, `invalid mode "${String(rule['mode'])}" (off | shadow | enforce)`);
     return null;
   }
 
   let check = 'always';
-  if (value['check'] !== undefined) {
-    const checkError = validateName(value['check'], 'rule.check');
+  if (rule['check'] !== undefined) {
+    const checkError = validateName(rule['check'], 'rule.check');
     if (checkError !== null) {
       collector.add(layer, ruleId, checkError);
       return null;
     }
-    check = value['check'] as string;
+    check = rule['check'] as string;
   }
 
-  const fixer = validateFixer(action, value['fixer'], layer, ruleId, collector);
+  const fixer = validateFixer(action, rule['fixer'], layer, ruleId, collector);
   if (fixer === undefined) return null;
 
-  const message = validateMessage(value['message']);
+  const message = validateMessage(rule['message']);
   if (message === null) {
     collector.add(layer, ruleId, 'rule.message must be a non-empty string (<= 200 chars)');
     return null;
@@ -326,11 +422,13 @@ export interface CompilePolicyOptions {
 export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions = {}): CompiledPolicy {
   const collector = makeCollector();
   const rawDoc: unknown = doc;
-  if (!isObject(rawDoc)) {
-    collector.add(null, null, 'policy document must be an object');
+  const docSnapshot = snapshotPlainRecord(rawDoc);
+  if (!docSnapshot.ok) {
+    collector.add(null, null, snapshotFailureMessage('policy document', docSnapshot.reason, 'must be an object'));
     throw new PolicyCompileError(collector.issues);
   }
-  for (const key of Object.keys(rawDoc)) {
+  const document = docSnapshot.value;
+  for (const key of Object.keys(document)) {
     if (!(LAYER_ORDER as readonly string[]).includes(key)) {
       collector.add(null, null, `policy document has unknown field "${key}" (closed field set: baseline, org, app, runtime)`);
     }
@@ -341,14 +439,15 @@ export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions
   const byId = new Map<string, CompiledRule>();
 
   for (const layer of LAYER_ORDER) {
-    const layerRules = Object.hasOwn(rawDoc, layer) ? rawDoc[layer] : undefined;
+    const layerRules = Object.hasOwn(document, layer) ? document[layer] : undefined;
     if (layerRules === undefined) continue;
-    if (!Array.isArray(layerRules)) {
-      collector.add(layer, null, 'layer must be an array of rules');
+    const layerSnapshot = snapshotArray(layerRules);
+    if (!layerSnapshot.ok) {
+      collector.add(layer, null, snapshotFailureMessage('layer', layerSnapshot.reason, 'must be an array of rules'));
       continue;
     }
     const seen = new Set<string>();
-    for (const raw of layerRules) {
+    for (const raw of layerSnapshot.value) {
       const compiled = validateRule(layer, raw, collector);
       if (compiled === null) continue;
       if (seen.has(compiled.id)) {

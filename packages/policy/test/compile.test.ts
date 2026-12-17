@@ -268,4 +268,68 @@ describe('compilePolicy', () => {
       compilePolicy({ baseline: [{ id: 'r', match, severity: 'error', action: 'block', message: 'm' }] } as unknown as PolicyDocument),
     ).toThrow(PolicyCompileError);
   });
+
+  it('fails closed with PolicyCompileError on hostile proxies and never invokes accessors', () => {
+    let reads = 0;
+    const hostileDoc: Record<string, unknown> = {};
+    Object.defineProperty(hostileDoc, 'baseline', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('document getter must not run');
+      },
+    });
+    expect(() => compilePolicy(hostileDoc as unknown as PolicyDocument)).toThrow(PolicyCompileError);
+    expect(() => compilePolicy(new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('prototype trap');
+      },
+    }) as unknown as PolicyDocument)).toThrow(PolicyCompileError);
+    expect(() => compilePolicy(new Proxy({}, {
+      ownKeys() {
+        throw new Error('ownKeys trap');
+      },
+    }) as unknown as PolicyDocument)).toThrow(PolicyCompileError);
+
+    const accessorRule: Record<string, unknown> = {
+      severity: 'info',
+      action: 'pass',
+      message: 'm',
+    };
+    Object.defineProperty(accessorRule, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('rule getter must not run');
+      },
+    });
+    expect(() =>
+      compilePolicy({ baseline: [accessorRule] } as unknown as PolicyDocument),
+    ).toThrow(PolicyCompileError);
+    const accessorMatch = {
+      component: 'Text',
+    };
+    Object.defineProperty(accessorMatch, 'props', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('match getter must not run');
+      },
+    });
+    expect(() => compilePolicy({
+      baseline: [{ id: 'r', match: accessorMatch, severity: 'info', action: 'pass', message: 'm' }],
+    } as unknown as PolicyDocument)).toThrow(PolicyCompileError);
+    const accessorPresent = ['label'];
+    Object.defineProperty(accessorPresent, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('array getter must not run');
+      },
+    });
+    expect(() => compilePolicy({
+      baseline: [{ id: 'r', match: { props: { present: accessorPresent } }, severity: 'info', action: 'pass', message: 'm' }],
+    } as unknown as PolicyDocument)).toThrow(PolicyCompileError);
+    expect(reads).toBe(0);
+  });
 });
