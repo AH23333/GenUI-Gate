@@ -158,7 +158,7 @@ export class ClosedLoop {
   /** 提议一帧：规则实例化 → 入队（TD-004/005 入口兜底）→ 帧边界 commit 流 → 状态快照 */
   propose(goal: ProposerGoal): ClosedLoopState {
     const frame = this.proposer.propose(goal);
-    this.lastIngest = this.queue.ingest(frame);
+    this.lastIngest = Object.freeze({ ...this.queue.ingest(frame) });
     this.processQueue();
     return this.state();
   }
@@ -244,7 +244,7 @@ export class ClosedLoop {
   }
 
   state(): ClosedLoopState {
-    return {
+    return Object.freeze({
       zone: this.zone,
       surfaceId: this.surfaceId,
       applied: this.session.getApplied(this.zone),
@@ -253,7 +253,11 @@ export class ClosedLoop {
       locked: this.session.isZoneLocked(this.zone),
       queueFrames: this.queue.frameCount,
       resyncRequired: this.queue.resyncRequired,
-    };
+    });
+  }
+
+  private setDenied(reason: LoopDenyReason, message: string): void {
+    this.denied = Object.freeze({ reason, message });
   }
 
   private processQueue(): void {
@@ -267,7 +271,7 @@ export class ClosedLoop {
   private processFrame(payload: JsonValue): void {
     const frame = asA2UIMessage(payload);
     if (frame === null) {
-      this.denied = { reason: 'gate-error', message: 'frame is not a valid A2UI message' };
+      this.setDenied('gate-error', 'frame is not a valid A2UI message');
       this.rollbackAdapter();
       return;
     }
@@ -278,7 +282,7 @@ export class ClosedLoop {
       const ir = this.applyFrame(frame);
       gateResult = gate(ir, this.gateOptions);
     } catch (error) {
-      this.denied = { reason: 'gate-error', message: `frame evaluation failed: ${errorMessage(error)}` };
+      this.setDenied('gate-error', `frame evaluation failed: ${errorMessage(error)}`);
       this.rollbackAdapter();
       return;
     }
@@ -288,17 +292,17 @@ export class ClosedLoop {
     } catch (error) {
       // 单帧隔离：stage 抛错（如非法 arbitration）不能中断 processQueue 丢下后续帧；
       // adapter 已应用未确认帧，回滚到 applied 基线并保留可观测 denied。
-      this.denied = { reason: 'gate-error', message: `Staging failed: ${errorMessage(error)}` };
+      this.setDenied('gate-error', `Staging failed: ${errorMessage(error)}`);
       this.rollbackAdapter();
       return;
     }
     if (staged.status === 'denied-blocked') {
-      this.denied = { reason: 'blocked', message: 'proposal blocked by gate' };
+      this.setDenied('blocked', 'proposal blocked by gate');
       this.rollbackAdapter();
       return;
     }
     if (staged.status === 'denied-user-lock') {
-      this.denied = { reason: 'user-lock', message: 'zone is locked by user' };
+      this.setDenied('user-lock', 'zone is locked by user');
       this.rollbackAdapter();
       return;
     }

@@ -217,6 +217,27 @@ describe('闭环主流程（propose → gate → preview → confirm）', () => 
     assertReplayInvariant(loop);
   });
 
+  it('state()/getLastIngestResult() expose frozen snapshots: mutation cannot poison loop', () => {
+    const loop = createLoop();
+    loop.propose(CREATE);
+    loop.confirm();
+    const deniedState = loop.propose(BLOCKED);
+    expect(deniedState.denied).not.toBeNull();
+    expect(Object.isFrozen(deniedState)).toBe(true);
+    expect(Object.isFrozen(deniedState.denied)).toBe(true);
+    expect(() => {
+      (deniedState.denied as { message: string }).message = 'forged';
+    }).toThrow(TypeError);
+    expect(loop.state().denied?.message).toBe('proposal blocked by gate');
+
+    const ingest = loop.getLastIngestResult()!;
+    expect(Object.isFrozen(ingest)).toBe(true);
+    expect(() => {
+      (ingest as { status: string }).status = 'dropped-invalid';
+    }).toThrow(TypeError);
+    expect(loop.getLastIngestResult()!.status).toBe('queued');
+  });
+
   it('confirm/discard 无 staged 时为幂等 no-op（不抛错）', () => {
     const loop = createLoop();
     expect(loop.confirm().status).toBe('no-staged');
