@@ -206,16 +206,75 @@ function toCommittedUnit(unit: ReplayedUnit): CommittedUnit {
   return single;
 }
 
-function assertActionShape(action: TxAction): void {
+function readActionField(
+  action: object,
+  key: string,
+  errorMessage: string,
+): { present: true; value: unknown } | { present: false } {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(action, key);
+  } catch {
+    throw new RangeError(errorMessage);
+  }
+  if (descriptor === undefined) return { present: false };
+  if (!('value' in descriptor)) {
+    throw new RangeError(`action.${key} must be an own data property`);
+  }
+  return { present: true, value: descriptor.value };
+}
+
+/** Snapshot action fields via own data descriptors; callbacks keep their original `this`. */
+function snapshotAction(action: unknown): TxAction {
   if (action === null || typeof action !== 'object') {
     throw new RangeError('action must be an object');
   }
-  if (typeof action.kind !== 'string' || action.kind === '') {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(action);
+  } catch {
+    throw new RangeError('action must be an object');
+  }
+  if (isArray) throw new RangeError('action must be an object');
+  const kindField = readActionField(action, 'kind', 'action.kind must be a non-empty string');
+  if (
+    !kindField.present ||
+    typeof kindField.value !== 'string' ||
+    kindField.value === ''
+  ) {
     throw new RangeError('action.kind must be a non-empty string');
   }
-  if (!isJsonValue(action.describe)) {
+  const describeField = readActionField(action, 'describe', 'action.describe must be a JSON value');
+  if (!describeField.present || !isJsonValue(describeField.value)) {
     throw new RangeError('action.describe must be a JSON value');
   }
+  const requiresConfirmationField = readActionField(
+    action,
+    'requiresConfirmation',
+    'action.requiresConfirmation must be a data property',
+  );
+  const validateField = readActionField(action, 'validate', 'action.validate must be a data property');
+  const applyField = readActionField(action, 'apply', 'action.apply must be a data property');
+  const rollbackField = readActionField(action, 'rollback', 'action.rollback must be a data property');
+  const snapshot: Record<string, unknown> = {
+    kind: kindField.value,
+    describe: cloneJson(describeField.value as JsonValue),
+    requiresConfirmation:
+      requiresConfirmationField.present && requiresConfirmationField.value === true,
+  };
+  if (validateField.present) {
+    snapshot['validate'] =
+      typeof validateField.value === 'function' ? validateField.value.bind(action) : validateField.value;
+  }
+  if (applyField.present) {
+    snapshot['apply'] =
+      typeof applyField.value === 'function' ? applyField.value.bind(action) : applyField.value;
+  }
+  if (rollbackField.present) {
+    snapshot['rollback'] =
+      typeof rollbackField.value === 'function' ? rollbackField.value.bind(action) : rollbackField.value;
+  }
+  return snapshot as unknown as TxAction;
 }
 
 function snapshotActionList(actions: unknown): TxAction[] {
@@ -800,16 +859,16 @@ export class TxSession {
 
   /** 单笔 stage（切片 2 语义不变） */
   stage(action: TxAction): StageTxResult {
-    assertActionShape(action);
+    const snapshot = snapshotAction(action);
     this.assertNotMutating('stage');
     // 每次 stage 尝试消费一个 id（denied 尝试也入账——取证链上 txId 无歧义）
     const id = this.allocateTxId();
     const tx: StagedTx = deepFreeze({
       unit: 'single',
       id,
-      kind: action.kind,
-      describe: cloneJson(action.describe),
-      requiresConfirmation: action.requiresConfirmation === true,
+      kind: snapshot.kind,
+      describe: cloneJson(snapshot.describe),
+      requiresConfirmation: snapshot.requiresConfirmation === true,
     });
 
     if (this.locked) {
@@ -827,9 +886,9 @@ export class TxSession {
         failedActionIndex: null,
       };
     }
-    if (action.validate !== undefined) {
+    if (snapshot.validate !== undefined) {
       try {
-        action.validate();
+        snapshot.validate();
       } catch (error) {
         const message = errorMessage(error);
         this.ledger.append('stage-denied', {
@@ -848,7 +907,7 @@ export class TxSession {
         };
       }
     }
-    return this.commitStage({ unit: tx, actions: [action] });
+    return this.commitStage({ unit: tx, actions: [snapshot] });
   }
 
   /**
@@ -857,10 +916,7 @@ export class TxSession {
    * 任一动作要求确认则整批要求确认。空批 RangeError fail-loud。
    */
   stageBatch(actions: readonly TxAction[]): StageTxResult {
-    const actionList = snapshotActionList(actions);
-    for (const action of actionList) {
-      assertActionShape(action);
-    }
+    const actionList = snapshotActionList(actions).map((action) => snapshotAction(action));
     this.assertNotMutating('stageBatch');
     const id = this.allocateTxId();
     const tx: StagedBatch = deepFreeze({

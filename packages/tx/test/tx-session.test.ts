@@ -1403,6 +1403,29 @@ describe('TxSession JSON snapshots', () => {
     expect(reads).toBe(0);
     expect(committed.tx!.evidence).toEqual({ ok: true });
   });
+
+  it('stage reads action fields via own data descriptors without running accessors', () => {
+    let reads = 0;
+    const action = makeAction({ kind: 'deploy' }).action as unknown as Record<string, unknown>;
+    Object.defineProperty(action, 'kind', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        reads += 1;
+        return 'deploy';
+      },
+    });
+    const session = new TxSession();
+    expect(() => session.stage(action as unknown as TxAction)).toThrow(RangeError);
+    expect(() => session.stageBatch([action as unknown as TxAction])).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const revocable = Proxy.revocable(makeAction({ kind: 'deploy' }).action, {});
+    revocable.revoke();
+    expect(() => session.stage(revocable.proxy as unknown as TxAction)).toThrow(RangeError);
+    expect(() => session.stageBatch([revocable.proxy as unknown as TxAction])).toThrow(RangeError);
+    expect(session.getLedger().length).toBe(0);
+  });
 });
 
 describe('TxSession exposed staged units are immutable snapshots', () => {
