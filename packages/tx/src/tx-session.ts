@@ -937,8 +937,10 @@ export class TxSession {
       let evidence: JsonValue;
       try {
         evidence = await action.apply();
-        if (!isJsonValue(evidence)) {
-          throw new RangeError('apply() must return a JSON evidence value (ledger contract)');
+        // 证据会嵌进账本条目（批提交包装最深 3 层），必须先校验嵌入后的深度，
+        // 否 apply 成功后才在 ledger.append 抛错，绕过 commit-failed/补偿路径。
+        if (!isJsonValue(evidence) || !isJsonValue({ actions: [{ actionKind: 'x', evidence }] })) {
+          throw new RangeError('apply() must return a JSON evidence value embeddable in the ledger (within depth limits)');
         }
       } catch (error) {
         failure = { index: i, message: errorMessage(error) };

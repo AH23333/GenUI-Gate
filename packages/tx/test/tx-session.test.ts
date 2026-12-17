@@ -254,6 +254,41 @@ describe('TxSession.commit（单笔）', () => {
     expect(lastEntry(session).kind).toBe('commit-failed');
   });
 
+  it('证据契约：apply 返回超出账本嵌入深度的 JSON 证据 → apply-failed 且不抛错', async () => {
+    const nested = (depth: number): JsonValue => {
+      let value: JsonValue = 'leaf';
+      for (let i = 0; i < depth; i += 1) value = { child: value };
+      return value;
+    };
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'deep-evidence', evidence: nested(256) }).action);
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(result.error).toContain('JSON evidence');
+    expect(session.getCommitted()).toHaveLength(0);
+    expect(lastEntry(session).kind).toBe('commit-failed');
+    expect(session.getLedger().verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+
+  it('证据契约：批内后续证据超深度时先前动作仍被补偿且账本完整', async () => {
+    const nested = (depth: number): JsonValue => {
+      let value: JsonValue = 'leaf';
+      for (let i = 0; i < depth; i += 1) value = { child: value };
+      return value;
+    };
+    const session = new TxSession();
+    const callLog: string[] = [];
+    const a = makeAction({ kind: 'a', evidence: { ev: 'A' }, label: 'a', callLog });
+    const b = makeAction({ kind: 'b', evidence: nested(256), label: 'b', callLog });
+    session.stageBatch([a.action, b.action]);
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(result.compensated).toBe(1);
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:a']);
+    expect(session.getCommitted()).toHaveLength(0);
+    expect(session.getLedger().verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+
   it('no-staged 空转不落账', async () => {
     const session = new TxSession();
     const before = session.getLedger().length;
