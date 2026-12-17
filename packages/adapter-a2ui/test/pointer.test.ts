@@ -101,6 +101,17 @@ describe('pointerSet', () => {
     expect(() => pointerSet(root, '', 'x')).toThrow(PointerError);
   });
 
+  it('rejects array indices beyond the pointer array limit instead of unbounded padding', () => {
+    const root = model();
+    expect(() => pointerSet(root, '/items/9007199254740991', 'x')).toThrow(PointerError);
+    expect(() => pointerSet(root, '/items/9007199254740991', 'x')).toThrow(
+      /exceeds the pointer array limit/,
+    );
+    expect(() => pointerSet(root, `/items/${100_000}`, 'x')).toThrow(PointerError);
+    expect(() => pointerSet(root, `/items/${100_000}/deep`, 1)).toThrow(PointerError);
+    expect((root['items'] as unknown[]).length).toBe(2);
+  });
+
   it('never pollutes Object.prototype through a "__proto__" pointer (PIT-009 regression)', () => {
     const doc: Record<string, unknown> = {};
     pointerSet(doc, '/__proto__/polluted', 'x');

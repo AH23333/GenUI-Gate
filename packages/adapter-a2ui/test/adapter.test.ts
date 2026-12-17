@@ -409,6 +409,26 @@ describe('input boundary hardening (adapter-side TD-004, v2 §14 adapter row)', 
     expect(props['action']).toBeUndefined();
   });
 
+  it('rejects an updateDataModel array index beyond the pointer array limit as an issue', () => {
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        dataModel: { items: [] },
+        components: [{ id: 'root', component: 'Text' }],
+      },
+    });
+    session.apply({
+      kind: 'updateDataModel',
+      payload: { surfaceId: 's', path: '/items/9007199254740991', value: 'x' },
+    });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((i) => i.code)).toEqual(['invalid-data-model']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ items: [] });
+    expect((snapshot.surfaces[0]!.dataModel['items'] as unknown[]).length).toBe(0);
+  });
+
   it('boundary rejects are deterministic across runs', () => {
     const run = (): string => {
       const cyclic: Record<string, unknown> = { self: null };

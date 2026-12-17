@@ -1,5 +1,11 @@
 const POINTER_MAX_TOKENS = 256;
 
+/**
+ * 数组写入索引硬上限（上界不含）：防止 `path: "/arr/<巨大 index>"` 触发无界 null
+ * 填充循环或超大稀疏数组（updateDataModel 的 path 来自不可信 A2UI 消息）。
+ */
+export const POINTER_MAX_ARRAY_LENGTH = 100_000;
+
 export class PointerError extends Error {
   constructor(message: string) {
     super(message);
@@ -50,6 +56,9 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
       const index = toIndex(token);
       if (index === undefined) {
         throw new PointerError(`token "${token}" is not a valid array index`);
+      }
+      if (index >= POINTER_MAX_ARRAY_LENGTH) {
+        throw new PointerError(`array index "${token}" exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
       }
       if (container[index] === undefined || container[index] === null) {
         container[index] = {};
@@ -118,6 +127,9 @@ export function pointerSet(root: Record<string, unknown>, pointer: string, value
     const index = toIndex(key);
     if (index === undefined) {
       throw new PointerError(`token "${key}" is not a valid array index`);
+    }
+    if (index >= POINTER_MAX_ARRAY_LENGTH) {
+      throw new PointerError(`array index "${key}" exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
     }
     if (value === null) {
       container.splice(index, 1);
