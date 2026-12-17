@@ -157,10 +157,13 @@ describe('audit attestation bundles', () => {
       { ...signed, gateVersion: '' },
       { ...signed, inputSha256: 42 },
       { ...signed, inputSha256: '' },
+      { ...signed, inputSha256: 'not-a-64-hex-hash' },
       { ...signed, policyHash: 42 },
+      { ...signed, policyHash: 'not-a-64-hex-hash' },
       { ...signed, attestations: 'nope' },
     ];
     for (const candidate of candidates) {
+      expect(isAuditBundle(candidate)).toBe(false);
       const check = verifyAuditBundle(candidate, { publicKeyPem: pair.publicKeyPem });
       expect(check).toMatchObject({ ok: false, reason: 'bad-format' });
     }

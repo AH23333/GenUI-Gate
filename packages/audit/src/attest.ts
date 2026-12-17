@@ -7,6 +7,8 @@ import type { AuditReport, PolicyMeta } from './types';
 
 export const AUDIT_BUNDLE_FORMAT_VERSION = 1 as const;
 
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
 /** One surface's signed verdict, wrapped with the unsigned report-level metadata. */
 export interface SurfaceAttestationEntry {
   surfaceId: string;
@@ -81,14 +83,14 @@ export function isAuditBundle(value: unknown): value is AuditAttestationBundle {
   const candidate = value as Record<string, unknown>;
   if (candidate['formatVersion'] !== AUDIT_BUNDLE_FORMAT_VERSION) return false;
   if (typeof candidate['gateVersion'] !== 'string' || candidate['gateVersion'].length === 0) return false;
-  if (typeof candidate['inputSha256'] !== 'string' || candidate['inputSha256'].length === 0) return false;
-  if (candidate['policyHash'] !== null && typeof candidate['policyHash'] !== 'string') return false;
+  if (typeof candidate['inputSha256'] !== 'string' || !SHA256_HEX_PATTERN.test(candidate['inputSha256'])) return false;
+  if (candidate['policyHash'] !== null && (typeof candidate['policyHash'] !== 'string' || !SHA256_HEX_PATTERN.test(candidate['policyHash']))) return false;
   if (!Array.isArray(candidate['attestations'])) return false;
   for (const entry of candidate['attestations']) {
     if (entry === null || typeof entry !== 'object') return false;
     const e = entry as Record<string, unknown>;
     if (typeof e['surfaceId'] !== 'string' || e['surfaceId'].length === 0) return false;
-    if (typeof e['irHash'] !== 'string' || e['irHash'].length === 0) return false;
+    if (typeof e['irHash'] !== 'string' || !SHA256_HEX_PATTERN.test(e['irHash'])) return false;
     if (!isAttestation(e['attestation'])) return false;
   }
   return true;
