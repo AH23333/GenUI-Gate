@@ -559,6 +559,21 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.out[2]).toContain('verdicts: reproducible');
   });
 
+  it('verify enforces MAX_INPUT_BYTES on --spec (same limit as audit mode)', () => {
+    const bundleText = signFixture();
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return bundleText;
+      if (path === 'huge.json') throw new Error('must not read oversized spec');
+      return readFileSync(path, 'utf8');
+    };
+    io.sizeImpl = (path) => (path === 'huge.json' ? MAX_INPUT_BYTES + 1 : 0);
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', 'huge.json'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain(`spec file "huge.json" is ${MAX_INPUT_BYTES + 1} bytes`);
+    expect(io.out).toEqual([]);
+  });
+
   it('verify checks signatures only without --spec', () => {
     const bundleText = signFixture();
     const io = new RecordingIo();

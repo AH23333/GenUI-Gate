@@ -501,6 +501,13 @@ function runVerify(argv: string[], io: CliIo): number {
   let rawSpec: string | undefined;
   if (specPath !== undefined) {
     try {
+      const bytes = io.size(specPath);
+      if (bytes > MAX_INPUT_BYTES) {
+        io.stderr(
+          `genui-audit verify: spec file "${specPath}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes\n`,
+        );
+        return 1;
+      }
       rawSpec = io.read(specPath);
     } catch (error) {
       const detail = error instanceof Error ? `: ${error.message}` : '';
