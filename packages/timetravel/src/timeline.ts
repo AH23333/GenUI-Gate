@@ -92,6 +92,15 @@ function snapshotRecord(value: unknown): Partial<CommittedProposal> {
   return value !== null && typeof value === 'object' ? (value as Partial<CommittedProposal>) : {};
 }
 
+/** Poisoned snapshots may throw from getters; a display field must not crash the timeline. */
+function readRecordField(record: Partial<CommittedProposal>, key: keyof CommittedProposal): unknown {
+  try {
+    return (record as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
 function irPrimeOf(snap: unknown): IRNode | null {
   try {
     const value = (snap as { irPrime?: unknown } | null | undefined)?.irPrime;
@@ -124,40 +133,45 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
     const diff = safeCounts(previous, irPrimeOf(snap));
     let flaggedTrace = 0;
     let shadowTrace = 0;
-    let rawTrace: unknown;
-    try {
-      rawTrace = record.trace;
-    } catch {
-      rawTrace = undefined;
-    }
+    const rawTrace = readRecordField(record, 'trace');
     const traceEntries: readonly unknown[] = Array.isArray(rawTrace) ? rawTrace : [];
     for (const entry of traceEntries) {
       if (entry === null || typeof entry !== 'object') continue;
-      const trace = entry as { action?: unknown; shadowAction?: unknown };
-      if (trace.action !== 'pass') flaggedTrace += 1;
-      if (trace.shadowAction !== undefined) shadowTrace += 1;
+      try {
+        const trace = entry as { action?: unknown; shadowAction?: unknown };
+        if (trace.action !== 'pass') flaggedTrace += 1;
+        if (trace.shadowAction !== undefined) shadowTrace += 1;
+      } catch {
+        // Hostile trace entries are ignored like malformed ones.
+      }
     }
+    const rawVerdict = readRecordField(record, 'verdict');
     const verdict: VerdictAction =
-      record.verdict === 'pass' ||
-      record.verdict === 'transform' ||
-      record.verdict === 'requireApproval' ||
-      record.verdict === 'block'
-        ? record.verdict
+      rawVerdict === 'pass' ||
+      rawVerdict === 'transform' ||
+      rawVerdict === 'requireApproval' ||
+      rawVerdict === 'block'
+        ? rawVerdict
         : 'block';
+    const rawId = readRecordField(record, 'id');
+    const rawZone = readRecordField(record, 'zone');
+    const rawSeq = readRecordField(record, 'seq');
+    const rawCommittedSeq = readRecordField(record, 'committedSeq');
+    const rawIrPrimeHash = readRecordField(record, 'irPrimeHash');
+    const rawFocusHint = readRecordField(record, 'focusHint');
     entries.push({
       index: i,
-      proposalId: typeof record.id === 'string' ? record.id : '',
-      zone: typeof record.zone === 'string' ? record.zone : '',
-      seq: typeof record.seq === 'number' && Number.isFinite(record.seq) ? record.seq : 0,
-      committedSeq:
-        typeof record.committedSeq === 'number' && Number.isFinite(record.committedSeq) ? record.committedSeq : 0,
+      proposalId: typeof rawId === 'string' ? rawId : '',
+      zone: typeof rawZone === 'string' ? rawZone : '',
+      seq: typeof rawSeq === 'number' && Number.isFinite(rawSeq) ? rawSeq : 0,
+      committedSeq: typeof rawCommittedSeq === 'number' && Number.isFinite(rawCommittedSeq) ? rawCommittedSeq : 0,
       verdict,
-      irPrimeHash: typeof record.irPrimeHash === 'string' ? record.irPrimeHash : '',
+      irPrimeHash: typeof rawIrPrimeHash === 'string' ? rawIrPrimeHash : '',
       integrity,
       diffCounts: diff,
       flaggedTrace,
       shadowTrace,
-      focusHint: typeof record.focusHint === 'string' ? record.focusHint : null,
+      focusHint: typeof rawFocusHint === 'string' ? rawFocusHint : null,
     });
   }
   return { entries, tampered };

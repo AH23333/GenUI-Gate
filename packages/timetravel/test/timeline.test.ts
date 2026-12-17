@@ -69,6 +69,57 @@ describe('buildTimeline', () => {
     expect(second.entries[0]!.diffCounts).toEqual({ added: 0, removed: 0, changed: 0, unchanged: 0 });
   });
 
+  it('poisoned snapshots with throwing getters do not crash buildTimeline', () => {
+    const throwing = new Proxy(
+      {},
+      {
+        get(): never {
+          throw new Error('poisoned getter');
+        },
+      },
+    ) as unknown as CommittedProposal;
+    const timeline = buildTimeline([throwing]);
+    expect(timeline.tampered).toBe(true);
+    expect(timeline.entries).toHaveLength(1);
+    expect(timeline.entries[0]).toMatchObject({
+      proposalId: '',
+      zone: '',
+      seq: 0,
+      committedSeq: 0,
+      verdict: 'block',
+      irPrimeHash: '',
+      integrity: 'tampered',
+      flaggedTrace: 0,
+      shadowTrace: 0,
+      focusHint: null,
+    });
+
+    const hostileTraceEntry = new Proxy(
+      {},
+      {
+        get(): never {
+          throw new Error('poisoned trace entry');
+        },
+      },
+    );
+    const traced = buildTimeline([
+      {
+        id: 'p2',
+        zone: ZONE,
+        seq: 1,
+        committedSeq: 2,
+        verdict: 'pass',
+        irPrime: T1,
+        irPrimeHash: specHash(T1),
+        trace: [hostileTraceEntry],
+        focusHint: null,
+      } as unknown as CommittedProposal,
+    ]);
+    expect(traced.tampered).toBe(false);
+    expect(traced.entries[0]!.flaggedTrace).toBe(0);
+    expect(traced.entries[0]!.shadowTrace).toBe(0);
+  });
+
   it('三提交黄金：字段精确 + 首条整树 added', () => {
     const history = commitAll([T1, T2, T3]);
     const timeline = buildTimeline(history);
