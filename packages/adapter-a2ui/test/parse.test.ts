@@ -51,6 +51,17 @@ describe('extractMessage', () => {
     const outcome = extractMessage({ version: '1.0', createSurface: {}, extra: 1 }, 0);
     expect(outcome.issue?.code).toBe('unexpected-envelope-key');
   });
+
+  it('ignores message keys and version inherited from the prototype chain', () => {
+    const inheritedKey = Object.create({ createSurface: { surfaceId: 's' } }) as unknown;
+    expect(extractMessage(inheritedKey, 0).issue?.code).toBe('unknown-message-kind');
+    const inheritedVersion = Object.assign(Object.create({ version: '1.0' }) as object, {
+      createSurface: { surfaceId: 's' },
+    });
+    const outcome = extractMessage(inheritedVersion, 0);
+    expect(outcome.message?.kind).toBe('createSurface');
+    expect(outcome.message?.version).toBeUndefined();
+  });
 });
 
 describe('parseA2UISpec', () => {

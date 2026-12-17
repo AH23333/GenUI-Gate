@@ -21,7 +21,7 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
   const envelope = value as Record<string, unknown>;
   const present: A2UIMessageKind[] = [];
   for (const key of MESSAGE_KEYS) {
-    if (key in envelope) present.push(key);
+    if (Object.hasOwn(envelope, key)) present.push(key);
   }
   if (present.length === 0) {
     return {
@@ -64,7 +64,7 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
       };
     }
   }
-  const version = envelope['version'];
+  const version = Object.hasOwn(envelope, 'version') ? envelope['version'] : undefined;
   return {
     message: {
       kind,
