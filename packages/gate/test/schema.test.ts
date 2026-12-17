@@ -133,6 +133,46 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     ).toThrow(SchemaManifestError);
   });
 
+  it('fails closed on hostile manifests and props without invoking getters or leaking raw errors', () => {
+    let schemaReads = 0;
+    const getterSchema: Record<string, unknown> = {};
+    Object.defineProperty(getterSchema, 'type', {
+      enumerable: true,
+      get() {
+        schemaReads += 1;
+        throw new Error('schema boom');
+      },
+    });
+    expect(() => validateCatalog({ X: { propsSchema: getterSchema as never } })).toThrow(SchemaManifestError);
+    expect(schemaShapeErrors(getterSchema as never).length).toBeGreaterThan(0);
+    expect(schemaReads).toBe(0);
+
+    const badProtoCatalog = new Proxy({}, { getPrototypeOf: () => { throw new Error('proto boom'); } });
+    expect(() => validateCatalog(badProtoCatalog as Catalog)).toThrow(SchemaManifestError);
+    const badKeysCatalog = new Proxy({}, { ownKeys: () => { throw new Error('keys boom'); } });
+    expect(() => validateCatalog(badKeysCatalog as Catalog)).toThrow(SchemaManifestError);
+    const badProtoEntry = new Proxy({}, { getPrototypeOf: () => { throw new Error('entry proto boom'); } });
+    expect(() => validateCatalog({ X: badProtoEntry as never })).toThrow(SchemaManifestError);
+    const badProtoSchema = new Proxy({}, { getPrototypeOf: () => { throw new Error('schema proto boom'); } });
+    expect(() => validateCatalog({ X: { propsSchema: badProtoSchema as never } })).toThrow(SchemaManifestError);
+
+    let propReads = 0;
+    const props: Record<string, unknown> = {};
+    Object.defineProperty(props, 'label', {
+      enumerable: true,
+      get() {
+        propReads += 1;
+        throw new Error('prop boom');
+      },
+    });
+    const issues = validateProps(
+      { type: 'object', required: ['label'], properties: { label: { type: 'string' } } },
+      props as JsonObject,
+    );
+    expect(propReads).toBe(0);
+    expect(issues.some((issue) => issue.path === 'label')).toBe(true);
+  });
+
   it('validateProps stays fail-safe on an unvalidated overly deep schema (no stack overflow)', () => {
     let schema: JsonSchemaSubset = { type: 'string' };
     for (let i = 0; i < MAX_SCHEMA_DEPTH * 20; i++) {

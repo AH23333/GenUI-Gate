@@ -56,10 +56,30 @@ const SCHEMA_TYPES = new Set<SchemaType>(['object', 'array', 'string', 'number',
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  // Manifests are plain JSON data: Object.keys only sees own keys, so a custom
-  // prototype could hide keywords/propsSchema from the closed keyword check.
-  return proto === Object.prototype || proto === null;
+  try {
+    const proto = Object.getPrototypeOf(value);
+    // Manifests are plain JSON data: Object.keys only sees own keys, so a custom
+    // prototype could hide keywords/propsSchema from the closed keyword check.
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
+type OwnDataRead =
+  | { kind: 'data'; value: unknown }
+  | { kind: 'missing' }
+  | { kind: 'unreadable' };
+
+function readOwnDataField(target: object, key: string): OwnDataRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
 }
 
 function checkEnumKeyword(value: unknown, path: string, errors: string[]): void {
@@ -122,23 +142,49 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
     errors.push(`${path}: schema must be an object`);
     return;
   }
-  for (const key of Object.keys(schema)) {
+  let schemaKeys: string[];
+  try {
+    schemaKeys = Object.keys(schema);
+  } catch {
+    errors.push(`${path}: schema keys are not readable`);
+    return;
+  }
+  const data: Record<string, unknown> = {};
+  for (const key of schemaKeys) {
     if (!ALLOWED_KEYWORDS.has(key)) {
       errors.push(`${path}: unsupported keyword "${key}" (subset: type/const/enum/required/properties/additionalProperties/minimum/maximum/minLength/maxLength/maxItems)`);
+      continue;
     }
+    const read = readOwnDataField(schema, key);
+    if (read.kind !== 'data') {
+      errors.push(`${path}.${key}: schema keyword must be an own data property`);
+      continue;
+    }
+    data[key] = read.value;
   }
-  checkSchemaKeywords(schema, path, errors);
+  checkSchemaKeywords(data as unknown as JsonSchemaSubset, path, errors);
   if (depth > MAX_SCHEMA_DEPTH) {
     errors.push(`${path}: schema nesting exceeds max depth ${MAX_SCHEMA_DEPTH}`);
     return;
   }
-  if (schema.properties !== undefined) {
-    if (!isPlainObject(schema.properties)) {
+  if (data.properties !== undefined) {
+    if (!isPlainObject(data.properties)) {
       errors.push(`${path}.properties: must be an object`);
     } else {
-      for (const key of Object.keys(schema.properties)) {
-        const child = (schema.properties as Record<string, unknown>)[key];
-        checkSchemaShape(child as JsonSchemaSubset, `${path}.properties.${key}`, depth + 1, errors);
+      let propertyKeys: string[];
+      try {
+        propertyKeys = Object.keys(data.properties);
+      } catch {
+        errors.push(`${path}.properties: keys are not readable`);
+        propertyKeys = [];
+      }
+      for (const key of propertyKeys) {
+        const child = readOwnDataField(data.properties, key);
+        if (child.kind !== 'data') {
+          errors.push(`${path}.properties.${key}: schema must be an own data property`);
+          continue;
+        }
+        checkSchemaShape(child.value as JsonSchemaSubset, `${path}.properties.${key}`, depth + 1, errors);
       }
     }
   }
@@ -146,7 +192,11 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
 
 export function schemaShapeErrors(schema: JsonSchemaSubset): string[] {
   const errors: string[] = [];
-  checkSchemaShape(schema, '<propsSchema>', 1, errors);
+  try {
+    checkSchemaShape(schema, '<propsSchema>', 1, errors);
+  } catch (error) {
+    errors.push(`<propsSchema>: schema is not readable (${error instanceof Error ? error.message : String(error)})`);
+  }
   return errors;
 }
 
@@ -155,18 +205,33 @@ export function validateCatalog(catalog: Catalog): void {
   if (!isPlainObject(catalog)) {
     throw new SchemaManifestError('invalid catalog manifest: catalog must be a plain object');
   }
-  for (const componentId of Object.keys(catalog)) {
-    const entry = catalog[componentId];
+  let componentIds: string[];
+  try {
+    componentIds = Object.keys(catalog);
+  } catch {
+    throw new SchemaManifestError('invalid catalog manifest: catalog keys are not readable');
+  }
+  for (const componentId of componentIds) {
+    const entryRead = readOwnDataField(catalog, componentId);
+    if (entryRead.kind !== 'data') {
+      errors.push(`component "${componentId}": entry must be an own data property`);
+      continue;
+    }
+    const entry = entryRead.value;
     if (!isPlainObject(entry)) {
       errors.push(`component "${componentId}": entry must be an object`);
       continue;
     }
-    const schema = (entry as Record<string, unknown>)['propsSchema'];
-    if (schema === undefined) {
+    const schemaRead = readOwnDataField(entry, 'propsSchema');
+    if (schemaRead.kind === 'missing') {
       errors.push(`component "${componentId}": missing propsSchema`);
       continue;
     }
-    checkSchemaShape(schema as JsonSchemaSubset, `${componentId}.propsSchema`, 1, errors);
+    if (schemaRead.kind === 'unreadable') {
+      errors.push(`component "${componentId}": propsSchema must be an own data property`);
+      continue;
+    }
+    checkSchemaShape(schemaRead.value as JsonSchemaSubset, `${componentId}.propsSchema`, 1, errors);
   }
   if (errors.length > 0) {
     throw new SchemaManifestError(`invalid catalog manifest: ${errors.join('; ')}`);
@@ -281,20 +346,44 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
 
 export function validateProps(schema: JsonSchemaSubset, props: JsonObject): SchemaIssue[] {
   const issues: SchemaIssue[] = [];
-  for (const key of Object.keys(props)) {
-    const childSchema = Object.hasOwn(schema.properties ?? {}, key) ? schema.properties![key]! : undefined;
-    if (childSchema === undefined) {
-      if (schema.additionalProperties === false) {
-        issues.push({ path: key, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
+  try {
+    if (!isPlainObject(props)) {
+      issues.push({ path: '', keyword: 'type', message: 'props must be a JSON object' });
+      return issues;
+    }
+    let propKeys: string[];
+    try {
+      propKeys = Object.keys(props);
+    } catch {
+      issues.push({ path: '', keyword: 'type', message: 'props keys are not readable' });
+      return issues;
+    }
+    for (const key of propKeys) {
+      const read = readOwnDataField(props, key);
+      if (read.kind !== 'data') {
+        issues.push({ path: key, keyword: 'type', message: 'value is not an own data property' });
+        continue;
       }
-      continue;
+      const childSchema = Object.hasOwn(schema.properties ?? {}, key) ? schema.properties![key]! : undefined;
+      if (childSchema === undefined) {
+        if (schema.additionalProperties === false) {
+          issues.push({ path: key, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
+        }
+        continue;
+      }
+      validateValue(childSchema, read.value as JsonValue, key, issues, 1);
     }
-    validateValue(childSchema, props[key] as JsonValue, key, issues, 1);
-  }
-  for (const key of schema.required ?? []) {
-    if (!Object.hasOwn(props, key)) {
-      issues.push({ path: key, keyword: 'required', message: `missing required property "${key}"` });
+    for (const key of schema.required ?? []) {
+      if (!Object.hasOwn(props, key)) {
+        issues.push({ path: key, keyword: 'required', message: `missing required property "${key}"` });
+      }
     }
+  } catch (error) {
+    issues.push({
+      path: '',
+      keyword: 'type',
+      message: `schema is not readable (${error instanceof Error ? error.message : String(error)})`,
+    });
   }
   return issues;
 }
