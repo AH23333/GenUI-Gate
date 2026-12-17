@@ -34,6 +34,10 @@ export interface QueuedFrame {
 
 const utf8 = new TextEncoder();
 
+function clonePayload(payload: JsonValue): JsonValue {
+  return JSON.parse(canonicalize(payload)) as JsonValue;
+}
+
 /**
  * 帧字节度量：canonical JSON（审计基准，v2 §5.3）的 UTF-8 字节数。
  * 确定性：同一 payload 字节数恒定，无隐藏状态。
@@ -109,7 +113,7 @@ export class PendingFrameQueue {
         resync: false,
       };
     }
-    this.frames.push({ payload: value, frameBytes });
+    this.frames.push({ payload: clonePayload(value), frameBytes });
     this.queuedBytes += frameBytes;
     let dropped = 0;
     while (
@@ -133,14 +137,16 @@ export class PendingFrameQueue {
   }
 
   peekOldest(): QueuedFrame | null {
-    return this.frames[0] ?? null;
+    const frame = this.frames[0];
+    if (frame === undefined) return null;
+    return { payload: clonePayload(frame.payload), frameBytes: frame.frameBytes };
   }
 
   takeOldest(): QueuedFrame | null {
     const frame = this.frames.shift();
     if (frame === undefined) return null;
     this.queuedBytes -= frame.frameBytes;
-    return frame;
+    return { payload: frame.payload, frameBytes: frame.frameBytes };
   }
 
   get frameCount(): number {

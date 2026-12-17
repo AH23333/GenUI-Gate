@@ -183,6 +183,30 @@ describe('PendingFrameQueue backpressure (v2 §5.2)', () => {
     expect(queue.resyncRequired).toBe(false);
     expect(queue.takeOldest()).toBeNull();
   });
+
+  it('isolates queued payloads and frame objects from caller mutation', () => {
+    const queue = new PendingFrameQueue({ maxQueueFrames: 10, maxQueueBytes: 1000, maxFrameBytes: 20 });
+    const payload = { text: 'a' };
+    expect(queue.ingest(payload)).toMatchObject({ status: 'queued', frameBytes: 12, queueBytes: 12 });
+    // Mutating the caller-owned payload after enqueue cannot expand or alter the queued frame.
+    payload.text = 'x'.repeat(100);
+    expect(queue.byteTotal).toBe(12);
+
+    const peeked = queue.peekOldest();
+    expect(peeked).toEqual({ payload: { text: 'a' }, frameBytes: 12 });
+    // Mutating the peeked frame (including its byte count) cannot corrupt queue accounting.
+    (peeked as { frameBytes: number }).frameBytes = 0;
+    (peeked!.payload as { text: string }).text = 'hacked';
+    expect(queue.byteTotal).toBe(12);
+    expect(queue.frameCount).toBe(1);
+    expect(queue.peekOldest()).toEqual({ payload: { text: 'a' }, frameBytes: 12 });
+
+    const taken = queue.takeOldest();
+    expect(taken).toEqual({ payload: { text: 'a' }, frameBytes: 12 });
+    (taken as { frameBytes: number }).frameBytes = 0;
+    expect(queue.byteTotal).toBe(0);
+    expect(queue.frameCount).toBe(0);
+  });
 });
 
 interface ModelFrame {
