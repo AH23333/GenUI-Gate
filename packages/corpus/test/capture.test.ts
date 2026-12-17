@@ -172,6 +172,21 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     );
   });
 
+  it('leaves the corpus loadable when the specimen write fails after the sidecar', () => {
+    const { io, files } = makeIo();
+    const failing: CaptureIo = {
+      ...io,
+      write(path, content) {
+        if (toPosix(path).endsWith('agent-run.json')) throw new Error('disk full');
+        io.write(path, content);
+      },
+    };
+    expect(() => captureSpecimen(failing, ROOTS, makeRequest())).toThrow(/disk full/);
+    expect(Object.keys(files)).toEqual(['community-root/agent-run.json.meta.json']);
+    // The orphan sidecar must not break corpus loading (a specimen without provenance would).
+    expect(loadCorpus(io, ROOTS)).toEqual([]);
+  });
+
   it('refuses to overwrite existing files', () => {
     const specimenExists = makeIo({ 'community-root/agent-run.json': 'old' });
     expect(() => captureSpecimen(specimenExists.io, ROOTS, makeRequest())).toThrow(

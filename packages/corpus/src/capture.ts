@@ -74,8 +74,12 @@ export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: Capt
   if (io.exists(sidecarPath)) {
     throw new Error(`capture target already exists: ${sidecarPath} (refusing to overwrite)`);
   }
-  io.write(specimenPath, request.raw);
+  // Sidecar first: if the specimen write then fails, the leftover sidecar is
+// ignored by the loader (isSpecimenFile excludes *.meta.json) and the corpus
+// still loads; the reverse order leaves a specimen without provenance, which
+// breaks every corpus command until manual cleanup.
   io.write(sidecarPath, renderSidecar(request));
+  io.write(specimenPath, request.raw);
   return {
     specimenPath,
     sidecarPath,
