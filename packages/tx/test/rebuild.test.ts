@@ -734,6 +734,15 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'actionKind mismatch at index 0',
     },
     {
+      name: 'revert 非逆序补偿',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert', { txId: 't1', unitType: 'batch', actionKind: 'b0', actionIndex: 0, step: 1 });
+      },
+      message: 'is out of order; next uncompensated action is 1',
+    },
+    {
       name: 'revert 重复补偿',
       build: (ledger) => {
         ledger.append('stage', STAGE_BATCH);
@@ -841,6 +850,15 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
         ledger.append('revert-failed', { txId: 't1', unitType: 'single', actionKind: 'WRONG', actionIndex: 0, error: 'x' });
       },
       message: 'actionKind mismatch at index 0',
+    },
+    {
+      name: 'revert-failed 非逆序停点',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b0', actionIndex: 0, error: 'x' });
+      },
+      message: 'is out of order; next uncompensated action is 1',
     },
     {
       name: 'revert-failed 重复补偿',

@@ -475,14 +475,26 @@ export class TxSession {
           if (actionIndex < 0 || actionIndex >= top.actions.length) {
             throw new RangeError(`ledger entry ${seq} (revert): actionIndex ${actionIndex} out of bounds for ${txId}`);
           }
-          const kind = requireString(payload, 'actionKind', seq);
-          if (kind !== top.actions[actionIndex]!.kind) {
-            throw new RangeError(`ledger entry ${seq} (revert): actionKind mismatch at index ${actionIndex}`);
-          }
           if (top.actions[actionIndex]!.compensated) {
             throw new RangeError(
               `ledger entry ${seq} (revert): action ${actionIndex} of ${txId} already compensated`,
             );
+          }
+          let expectedIndex = -1;
+          for (let i = top.actions.length - 1; i >= 0; i--) {
+            if (!top.actions[i]!.compensated) {
+              expectedIndex = i;
+              break;
+            }
+          }
+          if (actionIndex !== expectedIndex) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert): actionIndex ${actionIndex} is out of order; next uncompensated action is ${expectedIndex}`,
+            );
+          }
+          const kind = requireString(payload, 'actionKind', seq);
+          if (kind !== top.actions[actionIndex]!.kind) {
+            throw new RangeError(`ledger entry ${seq} (revert): actionKind mismatch at index ${actionIndex}`);
           }
           top.actions[actionIndex]!.compensated = true;
           if (top.actions.every((action) => action.compensated)) {
@@ -532,14 +544,26 @@ export class TxSession {
               `ledger entry ${seq} (revert-failed): actionIndex ${actionIndex} out of bounds for ${txId}`,
             );
           }
-          const kind = requireString(payload, 'actionKind', seq);
-          if (kind !== top.actions[actionIndex]!.kind) {
-            throw new RangeError(`ledger entry ${seq} (revert-failed): actionKind mismatch at index ${actionIndex}`);
-          }
           if (top.actions[actionIndex]!.compensated) {
             throw new RangeError(
               `ledger entry ${seq} (revert-failed): action ${actionIndex} of ${txId} already compensated`,
             );
+          }
+          let expectedIndex = -1;
+          for (let i = top.actions.length - 1; i >= 0; i--) {
+            if (!top.actions[i]!.compensated) {
+              expectedIndex = i;
+              break;
+            }
+          }
+          if (actionIndex !== expectedIndex) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): actionIndex ${actionIndex} is out of order; next uncompensated action is ${expectedIndex}`,
+            );
+          }
+          const kind = requireString(payload, 'actionKind', seq);
+          if (kind !== top.actions[actionIndex]!.kind) {
+            throw new RangeError(`ledger entry ${seq} (revert-failed): actionKind mismatch at index ${actionIndex}`);
           }
           // 失败动作保持未补偿、单元留栈——重试只补未补偿动作（与存活会话语义一致）
           break;
