@@ -67,6 +67,26 @@ describe('checkBudget', () => {
     expect(checkBudget(ir, { maxTextLength: 5, maxListLength: 100 })).toHaveLength(1);
     expect(checkBudget(ir, { maxTextLength: 11, maxListLength: 100 })).toEqual([]);
   });
+
+  it('fails closed when a prop exceeds the property scan budget', () => {
+    const config: JsonObject = {};
+    for (let i = 0; i < 100_000; i += 1) config[`k${i}`] = 'ok';
+    config['k99999'] = 'x'.repeat(DEFAULT_BUDGETS.maxTextLength + 1);
+    const violations = checkBudget(node('n1', { config }), DEFAULT_BUDGETS);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'budget.scan-budget',
+      severity: 'critical',
+      action: 'block',
+      nodePath: '<root>.props.config',
+    });
+  });
+
+  it('does not flag a prop that exactly fits the scan budget', () => {
+    const config: JsonObject = {};
+    for (let i = 0; i < 99_999; i += 1) config[`k${i}`] = 'ok';
+    expect(checkBudget(node('n1', { config }), DEFAULT_BUDGETS)).toEqual([]);
+  });
 });
 
 describe('aggregate (verdict projection, all four actions)', () => {

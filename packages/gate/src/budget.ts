@@ -33,11 +33,22 @@ interface PropFinding {
   size: number;
 }
 
-function scanProps(value: JsonValue, key: string, path: string, budget: { left: number }, findings: PropFinding[]): void {
+function scanProps(
+  value: JsonValue,
+  key: string,
+  path: string,
+  budget: { left: number; exhausted: boolean },
+  findings: PropFinding[],
+): void {
   const stack: { value: JsonValue; key: string; path: string }[] = [{ value, key, path }];
   while (stack.length > 0) {
+    if (budget.left <= 0) {
+      // 预算耗尽时栈里仍有待扫描值：fail-closed，调用方必须记录超预算违规。
+      budget.exhausted = true;
+      return;
+    }
+    budget.left -= 1;
     const current = stack.pop()!;
-    if (budget.left-- <= 0) return;
     const item = current.value;
     if (typeof item === 'string') {
       findings.push({ key: current.key, path: current.path, kind: 'text', size: codePointLength(item) });
@@ -92,9 +103,18 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     stack.push({ kind: 'exit', node, path });
 
     for (const [key, value] of Object.entries(node.props)) {
-      const budget = { left: PROP_SCAN_BUDGET };
+      const budget = { left: PROP_SCAN_BUDGET, exhausted: false };
       const findings: PropFinding[] = [];
       scanProps(value, key, key, budget, findings);
+      if (budget.exhausted) {
+        violations.push({
+          ruleId: 'budget.scan-budget',
+          severity: 'critical',
+          action: 'block',
+          nodePath: `${path}.props.${key}`,
+          message: `prop "${key}" exceeds the ${PROP_SCAN_BUDGET}-value scan budget; remaining values cannot be proven within budget`,
+        });
+      }
       for (const finding of findings) {
         if (finding.kind === 'text' && finding.size > budgets.maxTextLength) {
           violations.push({
