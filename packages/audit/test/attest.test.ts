@@ -169,6 +169,114 @@ describe('audit attestation bundles', () => {
     }
   });
 
+  it('rejects hostile bundle getters, entries, arrays and proxies with bad-format without throwing', () => {
+    const signed = signRun(runAudit(PASSING_SPEC));
+    const base = signed as unknown as Record<string, unknown>;
+    const validEntry = (base['attestations'] as Array<Record<string, unknown>>)[0]!;
+    const validAttestation = validEntry['attestation'] as Record<string, unknown>;
+
+    let bundleReads = 0;
+    const withBundleGetter = { ...signed };
+    Object.defineProperty(withBundleGetter, 'gateVersion', {
+      enumerable: true,
+      get() {
+        bundleReads += 1;
+        throw new Error('bundle boom');
+      },
+    });
+    expect(isAuditBundle(withBundleGetter)).toBe(false);
+    expect(bundleReads).toBe(0);
+    expect(verifyAuditBundle(withBundleGetter, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    let entryReads = 0;
+    const withEntryGetter = { ...validEntry };
+    Object.defineProperty(withEntryGetter, 'surfaceId', {
+      enumerable: true,
+      get() {
+        entryReads += 1;
+        throw new Error('entry boom');
+      },
+    });
+    const entryCandidate = { ...signed, attestations: [withEntryGetter] };
+    expect(isAuditBundle(entryCandidate)).toBe(false);
+    expect(entryReads).toBe(0);
+    expect(verifyAuditBundle(entryCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    let attestationReads = 0;
+    const withAttestationGetter = { ...validAttestation };
+    Object.defineProperty(withAttestationGetter, 'irHash', {
+      enumerable: true,
+      get() {
+        attestationReads += 1;
+        throw new Error('attestation boom');
+      },
+    });
+    const attestationCandidate = {
+      ...signed,
+      attestations: [{ ...validEntry, attestation: withAttestationGetter }],
+    };
+    expect(isAuditBundle(attestationCandidate)).toBe(false);
+    expect(attestationReads).toBe(0);
+    expect(verifyAuditBundle(attestationCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const withArrayGetter = [...signed.attestations];
+    Object.defineProperty(withArrayGetter, '0', {
+      enumerable: true,
+      get() {
+        throw new Error('array boom');
+      },
+    });
+    const arrayCandidate = { ...signed, attestations: withArrayGetter };
+    expect(isAuditBundle(arrayCandidate)).toBe(false);
+    expect(verifyAuditBundle(arrayCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const badPrototype = new Proxy({}, {
+      getPrototypeOf() {
+        throw new Error('proto boom');
+      },
+    });
+    expect(isAuditBundle(badPrototype)).toBe(false);
+    expect(verifyAuditBundle(badPrototype, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const badDescriptorArray = new Proxy(signed.attestations, {
+      getOwnPropertyDescriptor() {
+        throw new Error('array descriptor boom');
+      },
+    });
+    const proxyArrayCandidate = { ...signed, attestations: badDescriptorArray };
+    expect(isAuditBundle(proxyArrayCandidate)).toBe(false);
+    expect(verifyAuditBundle(proxyArrayCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
+    const hostileBundle = new Proxy(signed, {
+      getOwnPropertyDescriptor() {
+        throw new Error('bundle descriptor boom');
+      },
+    });
+    expect(isAuditBundle(hostileBundle)).toBe(false);
+    expect(verifyAuditBundle(hostileBundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+  });
+
   it('rejects bundles and entries whose fields are only inherited from a prototype', () => {
     const signed = signRun(runAudit(PASSING_SPEC));
     expect(isAuditBundle(Object.create(signed))).toBe(false);

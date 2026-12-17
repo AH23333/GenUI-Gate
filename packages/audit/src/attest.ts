@@ -80,27 +80,99 @@ export type AuditBundleCheck =
 /** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  try {
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
+function ownDataProperty(target: object, key: string): { present: true; value: unknown } | { present: false } {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (descriptor === undefined || !('value' in descriptor)) return { present: false };
+    return { present: true, value: descriptor.value };
+  } catch {
+    return { present: false };
+  }
+}
+
+function snapshotAttestation(value: unknown): VerdictAttestation | null {
+  if (!isPlainRecord(value)) return null;
+  const keys = ['formatVersion', 'gateVersion', 'irHash', 'verdict', 'policyHash', 'signature'] as const;
+  const copy: Record<string, unknown> = {};
+  for (const key of keys) {
+    const field = ownDataProperty(value, key);
+    if (!field.present) return null;
+    copy[key] = field.value;
+  }
+  return isAttestation(copy) ? (copy as unknown as VerdictAttestation) : null;
+}
+
+function snapshotEntry(value: unknown): SurfaceAttestationEntry | null {
+  if (!isPlainRecord(value)) return null;
+  const surfaceId = ownDataProperty(value, 'surfaceId');
+  if (!surfaceId.present || typeof surfaceId.value !== 'string' || surfaceId.value.length === 0) return null;
+  const irHash = ownDataProperty(value, 'irHash');
+  if (!irHash.present || typeof irHash.value !== 'string' || !SHA256_HEX_PATTERN.test(irHash.value)) return null;
+  const attestationField = ownDataProperty(value, 'attestation');
+  if (!attestationField.present) return null;
+  const attestation = snapshotAttestation(attestationField.value);
+  if (attestation === null) return null;
+  return { surfaceId: surfaceId.value, irHash: irHash.value, attestation };
+}
+
+function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
+  if (!isPlainRecord(value)) return null;
+  const formatVersion = ownDataProperty(value, 'formatVersion');
+  if (!formatVersion.present || formatVersion.value !== AUDIT_BUNDLE_FORMAT_VERSION) return null;
+  const gateVersion = ownDataProperty(value, 'gateVersion');
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
+  const inputSha256 = ownDataProperty(value, 'inputSha256');
+  if (!inputSha256.present || typeof inputSha256.value !== 'string' || !SHA256_HEX_PATTERN.test(inputSha256.value)) {
+    return null;
+  }
+  const policyHash = ownDataProperty(value, 'policyHash');
+  if (
+    !policyHash.present ||
+    (policyHash.value !== null &&
+      (typeof policyHash.value !== 'string' || !SHA256_HEX_PATTERN.test(policyHash.value)))
+  ) {
+    return null;
+  }
+  const attestationsField = ownDataProperty(value, 'attestations');
+  if (!attestationsField.present || !Array.isArray(attestationsField.value)) return null;
+  const items = attestationsField.value as unknown[];
+  const lengthField = ownDataProperty(items, 'length');
+  if (
+    !lengthField.present ||
+    typeof lengthField.value !== 'number' ||
+    !Number.isSafeInteger(lengthField.value) ||
+    lengthField.value < 0
+  ) {
+    return null;
+  }
+  const entries: SurfaceAttestationEntry[] = [];
+  for (let index = 0; index < lengthField.value; index += 1) {
+    const item = ownDataProperty(items, String(index));
+    if (!item.present) return null;
+    const entry = snapshotEntry(item.value);
+    if (entry === null) return null;
+    entries.push(entry);
+  }
+  return {
+    formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
+    gateVersion: gateVersion.value,
+    inputSha256: inputSha256.value,
+    policyHash: policyHash.value as string | null,
+    attestations: entries,
+  };
 }
 
 /** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
 export function isAuditBundle(value: unknown): value is AuditAttestationBundle {
-  if (!isPlainRecord(value)) return false;
-  const candidate = value;
-  if (candidate['formatVersion'] !== AUDIT_BUNDLE_FORMAT_VERSION) return false;
-  if (typeof candidate['gateVersion'] !== 'string' || candidate['gateVersion'].length === 0) return false;
-  if (typeof candidate['inputSha256'] !== 'string' || !SHA256_HEX_PATTERN.test(candidate['inputSha256'])) return false;
-  if (candidate['policyHash'] !== null && (typeof candidate['policyHash'] !== 'string' || !SHA256_HEX_PATTERN.test(candidate['policyHash']))) return false;
-  if (!Array.isArray(candidate['attestations'])) return false;
-  for (const entry of candidate['attestations']) {
-    if (!isPlainRecord(entry)) return false;
-    const e = entry;
-    if (typeof e['surfaceId'] !== 'string' || e['surfaceId'].length === 0) return false;
-    if (typeof e['irHash'] !== 'string' || !SHA256_HEX_PATTERN.test(e['irHash'])) return false;
-    if (!isAttestation(e['attestation'])) return false;
-  }
-  return true;
+  return snapshotAuditBundle(value) !== null;
 }
 
 /**
@@ -138,6 +210,14 @@ export function verifyBundleAgainstReport(
   bundle: AuditAttestationBundle,
   report: AuditReport,
 ): AuditBundleCheck {
+  const snapshot = snapshotAuditBundle(bundle);
+  if (snapshot === null) {
+    return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
+  }
+  return verifySnapshotAgainstReport(snapshot, report);
+}
+
+function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: AuditReport): AuditBundleCheck {
   if (report.inputSha256 !== bundle.inputSha256) {
     return {
       ok: false,
@@ -218,10 +298,11 @@ export function verifyBundleAgainstReport(
  * (fail-closed: a policy-signed bundle requires the policy for that check).
  */
 export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions): AuditBundleCheck {
-  if (!isAuditBundle(value)) {
+  const bundle = snapshotAuditBundle(value);
+  if (bundle === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
   }
-  for (const entry of value.attestations) {
+  for (const entry of bundle.attestations) {
     if (entry.irHash !== entry.attestation.irHash) {
       return {
         ok: false,
@@ -229,14 +310,14 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
         message: `entry for surface "${entry.surfaceId}" carries ir ${entry.irHash.slice(0, 12)}… but its attestation is bound to ${entry.attestation.irHash.slice(0, 12)}…`,
       };
     }
-    if (entry.attestation.gateVersion !== value.gateVersion) {
+    if (entry.attestation.gateVersion !== bundle.gateVersion) {
       return { ok: false, reason: 'bad-format', message: `attestation gate version does not match the bundle` };
     }
-    if (entry.attestation.policyHash !== value.policyHash) {
+    if (entry.attestation.policyHash !== bundle.policyHash) {
       return { ok: false, reason: 'bad-format', message: `attestation policy hash does not match the bundle` };
     }
   }
-  for (const entry of value.attestations) {
+  for (const entry of bundle.attestations) {
     const check = verifyAttestation(entry.attestation, options.publicKeyPem);
     if (!check.ok) {
       return { ok: false, reason: 'bad-signature', message: `surface "${entry.surfaceId}": ${check.message}` };
@@ -245,32 +326,32 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
   if (options.rawSpec === undefined) {
     return {
       ok: true,
-      verifiedCount: value.attestations.length,
-      gateVersion: value.gateVersion,
+      verifiedCount: bundle.attestations.length,
+      gateVersion: bundle.gateVersion,
       inputSha256: null,
       verdictChecked: false,
     };
   }
-  if (value.policyHash !== null && (options.policyMeta === undefined || options.policy === undefined)) {
+  if (bundle.policyHash !== null && (options.policyMeta === undefined || options.policy === undefined)) {
     return {
       ok: false,
       reason: 'policy-required',
       message: 'bundle was signed with a policy pack; pass --policy <name|file> to verify verdicts against the spec',
     };
   }
-  if (value.policyHash === null && (options.policyMeta !== undefined || options.policy !== undefined)) {
+  if (bundle.policyHash === null && (options.policyMeta !== undefined || options.policy !== undefined)) {
     return {
       ok: false,
       reason: 'policy-mismatch',
       message: 'bundle was signed without a policy, expected one',
     };
   }
-  if (options.policyMeta !== undefined && options.policyMeta.policyHash !== value.policyHash) {
+  if (options.policyMeta !== undefined && options.policyMeta.policyHash !== bundle.policyHash) {
     return { ok: false, reason: 'policy-mismatch', message: 'bundle was signed with a different policy' };
   }
   const run = runAudit(options.rawSpec, {
     ...(options.policy !== undefined ? { policy: options.policy } : {}),
     ...(options.policyMeta !== undefined ? { policyMeta: options.policyMeta } : {}),
   });
-  return verifyBundleAgainstReport(value, run.report);
+  return verifySnapshotAgainstReport(bundle, run.report);
 }
