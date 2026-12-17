@@ -171,6 +171,38 @@ describe('buildTimeline', () => {
         } as unknown as CommittedProposal,
       ]),
     ).not.toThrow();
+
+    let entryReads = 0;
+    const accessorEntry: Record<string, unknown> = {};
+    Object.defineProperty(accessorEntry, 'action', {
+      enumerable: true,
+      get() {
+        entryReads += 1;
+        return 'block';
+      },
+    });
+    Object.defineProperty(accessorEntry, 'shadowAction', {
+      enumerable: true,
+      get() {
+        entryReads += 1;
+        return 'block';
+      },
+    });
+    const tracedAccessor = buildTimeline([
+      {
+        id: 'p5',
+        zone: ZONE,
+        seq: 1,
+        committedSeq: 2,
+        verdict: 'pass',
+        irPrime: T1,
+        irPrimeHash: specHash(T1),
+        trace: [accessorEntry] as unknown as GateResult['trace'],
+        focusHint: null,
+      } as unknown as CommittedProposal,
+    ]);
+    expect(tracedAccessor.entries[0]).toMatchObject({ flaggedTrace: 0, shadowTrace: 0 });
+    expect(entryReads).toBe(0);
   });
 
   it('reads history arrays via descriptors without invoking index or length getters', () => {

@@ -110,6 +110,23 @@ function irPrimeOf(snap: unknown): IRNode | null {
   }
 }
 
+interface OwnFieldRead {
+  readonly ok: boolean;
+  readonly present: boolean;
+  readonly value: unknown;
+}
+
+function readOwnField(record: object, key: string): OwnFieldRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { ok: true, present: false, value: undefined };
+    if (!('value' in descriptor)) return { ok: false, present: true, value: undefined };
+    return { ok: true, present: true, value: descriptor.value };
+  } catch {
+    return { ok: false, present: true, value: undefined };
+  }
+}
+
 function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
   let flagged = 0;
   let shadow = 0;
@@ -141,13 +158,13 @@ function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
       continue;
     }
     if (entry === null || typeof entry !== 'object') continue;
-    try {
-      const trace = entry as { action?: unknown; shadowAction?: unknown };
-      if (trace.action !== 'pass') flagged += 1;
-      if (trace.shadowAction !== undefined) shadow += 1;
-    } catch {
-      // Hostile trace entries are ignored like malformed ones.
-    }
+    const action = readOwnField(entry, 'action');
+    const shadowAction = readOwnField(entry, 'shadowAction');
+    // Hostile entries (accessors / revoked proxies) and entries without an own data
+    // action are ignored like malformed ones.
+    if (!action.ok || !action.present || !shadowAction.ok) continue;
+    if (action.value !== 'pass') flagged += 1;
+    if (shadowAction.present && shadowAction.value !== undefined) shadow += 1;
   }
   return { flagged, shadow };
 }
