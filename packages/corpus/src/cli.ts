@@ -199,7 +199,7 @@ function parseCaptureArgs(args: readonly string[]): ParsedCapture {
     }
     if ((CAPTURE_FLAGS as readonly string[]).includes(arg)) {
       const value = args[i + 1];
-      if (value === undefined || value === '' || (CAPTURE_FLAGS as readonly string[]).includes(value)) {
+      if (value === undefined || value === '' || value.startsWith('-')) {
         return { ok: false, error: `capture: missing value for ${arg}` };
       }
       if (values.has(arg)) {

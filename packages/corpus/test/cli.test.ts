@@ -378,6 +378,23 @@ describe('corpus capture CLI', () => {
     }
   });
 
+  it('rejects a following flag as a capture option value without writing', () => {
+    const cases: string[][] = [
+      ['capture', 'input/spec.json', '--name', '--bogus', '--license', 'MIT'],
+      ['capture', 'input/spec.json', '--name', '--help', '--license', 'MIT'],
+      ['capture', 'input/spec.json', '--name', '-h', '--license', 'MIT'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license', '--bogus'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license', 'MIT', '--out', '--json'],
+    ];
+    for (const args of cases) {
+      const t = captureIo(CAPTURE_SPEC);
+      const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, args);
+      expect(code, args.join(' ')).toBe(1);
+      expect(t.err.join(''), args.join(' ')).toContain('missing value for');
+      expect(t.writes.size, args.join(' ')).toBe(0);
+    }
+  });
+
   it('strips terminal control characters from input-derived output', () => {
     const t = makeIo();
     t.files.set(
