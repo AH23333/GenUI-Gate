@@ -106,6 +106,18 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     });
     expect(() => inspectLedger(proxyArray)).not.toThrow();
     expect(inspectLedger(proxyArray)).toMatchObject({ status: 'shape-error', entryIndex: null });
+
+    let indexReads = 0;
+    const accessorArray = [base[0]!] as unknown[];
+    Object.defineProperty(accessorArray, '0', {
+      enumerable: true,
+      get() {
+        indexReads += 1;
+        return base[0];
+      },
+    });
+    expect(inspectLedger(accessorArray)).toMatchObject({ status: 'shape-error', entryIndex: 0 });
+    expect(indexReads).toBe(0);
   });
 
   it('chain-broken：篡改 payload 首失配下标 1', () => {

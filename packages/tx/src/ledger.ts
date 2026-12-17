@@ -185,12 +185,23 @@ export function inspectLedger(input: unknown): LedgerInspection {
     if (!Array.isArray(input)) {
       return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
     }
-    for (let i = 0; i < input.length; i++) {
-      if (!isWellFormedEntry(input[i])) {
+    const length = input.length;
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+      return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
+    }
+    const entries: TxLedgerEntry[] = [];
+    for (let i = 0; i < length; i++) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(input, String(i));
+      } catch {
         return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
       }
+      if (descriptor === undefined || !('value' in descriptor) || !isWellFormedEntry(descriptor.value)) {
+        return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
+      }
+      entries.push(adoptEntry(descriptor.value));
     }
-    const entries = input as readonly TxLedgerEntry[];
     const verification = verifyChain(entries);
     if (!verification.ok) {
       return {
