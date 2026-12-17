@@ -95,6 +95,25 @@ describe('catalog CLI', () => {
     expect(mapMissing.captured.stderrText).toContain('--map requires a value');
   });
 
+  it('rejects a following flag as an option value without writing anything', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const entry = join(dir, 'entry.ts');
+    const cases: Array<[string[], string]> = [
+      [[entry, '--map', '--json'], '--map requires a value'],
+      [[entry, '--out', '--json'], '--out requires a value'],
+      [[entry, '--tsconfig', '--json'], '--tsconfig requires a value'],
+      [[entry, '--out', '-h'], '--out requires a value'],
+    ];
+    for (const [argv, message] of cases) {
+      const { io, captured } = makeIo();
+      expect(runCatalogCli(argv, io, '0.1.0'), argv.join(' ')).toBe(1);
+      expect(captured.stderrText, argv.join(' ')).toContain(message);
+      expect(captured.stdoutText, argv.join(' ')).toBe('');
+      expect(captured.written.size, argv.join(' ')).toBe(0);
+    }
+  });
+
   it('prints help and version', () => {
     const help = makeIo();
     expect(runCatalogCli(['--help'], help.io, '0.1.0')).toBe(0);

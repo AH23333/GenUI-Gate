@@ -50,7 +50,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       case '--out':
       case '--tsconfig': {
         const value = argv[i + 1];
-        if (value === undefined) {
+        if (value === undefined || value === '' || value.startsWith('-')) {
           io.stderr(`error: ${arg} requires a value\n${USAGE}`);
           return 1;
         }
