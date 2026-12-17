@@ -46,6 +46,18 @@ const FILE_RE = /^[a-z0-9][a-z0-9._-]*\.(json|jsonl)$/;
 const GROUP_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** True only for a real calendar date in YYYY-MM-DD form (rejects 2026-02-30, 2026-13-01, ...). */
+function isValidIsoDate(value: string): boolean {
+  if (!DATE_RE.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1]!;
+}
+
 /**
  * The corpus id a capture request will load under, without touching the
  * filesystem (same slug rule as the loader: path separators become dashes).
@@ -123,7 +135,7 @@ function validateCaptureRequest(request: CaptureRequest): void {
   if (request.url !== undefined && request.url === '') {
     throw new Error('capture: --url must be a non-empty string when present');
   }
-  if (request.capturedAt !== undefined && !DATE_RE.test(request.capturedAt)) {
+  if (request.capturedAt !== undefined && !isValidIsoDate(request.capturedAt)) {
     throw new Error(`capture: --captured-at "${request.capturedAt}" must be an ISO 8601 date (YYYY-MM-DD)`);
   }
 }

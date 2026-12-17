@@ -172,6 +172,20 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     );
   });
 
+  it('rejects format-valid but impossible calendar dates and accepts leap day', () => {
+    for (const capturedAt of ['2026-02-30', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '0000-01-01']) {
+      const { io, files } = makeIo();
+      expect(() => captureSpecimen(io, ROOTS, makeRequest({ capturedAt })), capturedAt).toThrow(
+        /--captured-at/,
+      );
+      expect(Object.keys(files)).toEqual([]);
+    }
+    const leap = makeIo();
+    const result = captureSpecimen(leap.io, ROOTS, makeRequest({ capturedAt: '2024-02-29' }));
+    expect(result.sidecarPath).toContain('agent-run.json.meta.json');
+    expect(JSON.parse(leap.files['community-root/agent-run.json.meta.json']!).capturedAt).toBe('2024-02-29');
+  });
+
   it('leaves the corpus loadable when the specimen write fails after the sidecar', () => {
     const { io, files } = makeIo();
     const failing: CaptureIo = {
