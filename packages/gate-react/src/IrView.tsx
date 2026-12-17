@@ -51,16 +51,93 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   }
 }
 
-/** 可渲染形状护栏（fail-closed）：缺 type/id 或 props/slots 非普通对象 → 渲染器拒绝（v2 §14 renderer 行） */
-function isRenderableIrNode(node: IRNode): boolean {
-  return (
-    isPlainObject(node) &&
-    typeof node.type === 'string' &&
-    node.type !== '' &&
-    typeof node.id === 'string' &&
-    isPlainObject(node.props) &&
-    isPlainObject(node.slots)
-  );
+interface IrNodeShape {
+  readonly id: string;
+  readonly type: string;
+  readonly props: Record<string, unknown>;
+  readonly slots: Record<string, unknown>;
+}
+
+function readOwnData(record: object, key: string): { readonly ok: boolean; readonly value: unknown } {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined || !('value' in descriptor)) return { ok: false, value: undefined };
+    return { ok: true, value: descriptor.value };
+  } catch {
+    return { ok: false, value: undefined };
+  }
+}
+
+function readRenderableShape(node: unknown): IrNodeShape | null {
+  if (!isPlainObject(node)) return null;
+  const id = readOwnData(node, 'id');
+  const type = readOwnData(node, 'type');
+  const props = readOwnData(node, 'props');
+  const slots = readOwnData(node, 'slots');
+  if (!id.ok || !type.ok || !props.ok || !slots.ok) return null;
+  if (typeof type.value !== 'string' || type.value === '') return null;
+  if (typeof id.value !== 'string') return null;
+  if (!isPlainObject(props.value) || !isPlainObject(slots.value)) return null;
+  return { id: id.value, type: type.value, props: props.value, slots: slots.value };
+}
+
+function readArrayDescriptor(value: unknown): { readonly ok: boolean; readonly length: number } {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return { ok: false, length: 0 };
+  }
+  if (!isArray) return { ok: false, length: 0 };
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
+    const length =
+      descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+      return { ok: false, length: 0 };
+    }
+    return { ok: true, length };
+  } catch {
+    return { ok: false, length: 0 };
+  }
+}
+
+function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
+  let names: string[];
+  try {
+    names = Object.keys(slots);
+  } catch {
+    return null;
+  }
+  const out: IRNode[] = [];
+  for (const name of names) {
+    const group = readOwnData(slots, name);
+    if (!group.ok) return null;
+    const arrayInfo = readArrayDescriptor(group.value);
+    let isArray: boolean;
+    try {
+      isArray = Array.isArray(group.value);
+    } catch {
+      return null;
+    }
+    if (!isArray) continue;
+    if (!arrayInfo.ok) return null;
+    for (let i = 0; i < arrayInfo.length; i++) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(group.value as object, String(i));
+      } catch {
+        return null;
+      }
+      if (descriptor === undefined) {
+        out.push(undefined as unknown as IRNode);
+        continue;
+      }
+      if (!('value' in descriptor)) return null;
+      out.push(descriptor.value as IRNode);
+    }
+  }
+  return out;
 }
 
 /** IR′ → React 渲染入口（v2 §6.3：渲染器只消费 Gate 产物） */
@@ -74,13 +151,34 @@ export function IrView({ node, catalog, onSkip }: IrViewProps): ReactElement {
 
 /** 槽位子树渲染（catalog 组件内可用它渲染具名槽位，catalog 经上下文透传） */
 export function IrNodesView({ nodes }: IrNodesViewProps): ReactElement {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(nodes);
+  } catch {
+    return <></>;
+  }
+  if (!isArray) return <></>;
+  const arrayInfo = readArrayDescriptor(nodes);
+  if (!arrayInfo.ok) return <></>;
+  const list: IRNode[] = [];
+  for (let i = 0; i < arrayInfo.length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(nodes, String(i));
+    } catch {
+      return <></>;
+    }
+    if (descriptor === undefined) continue;
+    if (!('value' in descriptor)) return <></>;
+    list.push(descriptor.value as IRNode);
+  }
   return (
     <>
-      {nodes.map((node, index) => (
+      {list.map((node, index) => (
         // A2UI 共享组件经 adapter 展开为同一 id 的多份 IRNode，同一父节点的多个
         // 槽位被合并进一个数组渲染；key 追加槽位内下标避免 React 重复 key 冲突。
         <IrNodeView
-          key={`${isRenderableIrNode(node) ? node.id : 'skipped'}-${index}`}
+          key={`${readRenderableShape(node)?.id ?? 'skipped'}-${index}`}
           node={node}
         />
       ))}
@@ -90,8 +188,9 @@ export function IrNodesView({ nodes }: IrNodesViewProps): ReactElement {
 
 function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
   const ctx = useContext(IrContext);
+  const shape = readRenderableShape(node);
   // fail-closed（renderer 行）：非 IR 形状的渲染源拒绝渲染，跳过子树不崩溃
-  if (!isRenderableIrNode(node)) {
+  if (shape === null) {
     ctx?.onSkip?.('invalid-node', node);
     return null;
   }
@@ -106,15 +205,16 @@ function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
   // catalog-missing 跳过，不得把 Object.prototype 成员当组件渲染（崩溃或垃圾输出）。
   const catalog = ctx?.catalog;
   const Component =
-    catalog !== undefined && Object.hasOwn(catalog, node.type) ? catalog[node.type] : undefined;
+    catalog !== undefined && Object.hasOwn(catalog, shape.type) ? catalog[shape.type] : undefined;
   // fail-closed（catalog 行）：gate whitelist 是组件合法性权威；catalog 缺失 = 宿主配置缺口 → 跳过子树不崩溃（v2 §14）
   if (Component === undefined) {
     ctx?.onSkip?.('catalog-missing', node);
     return null;
   }
-  const slotNodes: IRNode[] = [];
-  for (const group of Object.values(node.slots)) {
-    if (Array.isArray(group)) slotNodes.push(...group);
+  const slotNodes = collectSlotNodes(shape.slots);
+  if (slotNodes === null) {
+    ctx?.onSkip?.('invalid-node', node);
+    return null;
   }
   const children = slotNodes.length > 0 ? <IrNodesView nodes={slotNodes} /> : undefined;
   const nextAncestors = new Set(ancestors);

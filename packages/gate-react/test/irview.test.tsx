@@ -129,6 +129,63 @@ describe('IrView（IR′ → React 渲染）', () => {
     }
   });
 
+  it('renderer 行（v2 §14）：hostile accessor 字段/数组下标与 revoked 数组列表 → fail-closed 且 getter 不执行', () => {
+    let reads = 0;
+    const accessorNode: Record<string, unknown> = { id: 'a1', props: {}, slots: {} };
+    Object.defineProperty(accessorNode, 'type', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'Label';
+      },
+    });
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const first = render(<IrView node={accessorNode as unknown as IRNode} catalog={catalog} onSkip={onSkip} />);
+    expect(first.container.textContent).toBe('');
+    expect(reads).toBe(0);
+    expect(onSkip.mock.calls).toHaveLength(1);
+    expect(onSkip.mock.calls[0]![0]).toBe('invalid-node');
+    expect(onSkip.mock.calls[0]![1]).toBe(accessorNode);
+    cleanup();
+
+    const hostileSlots = n('p1', 'Panel');
+    const slotArray = [n('l1', 'Label', { text: 'x' })];
+    Object.defineProperty(slotArray, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return n('l1', 'Label', { text: 'x' });
+      },
+    });
+    hostileSlots.slots = { default: slotArray };
+    expect(reads).toBe(0);
+    const onSkipSlots = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const second = render(<IrView node={hostileSlots} catalog={catalog} onSkip={onSkipSlots} />);
+    expect(second.container.textContent).toBe('');
+    expect(reads).toBe(0);
+    expect(onSkipSlots.mock.calls).toHaveLength(1);
+    expect(onSkipSlots.mock.calls[0]![0]).toBe('invalid-node');
+    expect(onSkipSlots.mock.calls[0]![1]).toBe(hostileSlots);
+    cleanup();
+
+    const rows: IRNode[] = [n('l1', 'Label', { text: 'x' })];
+    Object.defineProperty(rows, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return n('l1', 'Label', { text: 'x' });
+      },
+    });
+    const third = render(<IrNodesView nodes={rows} />);
+    expect(third.container.textContent).toBe('');
+    expect(reads).toBe(0);
+
+    const revoked = Proxy.revocable([n('l1', 'Label', { text: 'x' })], {});
+    revoked.revoke();
+    const fourth = render(<IrNodesView nodes={revoked.proxy as unknown as IRNode[]} />);
+    expect(fourth.container.textContent).toBe('');
+  });
+
   it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
     const cyclic = n('loop', 'Panel', {}, {});
     cyclic.slots['default'] = [cyclic];
