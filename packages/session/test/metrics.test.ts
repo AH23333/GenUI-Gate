@@ -576,6 +576,65 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot().zones).toEqual([]);
   });
 
+  it('rejects malformed or hostile events before mutating state or logging', () => {
+    const metrics = new SessionMetrics();
+    metrics.onEvent({ kind: 'staged', zone: 'z', proposalId: 'p1', seq: 1, verdict: 'pass' });
+    const before = metrics.snapshot();
+    const reverted = (steps: unknown): SessionEvent =>
+      ({
+        kind: 'reverted',
+        zone: 'z',
+        restoredProposalId: 'p1',
+        revertedProposalId: 'p1',
+        steps,
+        cancelledInflight: 0,
+      }) as unknown as SessionEvent;
+    for (const steps of [0, -2, 1.5, Number.NaN, '2']) {
+      expect(() => metrics.onEvent(reverted(steps))).toThrow(RangeError);
+    }
+    expect(() =>
+      metrics.onEvent({
+        kind: 'committed',
+        zone: 'z',
+        proposalId: 'p1',
+        committedSeq: 2,
+        supersededId: null,
+        userConfirmed: 1,
+      } as unknown as SessionEvent),
+    ).toThrow(RangeError);
+    expect(() =>
+      metrics.onEvent({
+        kind: 'stage-denied',
+        zone: 'z',
+        reason: 'oops',
+        seq: 2,
+      } as unknown as SessionEvent),
+    ).toThrow(RangeError);
+
+    let reads = 0;
+    const hostile: Record<string, unknown> = {};
+    Object.defineProperty(hostile, 'kind', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'zone-unlocked';
+      },
+    });
+    Object.defineProperty(hostile, 'zone', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'z';
+      },
+    });
+    expect(() => metrics.onEvent(hostile as unknown as SessionEvent)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    const revoked = Proxy.revocable({ kind: 'zone-unlocked', zone: 'z' }, {});
+    revoked.revoke();
+    expect(() => metrics.onEvent(revoked.proxy as SessionEvent)).toThrow(RangeError);
+    expect(metrics.snapshot()).toEqual(before);
+  });
+
   it('noteUserEdit 无 pending（竞态/宿主缺序）：仍计 zone 级编辑与交互，不归属任何提案', () => {
     const metrics = new SessionMetrics();
     metrics.noteUserEdit('z');

@@ -199,6 +199,53 @@ function assertZone(zone: string): void {
   }
 }
 
+const VERDICT_ACTIONS: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
+
+/** Snapshot an event once from own enumerable data descriptors (no getters / revoked proxies). */
+function snapshotEvent(value: unknown): SessionEvent {
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError('event must be an object');
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('event must be an object');
+  }
+  if (isArray) throw new RangeError('event must be an object');
+  let keys: string[];
+  try {
+    keys = Object.keys(value);
+  } catch {
+    throw new RangeError('event keys are not readable');
+  }
+  const copy: Record<string, unknown> = {};
+  for (const key of keys) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      throw new RangeError(`event.${key} must be an own data property`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`event.${key} must be an own data property`);
+    }
+    Object.defineProperty(copy, key, {
+      value: descriptor.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return copy as unknown as SessionEvent;
+}
+
+function assertPositiveSteps(steps: unknown): void {
+  if (typeof steps !== 'number' || !Number.isSafeInteger(steps) || steps < 1) {
+    throw new RangeError(`event.steps must be a positive integer, got ${String(steps)}`);
+  }
+}
+
 /**
  * 会话本地指标聚合器（v2 §11.1/§11.2，开源版：零网络出口，仅内存聚合 + snapshot 导出）。
  *
@@ -247,9 +294,39 @@ export class SessionMetrics {
   }
 
   /** 事件流入口（可直接作为 ProposalSessionOptions.onEvent 使用） */
-  readonly onEvent = (event: SessionEvent): void => {
+  readonly onEvent = (rawEvent: SessionEvent): void => {
+    // Snapshot first: hostile accessors/proxies must not run getters or partially mutate state.
+    const event = snapshotEvent(rawEvent);
     // 全事件种类统一校验 zone（含保留名 '*'），无状态副作用
     assertZone(event.zone);
+    switch (event.kind) {
+      case 'staged':
+        if (!VERDICT_ACTIONS.includes(event.verdict)) {
+          throw new RangeError(`event.verdict must be a VerdictAction, got ${String(event.verdict)}`);
+        }
+        break;
+      case 'stage-denied':
+        if (event.reason !== 'blocked' && event.reason !== 'user-lock') {
+          throw new RangeError(`event.reason must be "blocked" or "user-lock", got ${String(event.reason)}`);
+        }
+        break;
+      case 'committed':
+        if (typeof event.userConfirmed !== 'boolean') {
+          throw new RangeError('event.userConfirmed must be a boolean');
+        }
+        break;
+      case 'reverted':
+      case 'revert-failed':
+        assertPositiveSteps(event.steps);
+        break;
+      case 'staged-aborted':
+      case 'snapshot-evicted':
+      case 'zone-locked':
+      case 'zone-unlocked':
+        break;
+      default:
+        throw new RangeError(`unknown SessionEvent kind: ${String((event as { kind?: unknown }).kind)}`);
+    }
     switch (event.kind) {
       case 'staged': {
         const z = this.zoneState(event.zone);
