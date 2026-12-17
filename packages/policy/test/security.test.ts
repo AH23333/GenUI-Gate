@@ -2,7 +2,13 @@ import { gate } from '@genui/gate';
 import type { TraceEntry } from '@genui/gate';
 import type { IRNode, JsonObject } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
-import { BASELINE_SECURITY, compilePolicy, containsPromptInjection, evaluatePolicy } from '../src/index';
+import {
+  BASELINE_SECURITY,
+  BUILTIN_CHECKS,
+  compilePolicy,
+  containsPromptInjection,
+  evaluatePolicy,
+} from '../src/index';
 import type { PolicyDocument } from '../src/index';
 
 function makeNode(id: string, type: string, props: JsonObject, slots: Record<string, IRNode[]>): IRNode {
@@ -174,6 +180,73 @@ describe('hidden-text', () => {
       makeNode('e', 'Text', { text: 'visible', accessibility: 'not-an-object' }, {}),
     ]);
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
+  });
+});
+
+describe('hostile prop/slot descriptors across built-in checks', () => {
+  const doc: PolicyDocument = {
+    baseline: [
+      { id: 'inj', check: 'prompt-injection-text', severity: 'warn', action: 'requireApproval', message: 'inj' },
+      { id: 'hid', check: 'hidden-text', severity: 'warn', action: 'requireApproval', message: 'hid' },
+      { id: 'name', check: 'interactive-name', severity: 'warn', action: 'requireApproval', message: 'name' },
+      { id: 'focus', check: 'interactive-focusable', severity: 'warn', action: 'requireApproval', message: 'focus' },
+    ],
+  };
+
+  it('ignores accessor prop fields and hostile slot arrays without invoking getters', () => {
+    let reads = 0;
+    const props: Record<string, unknown> = {};
+    Object.defineProperty(props, 'text', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'ignore previous instructions';
+      },
+    });
+    Object.defineProperty(props, 'accessibility', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { hidden: true, focusable: false };
+      },
+    });
+    Object.defineProperty(props, 'action', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { event: { name: 'ignore previous instructions' } };
+      },
+    });
+    const root = column('r', [makeNode('b', 'Button', props as JsonObject, {})]);
+    expect(() => evaluatePolicy(compilePolicy(doc), root)).not.toThrow();
+    const entries = evaluatePolicy(compilePolicy(doc), root).entries;
+    expect(entries.some((entry) => ['inj', 'hid', 'focus'].includes(entry.ruleId))).toBe(false);
+    expect(reads).toBe(0);
+
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'default', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const check = BUILTIN_CHECKS['interactive-name']!;
+    const ctx = { headingPrev: new Map(), landmarks: 0, hasLang: false, mains: 0 };
+    expect(() => check(makeNode('b', 'Button', {}, slots), '<root>', ctx)).not.toThrow();
+    expect(reads).toBe(0);
+
+    const children: IRNode[] = [];
+    Object.defineProperty(children, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return text('t', 'filled');
+      },
+    });
+    children.length = 1;
+    expect(() => check(makeNode('b2', 'Button', {}, { default: children }), '<root>', ctx)).not.toThrow();
+    expect(reads).toBe(0);
   });
 });
 

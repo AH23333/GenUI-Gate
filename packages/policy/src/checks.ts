@@ -79,11 +79,20 @@ function arrayLength(value: unknown): number | null {
   return typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 ? length : null;
 }
 
+function propValue(node: IRNode, key: string): unknown {
+  const props = ownDataValue(node as object, 'props');
+  return isPlainObject(props) ? ownDataValue(props, key) : undefined;
+}
+
+function typeValue(node: IRNode): unknown {
+  return ownDataValue(node as object, 'type');
+}
+
 /** landmark 判定用的 role 读取：accessibility.role 字符串（小写宽容），非字符串 = null */
 export function a11yRole(node: IRNode): string | null {
-  const meta = node.props['accessibility'];
+  const meta = propValue(node, 'accessibility');
   if (!isPlainObject(meta)) return null;
-  const role = meta['role'];
+  const role = ownDataValue(meta, 'role');
   if (typeof role !== 'string') return null;
   return role.toLowerCase();
 }
@@ -126,28 +135,28 @@ function isNonEmptyString(value: unknown): value is string {
 
 /** accessibility 元数据读取：非对象一律视为无元数据（宽容但确定） */
 function a11yMeta(node: IRNode): Record<string, unknown> | null {
-  const meta = node.props['accessibility'];
+  const meta = propValue(node, 'accessibility');
   return isPlainObject(meta) ? meta : null;
 }
 
 /** 声明对 a11y 树隐藏（decorative 或 cloak）：a11y 纵深检查统一豁免面 */
 function isHiddenFromA11yTree(node: IRNode): boolean {
   const meta = a11yMeta(node);
-  return meta !== null && meta['hidden'] === true;
+  return meta !== null && ownDataValue(meta, 'hidden') === true;
 }
 
 /** accessibility.label 非空（显式可及名源） */
 function hasA11yLabel(node: IRNode): boolean {
   const meta = a11yMeta(node);
-  return meta !== null && isNonEmptyString(meta['label']);
+  return meta !== null && isNonEmptyString(ownDataValue(meta, 'label'));
 }
 
 /** 文档语言声明判定：props.lang 或 accessibility.language 任一非空字符串（WCAG 3.1.1 名源） */
 export function nodeDeclaresLang(node: IRNode): boolean {
-  const lang = node.props['lang'];
+  const lang = propValue(node, 'lang');
   if (isNonEmptyString(lang)) return true;
   const meta = a11yMeta(node);
-  return meta !== null && isNonEmptyString(meta['language']);
+  return meta !== null && isNonEmptyString(ownDataValue(meta, 'language'));
 }
 
 /**
@@ -176,9 +185,24 @@ function slotSubtreeHasText(node: IRNode): boolean {
     if (visited >= NAME_SCAN_BUDGET) return true;
     visited += 1;
     const current = stack.pop()!;
-    if (isNonEmptyString(current.props['text'])) return true;
-    for (const slotNodes of Object.values(current.slots)) {
-      for (const child of slotNodes) stack.push(child);
+    if (isNonEmptyString(propValue(current, 'text'))) return true;
+    const slots = ownDataValue(current as object, 'slots');
+    if (!isPlainObject(slots)) return true;
+    let names: string[];
+    try {
+      names = Object.keys(slots);
+    } catch {
+      return true;
+    }
+    for (const slotName of names) {
+      const slotNodes = ownDataValue(slots, slotName);
+      if (!isArrayValue(slotNodes)) continue;
+      const length = arrayLength(slotNodes);
+      if (length === null) return true;
+      for (let i = length - 1; i >= 0; i--) {
+        const child = ownDataValue(slotNodes as object, String(i));
+        if (child !== undefined) stack.push(child as IRNode);
+      }
     }
   }
   return false;
@@ -186,7 +210,8 @@ function slotSubtreeHasText(node: IRNode): boolean {
 
 /** 交互元素判定：props 带 `action`（A2UI 交互绑定，envelope 语义留在 props，KAN-011） */
 export function isInteractiveNode(node: IRNode): boolean {
-  return Object.hasOwn(node.props, 'action');
+  const props = ownDataValue(node as object, 'props');
+  return isPlainObject(props) && Object.hasOwn(props, 'action');
 }
 
 /**
@@ -375,7 +400,7 @@ function actionContainsInjection(action: Record<string, unknown>): boolean {
 export const BUILTIN_CHECKS: CheckRegistry = {
   always: () => true,
   'heading-order': (node: IRNode, path: string, ctx: TreeContext): boolean => {
-    const text = node.props['text'];
+    const text = propValue(node, 'text');
     if (typeof text !== 'string') return false;
     const level = parseHeadingLevel(text);
     if (level === null) return false;
@@ -388,52 +413,52 @@ export const BUILTIN_CHECKS: CheckRegistry = {
   },
   'interactive-focusable': (node: IRNode): boolean => {
     if (!isInteractiveNode(node)) return false;
-    const meta = node.props['accessibility'];
-    return isPlainObject(meta) && meta['focusable'] === false;
+    const meta = propValue(node, 'accessibility');
+    return isPlainObject(meta) && ownDataValue(meta, 'focusable') === false;
   },
   'prompt-injection-text': (node: IRNode): boolean => {
-    const text = node.props['text'];
+    const text = propValue(node, 'text');
     return typeof text === 'string' && text !== '' && containsPromptInjection(text);
   },
   'prompt-injection-action': (node: IRNode): boolean => {
-    const action = node.props['action'];
+    const action = propValue(node, 'action');
     return isPlainObject(action) && actionContainsInjection(action);
   },
   'hidden-text': (node: IRNode): boolean => {
-    const meta = node.props['accessibility'];
-    if (!isPlainObject(meta) || meta['hidden'] !== true) return false;
-    const text = node.props['text'];
+    const meta = propValue(node, 'accessibility');
+    if (!isPlainObject(meta) || ownDataValue(meta, 'hidden') !== true) return false;
+    const text = propValue(node, 'text');
     return typeof text === 'string' && text !== '';
   },
   'image-alt': (node: IRNode): boolean => {
-    if (!A11Y_IMAGE_TYPES.has(node.type)) return false;
+    if (!A11Y_IMAGE_TYPES.has(typeValue(node) as string)) return false;
     if (isHiddenFromA11yTree(node)) return false;
-    if (isNonEmptyString(node.props['alt'])) return false;
+    if (isNonEmptyString(propValue(node, 'alt'))) return false;
     return !hasA11yLabel(node);
   },
   'interactive-name': (node: IRNode): boolean => {
     if (!isInteractiveNode(node)) return false;
     if (isHiddenFromA11yTree(node)) return false;
-    if (isNonEmptyString(node.props['text'])) return false;
+    if (isNonEmptyString(propValue(node, 'text'))) return false;
     if (hasA11yLabel(node)) return false;
     return !slotSubtreeHasText(node);
   },
   'field-label': (node: IRNode): boolean => {
-    if (!A11Y_FIELD_TYPES.has(node.type)) return false;
+    if (!A11Y_FIELD_TYPES.has(typeValue(node) as string)) return false;
     if (isHiddenFromA11yTree(node)) return false;
-    if (isNonEmptyString(node.props['label'])) return false;
+    if (isNonEmptyString(propValue(node, 'label'))) return false;
     return !hasA11yLabel(node);
   },
   'urgency-text': (node: IRNode): boolean => {
-    const text = node.props['text'];
+    const text = propValue(node, 'text');
     return typeof text === 'string' && text !== '' && textHitsPatterns(text, DARK_URGENCY_PATTERNS);
   },
   'scarcity-text': (node: IRNode): boolean => {
-    const text = node.props['text'];
+    const text = propValue(node, 'text');
     return typeof text === 'string' && text !== '' && textHitsPatterns(text, DARK_SCARCITY_PATTERNS);
   },
   'confirmshaming-text': (node: IRNode): boolean => {
-    const text = node.props['text'];
+    const text = propValue(node, 'text');
     return typeof text === 'string' && text !== '' && textHitsPatterns(text, CONFIRMSHAMING_PATTERNS);
   },
   'has-lang': (node: IRNode, path: string, ctx: TreeContext): boolean => {
@@ -443,40 +468,40 @@ export const BUILTIN_CHECKS: CheckRegistry = {
     return path === '<root>' && ctx.mains > 1;
   },
   'media-description': (node: IRNode): boolean => {
-    if (!A11Y_MEDIA_TYPES.has(node.type)) return false;
+    if (!A11Y_MEDIA_TYPES.has(typeValue(node) as string)) return false;
     if (isHiddenFromA11yTree(node)) return false;
-    if (isDeclaredAlternative(node.props['title'])) return false;
-    if (isDeclaredAlternative(node.props['description'])) return false;
+    if (isDeclaredAlternative(propValue(node, 'title'))) return false;
+    if (isDeclaredAlternative(propValue(node, 'description'))) return false;
     return !hasA11yLabel(node);
   },
   'empty-text': (node: IRNode): boolean => {
-    const text = node.props['text'];
+    const text = propValue(node, 'text');
     return typeof text === 'string' && text.trim() === '';
   },
   autofocus: (node: IRNode): boolean => {
-    return node.props['autofocus'] === true || node.props['autoFocus'] === true;
+    return propValue(node, 'autofocus') === true || propValue(node, 'autoFocus') === true;
   },
   'positive-tabindex': (node: IRNode): boolean => {
     for (const key of ['tabIndex', 'tabindex']) {
-      const value = node.props[key];
+      const value = propValue(node, key);
       if (typeof value === 'number' && value > 0) return true;
     }
     return false;
   },
   'slider-bad-range': (node: IRNode): boolean => {
-    if (node.type !== 'Slider') return false;
-    const min = node.props['min'];
-    const max = node.props['max'];
+    if (typeValue(node) !== 'Slider') return false;
+    const min = propValue(node, 'min');
+    const max = propValue(node, 'max');
     return typeof min === 'number' && typeof max === 'number' && min >= max;
   },
   'choice-empty': (node: IRNode): boolean => {
-    if (node.type !== 'ChoicePicker') return false;
-    const options = node.props['options'] ?? node.props['choices'];
+    if (typeValue(node) !== 'ChoicePicker') return false;
+    const options = propValue(node, 'options') ?? propValue(node, 'choices');
     return arrayLength(options) === 0;
   },
   'tabs-empty': (node: IRNode): boolean => {
-    if (node.type !== 'Tabs') return false;
-    const tabs = node.props['tabs'];
+    if (typeValue(node) !== 'Tabs') return false;
+    const tabs = propValue(node, 'tabs');
     return arrayLength(tabs) === 0;
   },
 };
