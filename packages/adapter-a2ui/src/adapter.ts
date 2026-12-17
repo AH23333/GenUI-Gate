@@ -60,8 +60,14 @@ function clone(value: JsonValue): JsonValue {
 }
 
 function toJsonObject(value: unknown): JsonObject | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  if (!isJsonValue(value)) return null;
+  if (typeof value !== 'object' || value === null) return null;
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return null;
+  }
+  if (isArray || !isJsonValue(value)) return null;
   return value as JsonObject;
 }
 

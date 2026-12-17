@@ -674,4 +674,19 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
       { code: 'invalid-message-payload', message: 'message is not a JSON object' },
     ]);
   });
+
+  it('reports revoked proxy createSurface dataModel as invalid-data-model without throwing', () => {
+    const revocable = Proxy.revocable({ user: 'Ada' }, {});
+    revocable.revoke();
+    const session = new A2UISession();
+    expect(() =>
+      session.apply({
+        kind: 'createSurface',
+        payload: { surfaceId: 's', dataModel: revocable.proxy },
+      }),
+    ).not.toThrow();
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({});
+  });
 });
