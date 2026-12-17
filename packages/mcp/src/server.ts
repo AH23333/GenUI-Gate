@@ -551,6 +551,98 @@ function handleCatalogCall(id: JsonRpcId): JsonRpcResponse {
   );
 }
 
+function encodeBundleJson(
+  value: unknown,
+  stack: Set<object>,
+  depth: number,
+): string | null | undefined {
+  if (value === null) return 'null';
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'number') return Number.isFinite(value) ? JSON.stringify(value) : 'null';
+  if (typeof value === 'bigint') return null;
+  if (typeof value !== 'object') return undefined;
+  if (depth > 256 || stack.has(value)) return null;
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return null;
+  }
+  stack.add(value);
+  try {
+    if (isArray) {
+      let lengthDescriptor: PropertyDescriptor | undefined;
+      try {
+        lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+      } catch {
+        return null;
+      }
+      if (
+        lengthDescriptor === undefined ||
+        !('value' in lengthDescriptor) ||
+        typeof lengthDescriptor.value !== 'number' ||
+        !Number.isSafeInteger(lengthDescriptor.value) ||
+        lengthDescriptor.value < 0
+      ) {
+        return null;
+      }
+      const parts: string[] = [];
+      for (let i = 0; i < lengthDescriptor.value; i++) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(value, String(i));
+        } catch {
+          return null;
+        }
+        if (descriptor === undefined) {
+          parts.push('null');
+          continue;
+        }
+        if (!('value' in descriptor)) return null;
+        const encoded = encodeBundleJson(descriptor.value, stack, depth + 1);
+        if (encoded === null) return null;
+        parts.push(encoded === undefined ? 'null' : encoded);
+      }
+      return `[${parts.join(',')}]`;
+    }
+    let keys: string[];
+    try {
+      keys = Object.keys(value);
+    } catch {
+      return null;
+    }
+    const parts: string[] = [];
+    for (const key of keys) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        return null;
+      }
+      if (descriptor === undefined) continue;
+      if (!('value' in descriptor)) return null;
+      const encoded = encodeBundleJson(descriptor.value, stack, depth + 1);
+      if (encoded === null) return null;
+      if (encoded === undefined) continue;
+      parts.push(`${JSON.stringify(key)}:${encoded}`);
+    }
+    return `{${parts.join(',')}}`;
+  } finally {
+    stack.delete(value);
+  }
+}
+
+/**
+ * JSON.stringify for object bundles without invoking caller-controlled hooks:
+ * only own enumerable data properties are serialized, so hidden non-enumerable
+ * `toJSON` getters are ignored and nested accessors are rejected unrun.
+ */
+function serializeBundleObject(value: object): string | null {
+  const encoded = encodeBundleJson(value, new Set<object>(), 0);
+  return typeof encoded === 'string' ? encoded : null;
+}
+
 /**
  * genui_verify（GANP verify）：签名 bundle 的 in-band 验证——不可验证是带
  * 稳定 reason 码的正常结果，永不抛。不可解析公钥是调用方问题（@genui/attest
@@ -607,11 +699,15 @@ function handleVerifyCall(
   }
   let bundleText: string;
   try {
-    const serialized = typeof rawBundle === 'string' ? rawBundle : JSON.stringify(rawBundle);
-    if (typeof serialized !== 'string') {
-      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle must serialize to a JSON object');
+    if (typeof rawBundle === 'string') {
+      bundleText = rawBundle;
+    } else {
+      const serialized = serializeBundleObject(rawBundle);
+      if (serialized === null) {
+        return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle could not be serialized as JSON');
+      }
+      bundleText = serialized;
     }
-    bundleText = serialized;
   } catch {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle could not be serialized as JSON');
   }

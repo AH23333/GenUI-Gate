@@ -324,6 +324,56 @@ describe('GANP verify (genui_verify)', () => {
       expect(error.error.message).toContain('bundle could not be serialized as JSON');
     }
   });
+
+  it('ignores hidden non-enumerable toJSON getters on object bundles', () => {
+    const invoke = (bundleArg: Record<string, unknown>): Record<string, unknown> => {
+      const response = handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: VERIFY_TOOL_NAME,
+            arguments: { bundle: bundleArg, publicKey: keyPair.publicKeyPem },
+          },
+        },
+        deps,
+      );
+      const ok = expectOk(response);
+      const call = ok.result as McpToolsCallResult;
+      return JSON.parse(call.content[0]!.text) as Record<string, unknown>;
+    };
+    let reads = 0;
+    const topLevel = { ...bundle } as Record<string, unknown>;
+    Object.defineProperty(topLevel, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const topPayload = invoke(topLevel);
+    expect(reads).toBe(0);
+    expect(topPayload).toMatchObject({ ok: true, verifiedCount: bundle.attestations.length });
+
+    const nested = {
+      ...bundle,
+      attestations: bundle.attestations.map((attestation) => {
+        const copy = { ...attestation } as Record<string, unknown>;
+        Object.defineProperty(copy, 'toJSON', {
+          enumerable: false,
+          get() {
+            reads += 1;
+            throw new Error('nested hidden toJSON getter must not run');
+          },
+        });
+        return copy;
+      }),
+    } as Record<string, unknown>;
+    const nestedPayload = invoke(nested);
+    expect(reads).toBe(0);
+    expect(nestedPayload).toMatchObject({ ok: true, verifiedCount: bundle.attestations.length });
+  });
 });
 
 describe('GANP statelessness (GANP-R2 prerequisite)', () => {
