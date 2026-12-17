@@ -86,6 +86,41 @@ describe('pending 渲染态（v2 §5.2）', () => {
     expect(focusSpy).not.toHaveBeenCalled();
   });
 
+  it('swallows pointer, touch, wheel, drag and context-menu events in the pending subtree', () => {
+    const pointerSpy = vi.fn();
+    const contextSpy = vi.fn();
+    const wheelSpy = vi.fn();
+    const touchSpy = vi.fn();
+    const dragSpy = vi.fn();
+    render(
+      <PendingBoundary>
+        <button
+          type="button"
+          onPointerDown={pointerSpy}
+          onPointerUp={pointerSpy}
+          onContextMenu={contextSpy}
+          onWheel={wheelSpy}
+          onTouchStart={touchSpy}
+          onDragStart={dragSpy}
+        >
+          Go
+        </button>
+      </PendingBoundary>,
+    );
+    const button = screen.getByRole('button');
+    fireEvent.pointerDown(button);
+    fireEvent.pointerUp(button);
+    fireEvent.contextMenu(button);
+    fireEvent.wheel(button, { deltaY: 10 });
+    fireEvent.touchStart(button);
+    fireEvent.dragStart(button);
+    expect(pointerSpy).not.toHaveBeenCalled();
+    expect(contextSpy).not.toHaveBeenCalled();
+    expect(wheelSpy).not.toHaveBeenCalled();
+    expect(touchSpy).not.toHaveBeenCalled();
+    expect(dragSpy).not.toHaveBeenCalled();
+  });
+
   it('对照组：PendingBoundary 之外事件正常派发', () => {
     const clickSpy = vi.fn();
     render(
