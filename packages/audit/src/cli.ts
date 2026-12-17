@@ -302,7 +302,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       }
       policy = loaded.policy;
       policyMeta = loaded.meta;
-    } else if (arg.startsWith('--')) {
+    } else if (arg.startsWith('-')) {
       io.stderr(`genui-audit: unknown option "${arg}"\n\n${USAGE}`);
       return 1;
     } else {
@@ -406,7 +406,7 @@ function runKeygen(argv: string[], io: CliIo): number {
       io.stdout(KEYGEN_USAGE);
       return 0;
     }
-    if (arg.startsWith('--')) {
+    if (arg.startsWith('-')) {
       io.stderr(`genui-audit keygen: unknown option "${arg}"\n\n${KEYGEN_USAGE}`);
       return 1;
     }
@@ -500,7 +500,7 @@ function runVerify(argv: string[], io: CliIo): number {
     } else if (arg === '--help' || arg === '-h') {
       io.stdout(VERIFY_USAGE);
       return 0;
-    } else if (arg.startsWith('--')) {
+    } else if (arg.startsWith('-')) {
       io.stderr(`genui-audit verify: unknown option "${arg}"\n\n${VERIFY_USAGE}`);
       return 1;
     } else {
@@ -664,7 +664,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
     } else if (arg === '--help' || arg === '-h') {
       io.stdout(LEDGER_USAGE);
       return 0;
-    } else if (arg.startsWith('--')) {
+    } else if (arg.startsWith('-')) {
       io.stderr(`genui-audit ledger: unknown option "${arg}"\n\n${LEDGER_USAGE}`);
       return 1;
     } else {

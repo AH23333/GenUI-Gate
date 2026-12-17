@@ -97,6 +97,21 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('unknown option "--nope"');
   });
 
+  it('rejects unknown single-dash options in every subcommand instead of treating them as files', () => {
+    const invocations = [
+      ['-x', PASSING_FIXTURE],
+      ['keygen', '-x'],
+      ['verify', '-x', 'b.json', '--key', 'key.pem'],
+      ['ledger', '-x', 'ledger.json'],
+    ];
+    for (const args of invocations) {
+      const io = new RecordingIo();
+      expect(runCli(args, io, 'v-test')).toBe(1);
+      expect(io.err[0]).toContain('unknown option "-x"');
+      expect(io.writes).toHaveLength(0);
+    }
+  });
+
   it('rejects prototype-name --policy values instead of silently compiling an empty policy', () => {
     // 修复前：`BUILTIN_POLICIES['constructor']` 等命中原型链非 undefined →
     // 非法 document 编译成空 policy 静默跑审计（违反 loadPolicy fail-closed 契约）
