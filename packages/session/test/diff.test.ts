@@ -57,6 +57,22 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     expect(diff.unchangedCount).toBe(0);
   });
 
+  it('rejects cyclic slots with RangeError instead of looping forever', () => {
+    const a = node('a', 'Column');
+    const b = node('b', 'Row');
+    a.slots = { default: [b] };
+    b.slots = { default: [a] };
+    expect(() => diffTrees(null, a)).toThrow(RangeError);
+    expect(() => diffTrees(null, a)).toThrow('slot cycle detected at <root>/slots.default[0]/slots.default[0]');
+  });
+
+  it('does not mistake a shared DAG node in sibling slots for a cycle', () => {
+    const shared = node('shared', 'Text', { c: 'x' });
+    const root = node('root', 'Column', {}, { default: [shared, shared] });
+    const diff = diffTrees(null, root);
+    expect(diff.added).toEqual(['<root>', '<root>/slots.default[0]', '<root>/slots.default[1]']);
+  });
+
   it('同树 diff：全 unchanged，计数 = 节点总数', () => {
     const tree = node('root', 'Column', { gap: 8 }, {
       default: [

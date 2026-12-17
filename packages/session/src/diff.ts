@@ -27,18 +27,42 @@ interface NodeInfo {
   readonly propsCanonical: string;
 }
 
-/** 显式栈、文档序（与 policy 主遍历同序：槽名键序 + 索引序）收集路径 → 节点摘要 */
+interface CollectFrame {
+  readonly kind: 'enter' | 'exit';
+  readonly node: IRNode;
+  readonly path: string;
+}
+
+/**
+ * 显式栈、文档序（与 policy 主遍历同序：槽名键序 + 索引序）收集路径 → 节点摘要。
+ * 环状 slots（如被投毒的调试快照）不能无限展开：祖先路径上重现同一节点引用
+ * 即抛 RangeError，由调用方决定按损坏快照处理（buildTimeline 的 safeCounts 捕获）。
+ */
 function collect(root: IRNode, out: Map<string, NodeInfo>): void {
-  const stack: Array<{ node: IRNode; path: string }> = [{ node: root, path: '<root>' }];
+  const onPath = new Set<IRNode>();
+  const stack: CollectFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
   while (stack.length > 0) {
     const frame = stack.pop()!;
+    if (frame.kind === 'exit') {
+      onPath.delete(frame.node);
+      continue;
+    }
     const node = frame.node;
+    if (onPath.has(node)) {
+      throw new RangeError(`diffTrees: slot cycle detected at ${frame.path}`);
+    }
+    onPath.add(node);
+    stack.push({ kind: 'exit', node, path: frame.path });
     out.set(frame.path, { type: node.type, propsCanonical: canonicalize(node.props) });
     const names = Object.keys(node.slots);
     for (let n = names.length - 1; n >= 0; n--) {
       const children = node.slots[names[n]!]!;
       for (let i = children.length - 1; i >= 0; i--) {
-        stack.push({ node: children[i]!, path: `${frame.path}/slots.${names[n]!}[${i}]` });
+        stack.push({
+          kind: 'enter',
+          node: children[i]!,
+          path: `${frame.path}/slots.${names[n]!}[${i}]`,
+        });
       }
     }
   }

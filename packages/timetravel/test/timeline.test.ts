@@ -129,6 +129,17 @@ describe('buildTimeline', () => {
     expect(() => JSON.stringify(timeline)).not.toThrow();
   });
 
+  it('防投毒：环状 irPrime 不会让 buildTimeline 挂死，按 tampered + 零计数入线', () => {
+    const history = commitAll([T1, T2]);
+    const cyclic = node('a', 'Column');
+    cyclic.slots = { default: [cyclic] };
+    const poisoned: CommittedProposal = { ...history[1]!, irPrime: cyclic };
+    const timeline = buildTimeline([history[0]!, poisoned]);
+    expect(timeline.tampered).toBe(true);
+    expect(timeline.entries.map((entry) => entry.integrity)).toEqual(['verified', 'tampered']);
+    expect(timeline.entries[1]!.diffCounts).toEqual({ added: 0, removed: 0, changed: 0, unchanged: 0 });
+  });
+
   it('flaggedTrace / shadowTrace 计数口径', () => {
     const session = new ProposalSession();
     const trace: GateResult['trace'] = [
