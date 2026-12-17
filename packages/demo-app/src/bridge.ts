@@ -61,37 +61,51 @@ export class LoopBridge implements SurfaceController {
 
   /** 提议一帧（goal 确定性：同 goal 恒同一帧） */
   propose(goal: ProposerGoal): ClosedLoopState {
-    const state = this.loop.propose(goal);
-    this.sync();
-    return state;
+    try {
+      return this.loop.propose(goal);
+    } finally {
+      this.sync();
+    }
   }
 
   confirm(): CommitResult {
-    const result = this.loop.confirm();
-    this.sync();
-    return result;
+    try {
+      return this.loop.confirm();
+    } finally {
+      this.sync();
+    }
   }
 
   abortPreview(): AbortResult {
-    const result = this.loop.discard();
-    this.sync();
-    return result;
+    try {
+      return this.loop.discard();
+    } finally {
+      this.sync();
+    }
   }
 
   revert(steps = 1): RevertResult {
-    const result = this.loop.revert(steps);
-    this.sync();
-    return result;
+    try {
+      return this.loop.revert(steps);
+    } finally {
+      this.sync();
+    }
   }
 
   lock(): void {
-    this.loop.lock();
-    this.sync();
+    try {
+      this.loop.lock();
+    } finally {
+      this.sync();
+    }
   }
 
   unlock(): void {
-    this.loop.unlock();
-    this.sync();
+    try {
+      this.loop.unlock();
+    } finally {
+      this.sync();
+    }
   }
 
   private mapState(state: ClosedLoopState): SurfaceState {

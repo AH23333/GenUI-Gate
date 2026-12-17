@@ -75,4 +75,60 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(bridge.getSnapshot().applied).not.toBeNull();
     expect(bridge.getLoop().getCommittedFrames()).toHaveLength(1);
   });
+
+  it('refreshes the snapshot when a loop method changes state and then throws', () => {
+    let state = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const loop = {
+      propose() {
+        return state;
+      },
+      confirm() {
+        state = { ...state, locked: true };
+        throw new Error('confirm boom');
+      },
+      discard() {
+        state = { ...state, locked: false };
+        throw new Error('discard boom');
+      },
+      revert() {
+        state = { ...state, locked: true };
+        throw new Error('revert boom');
+      },
+      lock() {
+        state = { ...state, locked: false };
+        throw new Error('lock boom');
+      },
+      unlock() {
+        state = { ...state, locked: true };
+        throw new Error('unlock boom');
+      },
+      state() {
+        return state;
+      },
+    } as unknown as ClosedLoop;
+    const bridge = new LoopBridge(loop);
+    const listener = vi.fn();
+    bridge.subscribe(listener);
+    const calls: Array<[() => unknown, RegExp, boolean]> = [
+      [() => bridge.confirm(), /confirm boom/, true],
+      [() => bridge.abortPreview(), /discard boom/, false],
+      [() => bridge.revert(), /revert boom/, true],
+      [() => bridge.lock(), /lock boom/, false],
+      [() => bridge.unlock(), /unlock boom/, true],
+    ];
+    for (const [call, pattern, expectedLocked] of calls) {
+      expect(call).toThrow(pattern);
+      expect(bridge.getSnapshot().locked).toBe(expectedLocked);
+    }
+    expect(listener).toHaveBeenCalledTimes(5);
+  });
 });
