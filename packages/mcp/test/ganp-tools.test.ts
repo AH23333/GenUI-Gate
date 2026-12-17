@@ -16,6 +16,7 @@ import {
   TOOL_NAME,
   VERIFY_TOOL_NAME,
   handleMcpLine,
+  handleMcpMessage,
   type McpServerDeps,
 } from '../src/server';
 import { POLICY_PACKS, verifyWithPolicy } from '../src/wiring';
@@ -300,6 +301,28 @@ describe('GANP verify (genui_verify)', () => {
     const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: 'not a pem' });
     expect(res.error.code).toBe(-32602);
     expect(res.error.message).toContain('cannot verify');
+  });
+
+  it('maps an unserializable bundle object to -32602 instead of throwing', () => {
+    const cyclic: Record<string, unknown> = { formatVersion: 1 };
+    cyclic['self'] = cyclic;
+    for (const badBundle of [cyclic, { formatVersion: 1n }]) {
+      const res = handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: VERIFY_TOOL_NAME,
+            arguments: { bundle: badBundle as Record<string, unknown>, publicKey: keyPair.publicKeyPem },
+          },
+        },
+        deps,
+      );
+      const error = expectError(res);
+      expect(error.error.code).toBe(-32602);
+      expect(error.error.message).toContain('bundle could not be serialized as JSON');
+    }
   });
 });
 

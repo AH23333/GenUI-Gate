@@ -469,7 +469,16 @@ function handleVerifyCall(
   } else {
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"');
   }
-  const bundleText = typeof rawBundle === 'string' ? rawBundle : JSON.stringify(rawBundle);
+  let bundleText: string;
+  try {
+    const serialized = typeof rawBundle === 'string' ? rawBundle : JSON.stringify(rawBundle);
+    if (typeof serialized !== 'string') {
+      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle must serialize to a JSON object');
+    }
+    bundleText = serialized;
+  } catch {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle could not be serialized as JSON');
+  }
   const bundleBytes = utf8ByteLength(bundleText);
   if (bundleBytes > deps.maxSpecBytes) {
     return errorResponse(id, INVALID_PARAMS, `Invalid params: bundle is ${bundleBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
