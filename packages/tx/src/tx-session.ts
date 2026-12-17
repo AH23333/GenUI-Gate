@@ -218,6 +218,52 @@ function assertActionShape(action: TxAction): void {
   }
 }
 
+function snapshotActionList(actions: unknown): TxAction[] {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(actions);
+  } catch {
+    throw new RangeError('stageBatch requires at least one action');
+  }
+  if (!isArray) throw new RangeError('stageBatch requires at least one action');
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(actions as object, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isSafeInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      throw new RangeError('stageBatch requires at least one action');
+    }
+    length = descriptor.value;
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('stageBatch requires at least one action');
+  }
+  if (length === 0) throw new RangeError('stageBatch requires at least one action');
+  const list: TxAction[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(actions as object, String(i));
+    } catch {
+      throw new RangeError(`stageBatch actions[${i}] could not be read`);
+    }
+    if (descriptor === undefined) {
+      list.push(undefined as unknown as TxAction);
+      continue;
+    }
+    if (!('value' in descriptor)) {
+      throw new RangeError(`stageBatch actions[${i}] must be a data property`);
+    }
+    list.push(descriptor.value as TxAction);
+  }
+  return list;
+}
+
 /** Snapshot a JSON value into session-owned storage (callers may keep mutating their input). */
 function cloneJson<T extends JsonValue>(value: T): T {
   return cloneJsonValue(value);
@@ -811,10 +857,8 @@ export class TxSession {
    * 任一动作要求确认则整批要求确认。空批 RangeError fail-loud。
    */
   stageBatch(actions: readonly TxAction[]): StageTxResult {
-    if (!Array.isArray(actions) || actions.length === 0) {
-      throw new RangeError('stageBatch requires at least one action');
-    }
-    for (const action of actions) {
+    const actionList = snapshotActionList(actions);
+    for (const action of actionList) {
       assertActionShape(action);
     }
     this.assertNotMutating('stageBatch');
@@ -822,8 +866,8 @@ export class TxSession {
     const tx: StagedBatch = deepFreeze({
       unit: 'batch',
       id,
-      actions: actions.map((action) => ({ kind: action.kind, describe: cloneJson(action.describe) })),
-      requiresConfirmation: actions.some((action) => action.requiresConfirmation === true),
+      actions: actionList.map((action) => ({ kind: action.kind, describe: cloneJson(action.describe) })),
+      requiresConfirmation: actionList.some((action) => action.requiresConfirmation === true),
     });
 
     if (this.locked) {
@@ -831,7 +875,7 @@ export class TxSession {
         reason: 'locked',
         txId: id,
         unitType: 'batch',
-        actionCount: actions.length,
+        actionCount: actionList.length,
       });
       return {
         status: 'denied-locked',
@@ -841,8 +885,8 @@ export class TxSession {
         failedActionIndex: null,
       };
     }
-    for (let i = 0; i < actions.length; i++) {
-      const action = actions[i]!;
+    for (let i = 0; i < actionList.length; i++) {
+      const action = actionList[i]!;
       if (action.validate === undefined) continue;
       try {
         action.validate();
@@ -865,7 +909,7 @@ export class TxSession {
         };
       }
     }
-    return this.commitStage({ unit: tx, actions: [...actions] });
+    return this.commitStage({ unit: tx, actions: [...actionList] });
   }
 
   /** 校验通过的 stage 落位：顶替旧 staged + 账本 stage 条目 */

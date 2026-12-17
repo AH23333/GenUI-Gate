@@ -550,6 +550,30 @@ describe('TxSession.stageBatch（切片 3：all-or-nothing）', () => {
     expect(session.getLedger().length).toBe(0);
   });
 
+  it('stageBatch snapshots action arrays via data descriptors without running accessors', () => {
+    const session = new TxSession();
+    const source = [makeAction({ kind: 'a' }).action];
+    let reads = 0;
+    const accessor = source as unknown as TxAction[];
+    Object.defineProperty(accessor, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return source[0];
+      },
+    });
+    expect(() => session.stageBatch(accessor)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    const descriptorTrap = new Proxy(source, {
+      getOwnPropertyDescriptor() {
+        throw new Error('descriptor boom');
+      },
+    });
+    expect(() => session.stageBatch(descriptorTrap)).toThrow(RangeError);
+    expect(session.getLedger().length).toBe(0);
+    expect(session.getStaged()).toBeNull();
+  });
+
   it('locked → denied-locked 带 actionCount；lock 顶替 staged 批', () => {
     const session = new TxSession();
     const staged = session.stageBatch([
