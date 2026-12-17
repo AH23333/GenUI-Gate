@@ -26,7 +26,7 @@ export function renderText(report: AuditReport): string {
   lines.push('GenUI Gate audit report');
   lines.push('=======================');
   lines.push('');
-  lines.push(`Input: ${report.inputBytes} bytes (sha256 ${report.inputSha256})`);
+  lines.push(`Input: ${report.inputBytes} bytes (sha256 ${safeText(report.inputSha256)})`);
   if (report.policy !== undefined) {
     lines.push(
       `Policy: ${report.policy.ruleCount} rules (policyHash ${safeText(report.policy.policyHash)})`,
@@ -58,9 +58,9 @@ function pushSurface(lines: string[], surface: SurfaceAudit): void {
     `  Components: ${surface.componentCount}, nodes: ${surface.nodeCount}, max depth: ${surface.maxDepth}`,
   );
   if (surface.irHash !== undefined) {
-    lines.push(`  IR hash: ${surface.irHash}`);
+    lines.push(`  IR hash: ${safeText(surface.irHash)}`);
   }
-  lines.push(`  Verdict: ${surface.verdict}`);
+  lines.push(`  Verdict: ${safeText(surface.verdict)}`);
   lines.push(`  A11y baseline: ${formatA11y(surface.a11y)}`);
   if (surface.ruleHits.length === 0) {
     lines.push('  Rule violations: none');
@@ -74,8 +74,10 @@ function pushSurface(lines: string[], surface: SurfaceAudit): void {
 
 function pushRuleHit(lines: string[], hit: RuleHit): void {
   const shadowSuffix =
-    hit.shadow === true && hit.shadowAction !== undefined ? ` [shadow -> ${hit.shadowAction}]` : '';
-  lines.push(`  Rule: ${hit.ruleId} (${hit.severity}/${hit.action}${shadowSuffix}) x${hit.count}`);
+    hit.shadow === true && hit.shadowAction !== undefined ? ` [shadow -> ${safeText(hit.shadowAction)}]` : '';
+  lines.push(
+    `  Rule: ${safeText(hit.ruleId)} (${safeText(hit.severity)}/${safeText(hit.action)}${shadowSuffix}) x${hit.count}`,
+  );
   for (const sample of hit.samples) {
     lines.push(`    ${safeText(sample.nodePath)}: ${safeText(sample.message)}`);
   }
@@ -96,7 +98,7 @@ function pushIssues(lines: string[], report: AuditReport): void {
   if (report.adapterIssues.length === 0) return;
   lines.push('Adapter issues:');
   for (const group of report.adapterIssues) {
-    lines.push(`  ${group.code} x${group.count}`);
+    lines.push(`  ${safeText(group.code)} x${group.count}`);
     for (const sample of group.samples) {
       lines.push(`    ${safeText(sample)}`);
     }

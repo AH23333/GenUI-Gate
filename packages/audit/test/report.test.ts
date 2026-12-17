@@ -106,6 +106,36 @@ describe('renderText', () => {
       expect(isAscii(renderText(report))).toBe(true);
     }
   });
+
+  it('strips control characters from all metadata fields (hashes, verdict, rule fields, issue code)', () => {
+    const report = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    report.inputSha256 = 'sha\u001b[31m\nFORGED-SHA';
+    report.surfaces[0]!.irHash = 'ir\nFORGED-IR';
+    const hostile = report as unknown as {
+      adapterIssues: unknown[];
+      surfaces: Array<{ verdict: string; ruleHits: unknown[] }>;
+    };
+    hostile.surfaces[0]!.verdict = 'block\nFORGED-VERDICT';
+    hostile.surfaces[0]!.ruleHits = [
+      {
+        ruleId: 'rule\nFORGED-RULE',
+        severity: 'critical\nFORGED-SEV',
+        action: 'block\nFORGED-ACT',
+        shadow: true,
+        shadowAction: 'block\nFORGED-SHADOW',
+        count: 1,
+        samples: [{ nodePath: 'root\nFORGED-PATH', message: 'msg\nFORGED-MSG' }],
+      },
+    ];
+    hostile.adapterIssues = [{ code: 'parse-error\nFORGED-CODE', count: 1, samples: ['sample\nFORGED-SAMPLE'] }];
+    const text = renderText(report);
+    expect(text).not.toContain('\u001b');
+    expect(text).not.toMatch(/^FORGED/m);
+    expect(text).not.toContain('\nFORGED');
+    expect(text).toContain('FORGED-SHA');
+    expect(text).toContain('FORGED-IR');
+    expect(text).toContain('FORGED-CODE');
+  });
 });
 
 describe('renderJson', () => {
