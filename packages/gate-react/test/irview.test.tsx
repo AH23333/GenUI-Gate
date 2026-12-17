@@ -83,6 +83,16 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip2).toHaveBeenNthCalledWith(2, 'invalid-node', 'garbage');
   });
 
+  it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
+    const cyclic = n('loop', 'Panel', {}, {});
+    cyclic.slots['default'] = [cyclic];
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const { container } = render(<IrView node={cyclic} catalog={catalog} onSkip={onSkip} />);
+    expect(container.querySelectorAll('[data-testid="panel-loop"]')).toHaveLength(1);
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onSkip).toHaveBeenCalledWith('invalid-node', cyclic);
+  });
+
   it('KAN-069：原型链类型名（__proto__/constructor/toString）→ catalog-missing 跳过，宿主不崩溃', () => {
     const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
     for (const type of ['__proto__', 'constructor', 'toString']) {

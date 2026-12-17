@@ -34,8 +34,10 @@ export interface IrNodesViewProps {
 interface IrContextValue {
   readonly catalog: ComponentCatalog;
   readonly onSkip?: (reason: IrSkipReason, node: unknown) => void;
+  readonly ancestors: ReadonlySet<IRNode>;
 }
 
+const EMPTY_ANCESTORS: ReadonlySet<IRNode> = new Set();
 const IrContext = createContext<IrContextValue | null>(null);
 
 /** 可渲染形状护栏（fail-closed）：缺 type/id 或 slots 非对象 → 渲染器拒绝（v2 §14 renderer 行） */
@@ -55,7 +57,7 @@ function isRenderableIrNode(node: IRNode): boolean {
 /** IR′ → React 渲染入口（v2 §6.3：渲染器只消费 Gate 产物） */
 export function IrView({ node, catalog, onSkip }: IrViewProps): ReactElement {
   return (
-    <IrContext.Provider value={{ catalog, onSkip }}>
+    <IrContext.Provider value={{ catalog, onSkip, ancestors: EMPTY_ANCESTORS }}>
       <IrNodeView node={node} />
     </IrContext.Provider>
   );
@@ -84,6 +86,13 @@ function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
     ctx?.onSkip?.('invalid-node', node);
     return null;
   }
+  const ancestors = ctx?.ancestors ?? EMPTY_ANCESTORS;
+  if (ancestors.has(node)) {
+    // Cyclic slot graphs would recurse forever (heap exhaustion in React), so
+    // an ancestor reappearing on the active path is rejected like a bad node.
+    ctx?.onSkip?.('invalid-node', node);
+    return null;
+  }
   // KAN-069：自有属性查找——原型链类型名（'__proto__'/'constructor'/'toString'）必须落入
   // catalog-missing 跳过，不得把 Object.prototype 成员当组件渲染（崩溃或垃圾输出）。
   const catalog = ctx?.catalog;
@@ -99,9 +108,15 @@ function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
     if (Array.isArray(group)) slotNodes.push(...group);
   }
   const children = slotNodes.length > 0 ? <IrNodesView nodes={slotNodes} /> : undefined;
+  const nextAncestors = new Set(ancestors);
+  nextAncestors.add(node);
   return (
-    <Component node={node}>
-      {children}
-    </Component>
+    <IrContext.Provider
+      value={{ catalog: catalog as ComponentCatalog, onSkip: ctx?.onSkip, ancestors: nextAncestors }}
+    >
+      <Component node={node}>
+        {children}
+      </Component>
+    </IrContext.Provider>
   );
 }
