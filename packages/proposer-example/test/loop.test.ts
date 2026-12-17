@@ -199,6 +199,24 @@ describe('闭环主流程（propose → gate → preview → confirm）', () => 
     assertReplayInvariant(loop);
   });
 
+  it('getStagedFrame/getCommittedFrames 返回隔离副本：外部变异不污染内部重放源', () => {
+    const loop = createLoop();
+    loop.propose(CREATE);
+    const stagedBefore = JSON.stringify(loop.getStagedFrame());
+    const stagedCopy = loop.getStagedFrame()!;
+    (stagedCopy.payload as Record<string, unknown>)['surfaceId'] = 'tampered';
+    expect(JSON.stringify(loop.getStagedFrame())).toBe(stagedBefore);
+
+    loop.confirm();
+    const committedBefore = JSON.stringify(loop.getCommittedFrames());
+    const framesCopy = loop.getCommittedFrames() as Array<{ committedSeq: number; message: typeof stagedCopy }>;
+    framesCopy.push({ committedSeq: 999, message: stagedCopy });
+    (framesCopy[0]!.message.payload as Record<string, unknown>)['surfaceId'] = 'tampered-again';
+    expect(loop.getCommittedFrames()).toHaveLength(1);
+    expect(JSON.stringify(loop.getCommittedFrames())).toBe(committedBefore);
+    assertReplayInvariant(loop);
+  });
+
   it('confirm/discard 无 staged 时为幂等 no-op（不抛错）', () => {
     const loop = createLoop();
     expect(loop.confirm().status).toBe('no-staged');

@@ -80,6 +80,11 @@ function asA2UIMessage(payload: JsonValue): A2UIMessage | null {
   return payload as unknown as A2UIMessage;
 }
 
+/** 隔离副本：帧来自 JSON 队列，深拷贝后调用方无法污染重放源或 staged 帧。 */
+function cloneMessage(message: A2UIMessage): A2UIMessage {
+  return JSON.parse(JSON.stringify(message)) as A2UIMessage;
+}
+
 /**
  * 闭环测量装置（v2 §17-P0 出口③）：提议 → Gate → 预览 → 确认 → 应用 → 回滚，
  * 全程无人工兜底、无 LLM、无时钟无随机——同一操作序列恒得同一状态。
@@ -225,14 +230,17 @@ export class ClosedLoop {
     return this.adapter.snapshot();
   }
 
-  /** 已提交帧记录（adapter 重放源，committedSeq 升序） */
+  /** 已提交帧记录（adapter 重放源，committedSeq 升序）；返回深拷贝，调用方变异不影响内部重放源 */
   getCommittedFrames(): readonly CommittedFrameRecord[] {
-    return this.committedFrames;
+    return this.committedFrames.map((record) => ({
+      committedSeq: record.committedSeq,
+      message: cloneMessage(record.message),
+    }));
   }
 
-  /** 当前 staged 提案的源帧（无 staged 时为 null） */
+  /** 当前 staged 提案的源帧（无 staged 时为 null）；返回深拷贝，调用方变异不影响内部帧 */
   getStagedFrame(): A2UIMessage | null {
-    return this.stagedFrame;
+    return this.stagedFrame === null ? null : cloneMessage(this.stagedFrame);
   }
 
   state(): ClosedLoopState {
