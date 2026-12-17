@@ -129,4 +129,38 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
       { numRuns: 300 },
     );
   });
+
+  it('reads arbitration inputs via own data descriptors without running getters', () => {
+    let reads = 0;
+    const accessorPolicy: Record<string, unknown> = { userLock: false, agentRequest: 'auto' };
+    Object.defineProperty(accessorPolicy, 'userPreference', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'never';
+      },
+    });
+    expect(() =>
+      arbitrate(accessorPolicy as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(RangeError);
+
+    const accessorLock: Record<string, unknown> = { userPreference: 'auto' };
+    Object.defineProperty(accessorLock, 'userLock', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return false;
+      },
+    });
+    expect(() =>
+      arbitrate(accessorLock as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() =>
+      arbitrate(revoked as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });

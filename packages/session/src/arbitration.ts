@@ -57,11 +57,37 @@ function decide(
 
 const CONFIRMATION_POLICIES: readonly ConfirmationPolicy[] = ['user-confirm', 'auto', 'never'];
 
+type OwnRead =
+  | { kind: 'data'; value: unknown }
+  | { kind: 'missing' }
+  | { kind: 'unreadable' };
+
+function readOwnData(input: object, key: string): OwnRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
 function assertConfirmationPolicy(name: string, value: unknown): void {
   if (value === undefined) return;
   if (!CONFIRMATION_POLICIES.includes(value as ConfirmationPolicy)) {
     throw new RangeError(`${name} must be "user-confirm", "auto", or "never"`);
   }
+}
+
+function readPolicyInput(inputs: object, name: string): ConfirmationPolicy | undefined {
+  const read = readOwnData(inputs, name);
+  if (read.kind === 'unreadable') {
+    throw new RangeError(`${name} must be an own data property`);
+  }
+  const value = read.kind === 'data' ? read.value : undefined;
+  assertConfirmationPolicy(name, value);
+  return value as ConfirmationPolicy | undefined;
 }
 
 /**
@@ -71,35 +97,43 @@ function assertConfirmationPolicy(name: string, value: unknown): void {
  * 在进入本函数之前就已出局。
  */
 export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
+  if (inputs === null || typeof inputs !== 'object') {
+    throw new RangeError('arbitration inputs must be an object');
+  }
   // fail-closed：非法 confirmation 字符串（宿主/Agent 运行时脏值）若静默透传，
   // ProposalSession.commit 只把 'user-confirm' 当需确认 → 任意拼写错误都会绕过确认。
-  assertConfirmationPolicy('userPreference', inputs.userPreference);
-  assertConfirmationPolicy('platformPolicy', inputs.platformPolicy);
-  assertConfirmationPolicy('agentRequest', inputs.agentRequest);
+  const userPreference = readPolicyInput(inputs, 'userPreference');
+  const platformPolicy = readPolicyInput(inputs, 'platformPolicy');
+  const agentRequest = readPolicyInput(inputs, 'agentRequest');
+  const lockRead = readOwnData(inputs, 'userLock');
+  if (lockRead.kind === 'unreadable') {
+    throw new RangeError('userLock must be an own data property');
+  }
+  const userLock = lockRead.kind === 'data' ? lockRead.value : undefined;
   const trace: ArbitrationTraceEntry[] = [];
 
   // Level 1: 用户锁定（zone 级硬停）——最高优先级，唯一拒绝层
-  if (inputs.userLock) {
+  if (userLock) {
     trace.push({ level: 'user-lock', outcome: 'deny', detail: 'zone-level user lock is active' });
     return { allowed: false, confirmation: 'user-confirm', decidedBy: 'user-lock', trace };
   }
   trace.push({ level: 'user-lock', outcome: 'skip', detail: 'zone not locked' });
 
   // Level 2: 用户偏好
-  if (inputs.userPreference !== undefined) {
-    return decide(trace, 'user-preference', 'user preference', inputs.userPreference);
+  if (userPreference !== undefined) {
+    return decide(trace, 'user-preference', 'user preference', userPreference);
   }
   trace.push({ level: 'user-preference', outcome: 'skip', detail: 'no user preference set' });
 
   // Level 3: 平台策略（zones/预算）
-  if (inputs.platformPolicy !== undefined) {
-    return decide(trace, 'platform-policy', 'platform policy', inputs.platformPolicy);
+  if (platformPolicy !== undefined) {
+    return decide(trace, 'platform-policy', 'platform policy', platformPolicy);
   }
   trace.push({ level: 'platform-policy', outcome: 'skip', detail: 'no platform policy set' });
 
   // Level 4: Agent 提议
-  if (inputs.agentRequest !== undefined) {
-    return decide(trace, 'agent-proposal', 'agent request', inputs.agentRequest);
+  if (agentRequest !== undefined) {
+    return decide(trace, 'agent-proposal', 'agent request', agentRequest);
   }
   trace.push({ level: 'agent-proposal', outcome: 'skip', detail: 'no agent request set' });
 

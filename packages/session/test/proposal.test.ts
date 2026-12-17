@@ -137,6 +137,36 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(session.stage('z', mkGate(T1, 'pass'), hostile).status).toBe('denied-user-lock');
   });
 
+  it('stage snapshots arbitration requests via own data descriptors without running getters', () => {
+    const { session, events } = newSession();
+    let reads = 0;
+    const accessorRequest: Record<string, unknown> = { agentRequest: 'auto' };
+    Object.defineProperty(accessorRequest, 'userPreference', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'never';
+      },
+    });
+    expect(() =>
+      session.stage('z', mkGate(T1, 'pass'), accessorRequest as unknown as ArbitrationRequest),
+    ).toThrow(RangeError);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+
+    const ignoredLockAccessor: Record<string, unknown> = { agentRequest: 'auto' };
+    Object.defineProperty(ignoredLockAccessor, 'userLock', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return true;
+      },
+    });
+    const staged = session.stage('z', mkGate(T1, 'pass'), ignoredLockAccessor as unknown as ArbitrationRequest);
+    expect(staged.status).toBe('staged');
+    expect(reads).toBe(0);
+  });
+
   it('同一 zone 至多一个 staged：新 stage 使旧 staged aborted（superseded-by-newer）', () => {
     const { session, events } = newSession();
     const first = session.stage('z', mkGate(T1, 'pass'), {});

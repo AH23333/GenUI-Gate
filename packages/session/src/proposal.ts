@@ -4,7 +4,7 @@ import { TxLedger } from '@genui/tx';
 import type { JsonValue } from '@genui/ir';
 import type { TxLedgerEntry } from '@genui/tx';
 import { arbitrate } from './arbitration';
-import type { ArbitrationRequest, ArbitrationResult } from './arbitration';
+import type { ArbitrationRequest, ArbitrationResult, ConfirmationPolicy } from './arbitration';
 import { diffTrees } from './diff';
 import type {
   AbortResult,
@@ -28,6 +28,41 @@ interface ZoneState {
   /** ring 内当前 applied 快照的下标；无快照时为 -1（v2 §10：仅 commit 边界快照） */
   cursor: number;
   inflight: AbortToken[];
+}
+
+type RequestRead =
+  | { kind: 'data'; value: unknown }
+  | { kind: 'missing' }
+  | { kind: 'unreadable' };
+
+function readRequestField(request: object, key: string): RequestRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(request, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
+function snapshotArbitrationRequest(request: ArbitrationRequest): ArbitrationRequest {
+  if (request === null || typeof request !== 'object') return {};
+  const snapshot: {
+    userPreference?: ConfirmationPolicy;
+    platformPolicy?: ConfirmationPolicy;
+    agentRequest?: ConfirmationPolicy;
+  } = {};
+  for (const key of ['userPreference', 'platformPolicy', 'agentRequest'] as const) {
+    const read = readRequestField(request, key);
+    if (read.kind === 'unreadable') {
+      throw new RangeError(`arbitration request.${key} must be an own data property`);
+    }
+    if (read.kind === 'data' && read.value !== undefined) {
+      snapshot[key] = read.value as ConfirmationPolicy;
+    }
+  }
+  return snapshot;
 }
 
 /** 仲裁轨迹 → gate TraceEntry（v2 §9.2「结果进 trace」：统一由 trace 渲染，禁 LLM 解释） */
@@ -104,7 +139,7 @@ export class ProposalSession {
     assertZone(zone);
     const state = this.zoneState(zone);
     // Session 锁状态后置展开 = 权威来源：宿主无法经 request 覆盖 lock（防御性，TS 类型已挡、JS 宿主也挡）
-    const arbitration = arbitrate({ ...request, userLock: state.locked });
+    const arbitration = arbitrate({ ...snapshotArbitrationRequest(request), userLock: state.locked });
 
     if (!arbitration.allowed) {
       this.emit({ kind: 'stage-denied', zone, reason: 'user-lock', seq: this.nextSeq });
