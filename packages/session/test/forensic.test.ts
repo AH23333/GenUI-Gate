@@ -183,6 +183,20 @@ describe('forensic ledger (方向清单⑤)', () => {
     expect(h.session.forensicLedger()!.length).toBe(first.length);
   });
 
+  it('mutating exported ledger entry fields does not corrupt the session chain', () => {
+    const h = newForensicSession();
+    runFullScript(h);
+    const before = h.session.forensicLedger()!;
+    const original = { kind: before[0]!.kind, seq: before[0]!.seq, hash: before[0]!.hash };
+    const exported = before as unknown as Array<{ kind: string; seq: number; hash: string }>;
+    exported[0]!.kind = 'forged';
+    exported[0]!.seq = 999;
+    exported[0]!.hash = 'deadbeef';
+    const after = h.session.forensicLedger()!;
+    expect(after[0]).toMatchObject(original);
+    expect(inspectLedger(after).status).toBe('ok');
+  });
+
   it('records the event even when the onEvent observer throws', () => {
     const events: SessionEvent[] = [];
     let calls = 0;

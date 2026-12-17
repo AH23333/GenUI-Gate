@@ -118,6 +118,37 @@ describe('TxLedger 副本语义', () => {
     }).toThrow(TypeError);
     expect(ledger.getEntries()[0]!.payload).toEqual({ action: 'stage', nested: { n: 1 } });
   });
+
+  it('mutating returned append/getEntries entry objects does not corrupt the ledger', () => {
+    const ledger = new TxLedger();
+    const appended = ledger.append('op', { i: 0 }) as { seq: number; kind: string; prevHash: string; hash: string };
+    const originalHash = ledger.tip();
+    appended.kind = 'forged';
+    appended.seq = 99;
+    appended.hash = 'deadbeef';
+    expect(ledger.getEntries()[0]!.kind).toBe('op');
+    expect(ledger.getEntries()[0]!.seq).toBe(1);
+    expect(ledger.tip()).toBe(originalHash);
+    expect(ledger.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+
+    const exported = ledger.getEntries() as unknown as Array<{
+      seq: number;
+      kind: string;
+      prevHash: string;
+      hash: string;
+    }>;
+    exported[0]!.kind = 'forged-again';
+    exported[0]!.prevHash = 'broken';
+    exported[0]!.seq = 7;
+    exported[0]!.hash = 'deadbeef';
+    expect(ledger.getEntries()[0]).toMatchObject({
+      seq: 1,
+      kind: 'op',
+      prevHash: '',
+      hash: originalHash,
+    });
+    expect(ledger.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
 });
 
 describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () => {

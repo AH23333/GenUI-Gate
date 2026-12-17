@@ -204,11 +204,13 @@ export class TxLedger {
     const pending = { seq: this.entries.length + 1, kind, payload: snapshot, prevHash: this.tip() };
     const entry: TxLedgerEntry = { ...pending, hash: entryHash(pending) };
     this.entries.push(entry);
-    return entry;
+    // 返回浅拷贝：调用方改 entry 字段不能触碰账本内部条目。
+    return { ...entry };
   }
 
   getEntries(): readonly TxLedgerEntry[] {
-    return [...this.entries];
+    // 每次导出新数组 + 新条目对象；payload 本身已冻结（append）或按收养契约共享。
+    return this.entries.map((entry) => ({ ...entry }));
   }
 
   verify(): ChainVerification {
