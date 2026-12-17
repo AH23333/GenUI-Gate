@@ -209,7 +209,7 @@ function parseCaptureArgs(args: readonly string[]): ParsedCapture {
       i += 2;
       continue;
     }
-    if (arg.startsWith('--')) {
+    if (arg.startsWith('-')) {
       return { ok: false, error: `capture: unknown flag "${arg}"` };
     }
     if (file !== undefined) {

@@ -395,6 +395,20 @@ describe('corpus capture CLI', () => {
     }
   });
 
+  it('rejects unknown single-dash capture options instead of treating them as the input file', () => {
+    const cases: string[][] = [
+      ['capture', '-x', '--name', 'x', '--license', 'MIT'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license', 'MIT', '-x'],
+    ];
+    for (const args of cases) {
+      const t = captureIo(CAPTURE_SPEC);
+      const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, args);
+      expect(code, args.join(' ')).toBe(1);
+      expect(t.err.join(''), args.join(' ')).toContain('unknown flag "-x"');
+      expect(t.writes.size, args.join(' ')).toBe(0);
+    }
+  });
+
   it('strips terminal control characters from input-derived output', () => {
     const t = makeIo();
     t.files.set(
