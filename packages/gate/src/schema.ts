@@ -55,7 +55,11 @@ const ALLOWED_KEYWORDS = new Set([
 const SCHEMA_TYPES = new Set<SchemaType>(['object', 'array', 'string', 'number', 'boolean', 'null']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  // Manifests are plain JSON data: Object.keys only sees own keys, so a custom
+  // prototype could hide keywords/propsSchema from the closed keyword check.
+  return proto === Object.prototype || proto === null;
 }
 
 function checkEnumKeyword(value: unknown, path: string, errors: string[]): void {
@@ -148,6 +152,9 @@ export function schemaShapeErrors(schema: JsonSchemaSubset): string[] {
 
 export function validateCatalog(catalog: Catalog): void {
   const errors: string[] = [];
+  if (!isPlainObject(catalog)) {
+    throw new SchemaManifestError('invalid catalog manifest: catalog must be a plain object');
+  }
   for (const componentId of Object.keys(catalog)) {
     const entry = catalog[componentId];
     if (!isPlainObject(entry)) {

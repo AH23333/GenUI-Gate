@@ -108,6 +108,18 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     expect(() => validateCatalog({ AlsoBad: 'nope' as never })).toThrow(/entry must be an object/);
   });
 
+  it('rejects custom-prototype catalog, entry, and schema objects', () => {
+    const inheritedSchema = Object.create({ type: 'string' }) as JsonSchemaSubset;
+    expect(schemaShapeErrors(inheritedSchema).length).toBeGreaterThan(0);
+    const inheritedCatalog = Object.create({ Gadget: { propsSchema: { type: 'string' } } }) as Catalog;
+    expect(() => validateCatalog(inheritedCatalog)).toThrow(SchemaManifestError);
+    const inheritedEntry = Object.create({ propsSchema: { type: 'string' } });
+    expect(() => validateCatalog({ Gadget: inheritedEntry as never })).toThrow(SchemaManifestError);
+    expect(() =>
+      validateCatalog({ Gadget: { propsSchema: Object.create({ type: 'string' }) as never } }),
+    ).toThrow(SchemaManifestError);
+  });
+
   it('validateProps stays fail-safe on an unvalidated overly deep schema (no stack overflow)', () => {
     let schema: JsonSchemaSubset = { type: 'string' };
     for (let i = 0; i < MAX_SCHEMA_DEPTH * 20; i++) {
