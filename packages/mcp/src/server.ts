@@ -380,7 +380,7 @@ function handleHelloCall(
   if (
     !Array.isArray(rawVersions) ||
     rawVersions.length === 0 ||
-    rawVersions.some((version) => typeof version !== 'string' || version === '')
+    Array.from(rawVersions).some((version) => typeof version !== 'string' || version === '')
   ) {
     return errorResponse(
       id,

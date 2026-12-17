@@ -211,6 +211,29 @@ describe('handleMcpLine: other methods', () => {
     ).toBe(-32602);
   });
 
+  it('rejects sparse protocolVersions arrays instead of negotiating past holes', () => {
+    const sparse: unknown[] = [];
+    sparse[1] = '0.1';
+    const hello = handleMcpMessage(
+      { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: sparse } } },
+      stubDeps,
+    );
+    const invalid = expectError(hello);
+    expect(invalid.error.code).toBe(-32602);
+    expect(invalid.error.message).toContain('protocolVersions');
+
+    const sparseOnly: unknown[] = [];
+    sparseOnly[1] = '0.2';
+    const unsupported = expectError(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: sparseOnly } } },
+        stubDeps,
+      ),
+    );
+    expect(unsupported.error.code).toBe(-32602);
+    expect(unsupported.error.message).toContain('protocolVersions');
+  });
+
   it('rejects unknown request methods with -32601', () => {
     const res = expectError(send({ jsonrpc: '2.0', id: 3, method: 'resources/list' }));
     expect(res.id).toBe(3);
