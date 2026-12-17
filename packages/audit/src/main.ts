@@ -18,8 +18,9 @@ const code = runCli(
   {
     size: (path) => statSync(path).size,
     read: (path) => readFileSync(path, 'utf8'),
-    write: (path, text) => {
-      writeFileSync(path, text, 'utf8');
+    write: (path, text, mode) => {
+      if (mode === undefined) writeFileSync(path, text, 'utf8');
+      else writeFileSync(path, text, { encoding: 'utf8', mode });
     },
     exists: (path) => existsSync(path),
     remove: (path) => {

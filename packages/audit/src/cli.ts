@@ -121,7 +121,8 @@ Subcommands:
 export interface CliIo {
   size(path: string): number;
   read(path: string): string;
-  write(path: string, text: string): void;
+  /** Optional POSIX creation mode (e.g. 0o600 for a private signing key); omitted = runtime default. */
+  write(path: string, text: string, mode?: number): void;
   stdout(text: string): void;
   stderr(text: string): void;
   /** Optional existence probe (keygen refuses to overwrite key files when provided). */
@@ -422,7 +423,9 @@ function runKeygen(argv: string[], io: CliIo): number {
   const pair = generateAttestationKeyPair();
   let signingWritten = false;
   try {
-    io.write(signingPath, pair.privateKeyPem);
+    // The signing key is the capability itself: create it owner-only (0600)
+    // instead of inheriting the process umask (typically 0644, world-readable).
+    io.write(signingPath, pair.privateKeyPem, 0o600);
     signingWritten = true;
     io.write(verifyingPath, pair.publicKeyPem);
   } catch (error) {

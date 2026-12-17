@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,12 +22,13 @@ class RecordingIo implements CliIo {
   readonly out: string[] = [];
   readonly err: string[] = [];
   readonly writes: Array<{ path: string; text: string }> = [];
+  readonly writeModes: Array<number | undefined> = [];
   readonly removed: string[] = [];
   sizeImpl: (path: string) => number = () => 0;
   readImpl: (path: string) => string = () => {
     throw new Error('not configured');
   };
-  writeImpl: (path: string, text: string) => void = () => {};
+  writeImpl: (path: string, text: string, mode?: number) => void = () => {};
   existsImpl: (path: string) => boolean = () => false;
   removeImpl: (path: string) => void = () => {};
 
@@ -39,9 +40,10 @@ class RecordingIo implements CliIo {
     return this.readImpl(path);
   }
 
-  write(path: string, text: string): void {
+  write(path: string, text: string, mode?: number): void {
     this.writes.push({ path, text });
-    this.writeImpl(path, text);
+    this.writeModes.push(mode);
+    this.writeImpl(path, text, mode);
   }
 
   exists(path: string): boolean {
@@ -362,6 +364,9 @@ describe('genui-audit bin (integration)', () => {
     try {
       expect(runBin(['keygen', keyDir]).status).toBe(0);
       expect(runBin(['keygen', wrongKeyDir]).status).toBe(0);
+      if (process.platform !== 'win32') {
+        expect(statSync(join(keyDir, 'genui-signing.pem')).mode & 0o777).toBe(0o600);
+      }
 
       const signed = runBin([
         '--attest', join(keyDir, 'genui-signing.pem'),
@@ -529,6 +534,7 @@ describe('keygen and verify (CLI core)', () => {
     const io = new RecordingIo();
     expect(runCli(['keygen'], io, 'v-test')).toBe(0);
     expect(io.writes.map((w) => w.path).sort()).toEqual(['genui-signing.pem', 'genui-verifying.pem']);
+    expect(io.writeModes).toEqual([0o600, undefined]);
     expect(io.writes[0]!.text).toContain('PRIVATE KEY');
     expect(io.writes[1]!.text).toContain('PUBLIC KEY');
     expect(io.out[0]).toContain('wrote signing key: genui-signing.pem');
