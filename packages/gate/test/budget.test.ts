@@ -124,6 +124,12 @@ describe('aggregate (verdict projection, all four actions)', () => {
     trace.push(entry('transform', 'warn'));
     expect(aggregate(trace)).toBe('transform');
   });
+
+  it('fails closed to block on unknown or prototype-chain action names', () => {
+    expect(aggregate([entry('pass', 'info'), { ...entry('pass', 'info'), action: 'toString' as VerdictAction }])).toBe('block');
+    expect(aggregate([entry('pass', 'info'), { ...entry('pass', 'info'), action: 'bogus' as VerdictAction }])).toBe('block');
+    expect(aggregate([entry('pass', 'info'), { ...entry('pass', 'info'), action: 42 as unknown as VerdictAction }])).toBe('block');
+  });
 });
 
 describe('isValidVerdictCombo (severity x action legality matrix, v2 §6.2)', () => {
@@ -156,6 +162,13 @@ describe('isValidVerdictCombo (severity x action legality matrix, v2 §6.2)', ()
     ];
     for (const [severity, action] of illegal) {
       expect(isValidVerdictCombo(severity, action)).toBe(false);
+    }
+  });
+
+  it('returns false for unknown or prototype-chain severities without throwing', () => {
+    for (const severity of ['toString', 'constructor', '__proto__', 'bogus']) {
+      expect(isValidVerdictCombo(severity as Severity, 'pass')).toBe(false);
+      expect(isValidVerdictCombo(severity as Severity, 'block')).toBe(false);
     }
   });
 });

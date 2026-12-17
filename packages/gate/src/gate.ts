@@ -16,8 +16,11 @@ const ACTION_RANK: Record<VerdictAction, number> = {
 export function aggregate(trace: TraceEntry[]): VerdictAction {
   let verdict: VerdictAction = 'pass';
   for (const entry of trace) {
-    if (ACTION_RANK[entry.action] > ACTION_RANK[verdict]) {
-      verdict = entry.action;
+    const action: unknown = entry.action;
+    // Unknown actions must not disappear via prototype lookup / NaN comparison.
+    if (typeof action !== 'string' || !Object.hasOwn(ACTION_RANK, action)) return 'block';
+    if (ACTION_RANK[action as VerdictAction] > ACTION_RANK[verdict]) {
+      verdict = action as VerdictAction;
     }
   }
   return verdict;
@@ -31,6 +34,7 @@ const LEGAL_COMBOS: Record<Severity, ReadonlySet<VerdictAction>> = {
 };
 
 export function isValidVerdictCombo(severity: Severity, action: VerdictAction): boolean {
+  if (typeof severity !== 'string' || !Object.hasOwn(LEGAL_COMBOS, severity)) return false;
   return LEGAL_COMBOS[severity].has(action);
 }
 
