@@ -14,9 +14,38 @@ const ACTION_RANK: Record<VerdictAction, number> = {
 };
 
 export function aggregate(trace: TraceEntry[]): VerdictAction {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(trace);
+  } catch {
+    return 'block';
+  }
+  if (!isArray) return 'block';
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(trace, 'length');
+  } catch {
+    return 'block';
+  }
+  const length = lengthDescriptor !== undefined && 'value' in lengthDescriptor ? lengthDescriptor.value : undefined;
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return 'block';
+
   let verdict: VerdictAction = 'pass';
-  for (const entry of trace) {
-    const action: unknown = entry.action;
+  for (let i = 0; i < length; i += 1) {
+    let entryDescriptor: PropertyDescriptor | undefined;
+    let actionDescriptor: PropertyDescriptor | undefined;
+    try {
+      entryDescriptor = Object.getOwnPropertyDescriptor(trace, String(i));
+      if (entryDescriptor === undefined || !('value' in entryDescriptor)) return 'block';
+      const entry: unknown = entryDescriptor.value;
+      if (typeof entry !== 'object' || entry === null) return 'block';
+      // 只读自有数据描述符：访问器/revoked Proxy 不能执行 getter，也不能 fail-open。
+      actionDescriptor = Object.getOwnPropertyDescriptor(entry, 'action');
+    } catch {
+      return 'block';
+    }
+    if (actionDescriptor === undefined || !('value' in actionDescriptor)) return 'block';
+    const action: unknown = actionDescriptor.value;
     // Unknown actions must not disappear via prototype lookup / NaN comparison.
     if (typeof action !== 'string' || !Object.hasOwn(ACTION_RANK, action)) return 'block';
     if (ACTION_RANK[action as VerdictAction] > ACTION_RANK[verdict]) {

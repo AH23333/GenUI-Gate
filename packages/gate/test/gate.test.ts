@@ -136,6 +136,31 @@ describe('aggregate', () => {
     expect(aggregate([entries[0]!, entries[2]!])).toBe('transform');
     expect(aggregate([entries[2]!])).toBe('pass');
   });
+
+  it('fails closed to block on accessor or revoked-proxy trace entries without running getters', () => {
+    let reads = 0;
+    const accessorEntry = { ruleId: 'a', severity: 'info', nodePath: '', message: '' } as TraceEntry;
+    Object.defineProperty(accessorEntry, 'action', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'pass';
+      },
+    });
+    expect(aggregate([accessorEntry])).toBe('block');
+
+    const revokedTrace = Proxy.revocable([], {});
+    revokedTrace.revoke();
+    expect(aggregate(revokedTrace.proxy as unknown as TraceEntry[])).toBe('block');
+
+    const revokedEntry = Proxy.revocable(
+      { ruleId: 'b', severity: 'info', action: 'pass', nodePath: '', message: '' },
+      {},
+    );
+    revokedEntry.revoke();
+    expect(aggregate([revokedEntry.proxy as unknown as TraceEntry])).toBe('block');
+    expect(reads).toBe(0);
+  });
 });
 
 describe('gate property tests', () => {
