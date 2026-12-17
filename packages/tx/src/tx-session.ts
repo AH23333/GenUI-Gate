@@ -446,6 +446,16 @@ export class TxSession {
                 `ledger entry ${seq} (revert): no pending commit-atomic undo matching ${JSON.stringify(txId)}`,
               );
             }
+            const actionIndex = requireInt(payload, 'actionIndex', seq);
+            if (actionIndex !== pendingAtomic.remaining - 1) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert): actionIndex ${actionIndex} does not match the atomic undo position`,
+              );
+            }
+            const kind = requireString(payload, 'actionKind', seq);
+            if (kind !== pendingAtomic.kinds[actionIndex]) {
+              throw new RangeError(`ledger entry ${seq} (revert): actionKind mismatch at index ${actionIndex}`);
+            }
             pendingAtomic.remaining -= 1;
             if (pendingAtomic.remaining <= 0) pendingAtomic = null;
             break;

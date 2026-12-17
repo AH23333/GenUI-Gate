@@ -753,6 +753,38 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'no pending commit-atomic undo',
     },
     {
+      name: 'revert commit-atomic 原子位置失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert', {
+          txId: 't1',
+          unitType: 'batch',
+          actionKind: 'b0',
+          actionIndex: 0,
+          reason: 'commit-atomic',
+          step: 1,
+        });
+      },
+      message: 'does not match the atomic undo position',
+    },
+    {
+      name: 'revert commit-atomic actionKind 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert', {
+          txId: 't1',
+          unitType: 'batch',
+          actionKind: 'b0',
+          actionIndex: 1,
+          reason: 'commit-atomic',
+          step: 1,
+        });
+      },
+      message: 'actionKind mismatch at index 1',
+    },
+    {
       name: 'revert-failed 原子位置失配',
       build: (ledger) => {
         ledger.append('stage', STAGE_BATCH);
