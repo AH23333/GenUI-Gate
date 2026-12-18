@@ -129,6 +129,14 @@ describe('checkBudget', () => {
     expect(() => checkBudget(ir, hostile as never)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('rejects unknown keys and array budgets instead of silently ignoring typos', () => {
+    const ir = node('n1', { text: 'ok' });
+    expect(() => checkBudget(ir, { ...DEFAULT_BUDGETS, maxTextLenght: 1 } as never)).toThrow(
+      /unknown key "maxTextLenght"/,
+    );
+    expect(() => checkBudget(ir, Object.assign([], DEFAULT_BUDGETS) as never)).toThrow(RangeError);
+  });
 });
 
 describe('aggregate (verdict projection, all four actions)', () => {
