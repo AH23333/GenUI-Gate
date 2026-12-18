@@ -265,6 +265,11 @@ function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEnt
   for (const key of MANIFEST_STRING_KEYS) {
     if (typeof copy[key] !== 'string') throw new RangeError(`${label}.${key} must be a string`);
   }
+  if (!SPECIMEN_ID_RE.test(copy.id as string)) {
+    throw new RangeError(
+      `${label}.id must be a single safe path segment ([A-Za-z0-9][A-Za-z0-9._-]*): ${JSON.stringify(copy.id)}`,
+    );
+  }
   readSourceKind(copy.sourceKind, label);
   for (const key of MANIFEST_COUNT_KEYS) {
     const field = copy[key];
@@ -316,9 +321,17 @@ function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
     throw new RangeError('corpus manifest.specimenCount must equal specimens.length');
   }
   const specimens: CorpusManifestEntry[] = [];
+  const seenIds = new Set<string>();
   for (let index = 0; index < length; index += 1) {
     const raw = readOwnField(rawSpecimens, String(index), 'corpus manifest.specimens');
-    specimens.push(snapshotManifestEntry(raw, `corpus manifest.specimens[${index}]`));
+    const entry = snapshotManifestEntry(raw, `corpus manifest.specimens[${index}]`);
+    if (seenIds.has(entry.id)) {
+      throw new RangeError(
+        `corpus manifest.specimens[${index}].id is a duplicate: ${JSON.stringify(entry.id)}`,
+      );
+    }
+    seenIds.add(entry.id);
+    specimens.push(entry);
   }
   return { version: 1, specimenCount, specimens };
 }

@@ -281,6 +281,21 @@ describe('corpus manifest', () => {
     ).toThrow(/must be an object/);
   });
 
+  it('rejects manifest entries whose ids are unsafe path segments or duplicated', () => {
+    const manifest = buildManifest(specimens);
+    const entry = manifest.specimens[0]!;
+    for (const id of ['', '../escape', 'nested/id', '..', '.hidden']) {
+      expect(
+        () => renderManifestJson({ version: 1, specimenCount: 1, specimens: [{ ...entry, id }] }),
+        id,
+      ).toThrow(/safe path segment/);
+    }
+    const second = manifest.specimens[1]!;
+    expect(() =>
+      renderManifestJson({ version: 1, specimenCount: 2, specimens: [entry, { ...second, id: entry.id }] }),
+    ).toThrow(/duplicate/);
+  });
+
   it('rejects manifests with malformed field types or inconsistent counts', () => {
     const manifest = buildManifest(specimens);
     const entry = manifest.specimens[0]!;
