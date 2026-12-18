@@ -351,6 +351,34 @@ function resolveMapType(entry: SourceFile, mapName: string): Type {
   return mapType;
 }
 
+function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
+  const read = (key: keyof GenerateOptions): unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(options as object, key);
+    } catch {
+      throw new RangeError(`catalog options.${key} must be an own data property`);
+    }
+    if (descriptor === undefined) return undefined;
+    if (!('value' in descriptor)) {
+      throw new RangeError(`catalog options.${key} must be an own data property`);
+    }
+    return descriptor.value;
+  };
+  const entryPath = read('entryPath');
+  const source = read('source');
+  const mapName = read('mapName');
+  const strict = read('strict');
+  const tsconfigPath = read('tsconfigPath');
+  return {
+    ...(entryPath !== undefined ? { entryPath: entryPath as string } : {}),
+    ...(source !== undefined ? { source: source as string } : {}),
+    ...(mapName !== undefined ? { mapName: mapName as string } : {}),
+    ...(strict !== undefined ? { strict: strict as boolean } : {}),
+    ...(tsconfigPath !== undefined ? { tsconfigPath: tsconfigPath as string } : {}),
+  };
+}
+
 function createProject(options: GenerateOptions): Project {
   if (options.tsconfigPath !== undefined) {
     const tsconfig = resolve(options.tsconfigPath);
@@ -382,10 +410,11 @@ function loadEntryFile(project: Project, options: GenerateOptions): SourceFile {
 }
 
 export function generateCatalog(options: GenerateOptions): GenerateResult {
-  const mapName = options.mapName ?? DEFAULT_MAP_NAME;
-  const strict = options.strict ?? true;
-  const project = createProject(options);
-  const entry = loadEntryFile(project, options);
+  const safeOptions = snapshotGenerateOptions(options);
+  const mapName = safeOptions.mapName ?? DEFAULT_MAP_NAME;
+  const strict = safeOptions.strict ?? true;
+  const project = createProject(safeOptions);
+  const entry = loadEntryFile(project, safeOptions);
   const mapType = resolveMapType(entry, mapName);
   const symbols = mapType.getProperties();
   if (symbols.length === 0) {
