@@ -364,6 +364,85 @@ describe('applyFixes', () => {
     expect(revokedResult.trace[0]).toMatchObject({ action: 'block' });
     expect(reads).toBe(0);
   });
+
+  it('degrades hostile fix requests and fixer maps without running getters', () => {
+    let reads = 0;
+    const hostileFixers: Record<string, unknown> = {};
+    Object.defineProperty(hostileFixers, 'ensureLabel', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return FIXERS['ensureLabel'];
+      },
+    });
+    const getterFixerResult = applyFixes(
+      root,
+      [request({ nodePath: '<root>', fixer: 'ensureLabel' })],
+      hostileFixers as unknown as typeof FIXERS,
+    );
+    expect(getterFixerResult.applied).toBe(0);
+    expect(getterFixerResult.ir).toBe(root);
+    expect(getterFixerResult.trace[0]).toMatchObject({
+      ruleId: 'test.needs-label',
+      severity: 'error',
+      action: 'block',
+    });
+    expect(getterFixerResult.trace[0]!.message).toContain('unknown fixer "ensureLabel"');
+
+    const { proxy: revokedFixers, revoke: revokeFixers } = Proxy.revocable({}, {});
+    revokeFixers();
+    const revokedFixerResult = applyFixes(
+      root,
+      [request({ nodePath: '<root>', fixer: 'ensureLabel' })],
+      revokedFixers as unknown as typeof FIXERS,
+    );
+    expect(revokedFixerResult.applied).toBe(0);
+    expect(revokedFixerResult.trace[0]).toMatchObject({ action: 'block' });
+
+    const getterRequests = [request({ nodePath: '<root>', fixer: 'ensureLabel' })];
+    Object.defineProperty(getterRequests, '0', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        reads += 1;
+        return request({ nodePath: '<root>', fixer: 'ensureLabel' });
+      },
+    });
+    const requestArrayResult = applyFixes(root, getterRequests as unknown as FixRequest[], FIXERS);
+    expect(requestArrayResult.applied).toBe(0);
+    expect(requestArrayResult.ir).toBe(root);
+    expect(
+      requestArrayResult.trace.some(
+        (entry) =>
+          entry.ruleId === 'fix.unreadable-request' && entry.severity === 'error' && entry.action === 'block',
+      ),
+    ).toBe(true);
+
+    const hostileRequest = { ...request({ nodePath: '<root>', fixer: 'ensureLabel' }) };
+    Object.defineProperty(hostileRequest, 'fixer', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'ensureLabel';
+      },
+    });
+    const requestFieldResult = applyFixes(root, [hostileRequest as unknown as FixRequest], FIXERS);
+    expect(requestFieldResult.applied).toBe(0);
+    expect(
+      requestFieldResult.trace.some((entry) => entry.ruleId === 'fix.unreadable-request' && entry.action === 'block'),
+    ).toBe(true);
+
+    const { proxy: revokedRequests, revoke: revokeRequests } = Proxy.revocable([], {});
+    revokeRequests();
+    const revokedRequestResult = applyFixes(root, revokedRequests as unknown as FixRequest[], FIXERS);
+    expect(revokedRequestResult.applied).toBe(0);
+    expect(
+      revokedRequestResult.trace.some(
+        (entry) => entry.ruleId === 'fix.unreadable-request' && entry.action === 'block',
+      ),
+    ).toBe(true);
+    expect(reads).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------

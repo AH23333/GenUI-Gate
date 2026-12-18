@@ -180,6 +180,60 @@ function degrade(request: FixRequest, reason: string): TraceEntry {
   };
 }
 
+const FIX_REQUEST_KEYS = ['ruleId', 'severity', 'nodePath', 'fixer', 'message'] as const;
+
+function snapshotFixRequests(raw: unknown): FixRequest[] | null {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) return null;
+  const lengthRead = readOwnField(raw as object, 'length');
+  if (
+    !lengthRead.ok ||
+    !lengthRead.present ||
+    typeof lengthRead.value !== 'number' ||
+    !Number.isSafeInteger(lengthRead.value) ||
+    lengthRead.value < 0
+  ) {
+    return null;
+  }
+  const requests: FixRequest[] = [];
+  for (let i = 0; i < lengthRead.value; i++) {
+    const itemRead = readOwnField(raw as object, String(i));
+    if (!itemRead.ok || !itemRead.present) return null;
+    const value = itemRead.value;
+    if (typeof value !== 'object' || value === null) return null;
+    const copy: Record<string, unknown> = {};
+    for (const key of FIX_REQUEST_KEYS) {
+      const fieldRead = readOwnField(value, key);
+      if (!fieldRead.ok || !fieldRead.present) return null;
+      copy[key] = fieldRead.value;
+    }
+    requests.push(copy as unknown as FixRequest);
+  }
+  return requests;
+}
+
+function readOwnFixer(fixers: unknown, name: string): Fixer | undefined {
+  if (typeof fixers !== 'object' || fixers === null) return undefined;
+  const read = readOwnField(fixers, name);
+  if (!read.ok || !read.present) return undefined;
+  return typeof read.value === 'function' ? (read.value as Fixer) : undefined;
+}
+
+function unreadableRequestTrace(): TraceEntry {
+  return {
+    ruleId: 'fix.unreadable-request',
+    severity: 'error',
+    action: 'block',
+    nodePath: '<root>',
+    message: 'fix requests are unreadable (own data descriptors required)',
+  };
+}
+
 /**
  * 应用 fix 链（v2 §6.1 fix 阶段 / §6.4 / §6.6）。
  * 逐请求串行应用；任何失败（未知修复器、路径失效、修复器拒绝、路径过深）
@@ -195,8 +249,12 @@ export function applyFixes(
   fixers: Readonly<Record<string, Fixer>>,
 ): FixResult {
   const trace: TraceEntry[] = [];
-  if (requests.length > MAX_FIX_CHAIN) {
-    for (const request of requests) {
+  const safeRequests = snapshotFixRequests(requests);
+  if (safeRequests === null) {
+    return { ir: root, trace: [unreadableRequestTrace()], applied: 0 };
+  }
+  if (safeRequests.length > MAX_FIX_CHAIN) {
+    for (const request of safeRequests) {
       trace.push(degrade(request, `fix chain exceeded ${MAX_FIX_CHAIN} applications, all fixes rejected`));
     }
     return { ir: root, trace, applied: 0 };
@@ -204,8 +262,8 @@ export function applyFixes(
   let ir = root;
   let applied = 0;
 
-  for (const request of requests) {
-    const fixer = Object.hasOwn(fixers, request.fixer) ? fixers[request.fixer] : undefined;
+  for (const request of safeRequests) {
+    const fixer = readOwnFixer(fixers, request.fixer);
     if (typeof fixer !== 'function') {
       trace.push(degrade(request, `unknown fixer "${request.fixer}"`));
       continue;
