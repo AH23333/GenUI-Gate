@@ -431,6 +431,9 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       expectedRuleIds.push(rulesDescriptor.value);
     }
     const id = stringField('id');
+    if (!/^[A-Za-z0-9._-]+$/.test(id) || id === '.' || id === '..') {
+      throw new RangeError(`bench: tasks[${i}].id must be a safe file-name segment`);
+    }
     if (seenIds.has(id)) {
       throw new RangeError(`duplicate bench task id "${id}"`);
     }

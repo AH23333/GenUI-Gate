@@ -542,6 +542,15 @@ describe('bench scoring hostile descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('scoreRepair rejects task ids that are not a single safe file-name segment', () => {
+    const original = CORPUS[0]!;
+    for (const id of ['', '.', '..', '../escape', 'nested/id', 'nested\\id']) {
+      expect(() => scoreRepair({ ...original, id }, original.referenceRepair), id).toThrow(
+        /task\.id must be a safe file-name segment/,
+      );
+    }
+  });
+
   it('scoreCorpus rejects duplicate task ids before scoring any duplicate', () => {
     const original = CORPUS[0]!;
     const duplicate = { ...original };

@@ -235,6 +235,10 @@ function assertKnownTaskKeys(task: unknown): void {
 
 function snapshotBenchTask(task: unknown): BenchTask {
   assertKnownTaskKeys(task);
+  const id = readTaskString(task, 'id');
+  if (!/^[A-Za-z0-9._-]+$/.test(id) || id === '.' || id === '..') {
+    throw new RangeError('bench task.id must be a safe file-name segment');
+  }
   const category = readTaskString(task, 'category');
   if (!(CATEGORY_ORDER as readonly string[]).includes(category)) {
     throw new RangeError('bench task.category must be a valid BenchCategory');
@@ -244,7 +248,7 @@ function snapshotBenchTask(task: unknown): BenchTask {
     throw new RangeError('bench task.expectedVerdict must be a valid VerdictAction');
   }
   return {
-    id: readTaskString(task, 'id'),
+    id,
     category: category as BenchCategory,
     prompt: readTaskString(task, 'prompt'),
     seedSpec: readTaskString(task, 'seedSpec'),

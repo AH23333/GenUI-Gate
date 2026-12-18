@@ -398,6 +398,21 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(() => runBenchCli(['--help'], arrayIo, VERSION)).toThrow(/io must be an object/);
   });
 
+  it('rejects unsafe task ids before reading submission files or listing them', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    for (const id of ['', '.', '..', '../escape', 'nested/id', 'nested\\id']) {
+      expect(
+        () => runBenchCli(['--dir', 'submissions'], io, VERSION, [{ ...original, id }]),
+        `--dir ${id}`,
+      ).toThrow(/id must be a safe file-name segment/);
+      expect(
+        () => runBenchCli(['--list'], io, VERSION, [{ ...original, id }]),
+        `--list ${id}`,
+      ).toThrow(/id must be a safe file-name segment/);
+    }
+  });
+
   it('rejects duplicate task ids in CLI tasks before listing or self-testing them', () => {
     const { io } = makeIo();
     const original = CORPUS[0]!;
