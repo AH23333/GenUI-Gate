@@ -151,7 +151,7 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   if (isArray) throw new RangeError('arbitration must be an object');
   let ownKeys: string[];
   try {
-    ownKeys = Object.keys(value);
+    ownKeys = Object.getOwnPropertyNames(value);
   } catch {
     throw new RangeError('arbitration keys are not readable');
   }
@@ -326,7 +326,7 @@ export class GateSurfaceController implements SurfaceController {
     if (optionsIsArray) throw new TypeError('options must be an object');
     let optionKeys: string[];
     try {
-      optionKeys = Object.keys(options);
+      optionKeys = Object.getOwnPropertyNames(options);
     } catch {
       throw new RangeError('options keys are not readable');
     }

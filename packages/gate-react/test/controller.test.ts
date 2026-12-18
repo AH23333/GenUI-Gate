@@ -136,6 +136,25 @@ describe('constructor', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects non-enumerable unknown option and arbitration keys', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    const hiddenOptions: Record<string, unknown> = { ...base };
+    Object.defineProperty(hiddenOptions, 'autoComit', { value: true, enumerable: false });
+    expect(() => new GateSurfaceController(hiddenOptions as unknown as GateSurfaceOptions)).toThrow(
+      /unknown key "autoComit"/,
+    );
+    const hiddenArbitration: Record<string, unknown> = { platformPolicy: 'auto' };
+    Object.defineProperty(hiddenArbitration, 'userPrefernce', { value: 'never', enumerable: false });
+    expect(
+      () =>
+        new GateSurfaceController({
+          ...base,
+          arbitration: hiddenArbitration as unknown as ArbitrationRequest,
+        }),
+    ).toThrow(/unknown key "userPrefernce"/);
+  });
+
   it('rejects array options instead of reading named fields off an array', () => {
     const session = new ProposalSession();
     const base = { zone: 'main', session, evaluate: specEvaluate };
