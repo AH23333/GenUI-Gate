@@ -559,4 +559,26 @@ describe('corpus loader descriptor boundaries', () => {
     expect(reads).toBe(0);
     expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
   });
+
+  it('validates io.list results via own descriptors without running getters', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
+    let reads = 0;
+    const hostileList = [] as string[];
+    Object.defineProperty(hostileList, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'alpha.json';
+      },
+    });
+    hostileList.length = 1;
+    for (const badList of [undefined, null, 42, {}, ['alpha.json', 42], hostileList]) {
+      const hostileIo: CorpusIo = {
+        ...io,
+        list: () => badList as unknown as string[],
+      };
+      expect(() => loadCorpus(hostileIo, FAKE_ROOTS)).toThrow(RangeError);
+    }
+    expect(reads).toBe(0);
+  });
 });

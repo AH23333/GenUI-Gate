@@ -81,6 +81,29 @@ function readOwnDataField(target: unknown, key: string, label: string): unknown 
   return descriptor.value;
 }
 
+function snapshotPathList(raw: unknown, label: string): string[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) throw new RangeError(`${label} must be an array`);
+  const length = readOwnDataField(raw, 'length', label);
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError(`${label}.length must be a non-negative safe integer`);
+  }
+  const paths: string[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const value = readOwnDataField(raw, String(index), label);
+    if (typeof value !== 'string') {
+      throw new RangeError(`${label}[${index}] must be a string`);
+    }
+    paths.push(value);
+  }
+  return paths;
+}
+
 function snapshotLoaderIo(io: CorpusIo): CorpusIo {
   const readFn = readOwnDataField(io, 'read', 'corpus io');
   const listFn = readOwnDataField(io, 'list', 'corpus io');
@@ -127,10 +150,12 @@ export function loadCorpus(io: CorpusIo, roots: CorpusRoots): CorpusSpecimen[] {
     specimens.push(specimen);
   };
 
-  for (const rel of io.list(roots.officialRoot).filter(isSpecimenFile).sort()) {
+  const officialPaths = snapshotPathList(io.list(roots.officialRoot), 'corpus io.list(officialRoot)');
+  for (const rel of officialPaths.filter(isSpecimenFile).sort()) {
     add(loadOfficial(io, roots, rel));
   }
-  for (const rel of io.list(roots.communityRoot).filter(isSpecimenFile).sort()) {
+  const communityPaths = snapshotPathList(io.list(roots.communityRoot), 'corpus io.list(communityRoot)');
+  for (const rel of communityPaths.filter(isSpecimenFile).sort()) {
     add(loadCommunity(io, roots, rel));
   }
   specimens.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
