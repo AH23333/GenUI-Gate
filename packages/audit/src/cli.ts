@@ -239,8 +239,117 @@ function optionValue(argv: string[], index: number): string | undefined {
   return value;
 }
 
+function readOwnDataField(target: unknown, key: string, label: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function findCliMethod(
+  target: unknown,
+  key: string,
+  label: string,
+): { present: false } | { present: true; fn: (...args: unknown[]) => unknown } {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    throw new RangeError(`${label}.${key} must be a method`);
+  }
+  let current: object | null = target as object;
+  while (current !== null) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, key);
+    } catch {
+      throw new RangeError(`${label}.${key} must be a readable method`);
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) throw new RangeError(`${label}.${key} must be a data method`);
+      if (descriptor.value === undefined) return { present: false };
+      if (typeof descriptor.value !== 'function') {
+        throw new RangeError(`${label}.${key} must be a function`);
+      }
+      return { present: true, fn: descriptor.value as (...args: unknown[]) => unknown };
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      throw new RangeError(`${label}.${key} must be a readable method`);
+    }
+  }
+  return { present: false };
+}
+
+function snapshotCliIo(io: CliIo): CliIo {
+  const requireMethod = (key: string): ((...args: unknown[]) => unknown) => {
+    const found = findCliMethod(io, key, 'cli io');
+    if (!found.present) throw new RangeError(`cli io.${key} must be a method`);
+    return found.fn;
+  };
+  const sizeFn = requireMethod('size');
+  const readFn = requireMethod('read');
+  const writeFn = requireMethod('write');
+  const stdoutFn = requireMethod('stdout');
+  const stderrFn = requireMethod('stderr');
+  const exists = findCliMethod(io, 'exists', 'cli io');
+  const remove = findCliMethod(io, 'remove', 'cli io');
+  return {
+    size: (path: string) => sizeFn.call(io, path) as number,
+    read: (path: string) => readFn.call(io, path) as string,
+    write: (...args: [path: string, text: string, mode?: number]) => {
+      writeFn.apply(io, args);
+    },
+    stdout: (text: string) => {
+      stdoutFn.call(io, text);
+    },
+    stderr: (text: string) => {
+      stderrFn.call(io, text);
+    },
+    ...(exists.present
+      ? { exists: (path: string) => exists.fn.call(io, path) as boolean }
+      : {}),
+    ...(remove.present
+      ? {
+          remove: (path: string) => {
+            remove.fn.call(io, path);
+          },
+        }
+      : {}),
+  };
+}
+
+function snapshotArgv(argv: string[]): string[] {
+  if (argv === null || typeof argv !== 'object') throw new RangeError('cli argv must be an array');
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(argv);
+  } catch {
+    throw new RangeError('cli argv must be an array');
+  }
+  if (!isArray) throw new RangeError('cli argv must be an array');
+  const length = readOwnDataField(argv, 'length', 'cli argv');
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError('cli argv must have a readable length');
+  }
+  const safeArgv: string[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const value = readOwnDataField(argv, String(index), 'cli argv');
+    if (typeof value !== 'string') throw new RangeError('cli argv must contain own data strings');
+    safeArgv.push(value);
+  }
+  return safeArgv;
+}
 /** Pure CLI core: returns the process exit code, performs no I/O itself. */
 export function runCli(argv: string[], io: CliIo, version: string): number {
+  const safeArgv = snapshotArgv(argv);
+  const safeIo = snapshotCliIo(io);
+  argv = safeArgv;
+  io = safeIo;
   if (argv[0] === 'keygen') return runKeygen(argv.slice(1), io);
   if (argv[0] === 'verify') return runVerify(argv.slice(1), io);
   if (argv[0] === 'ledger') return runLedger(argv.slice(1), io, version);

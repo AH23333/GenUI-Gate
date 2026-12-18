@@ -1106,3 +1106,40 @@ describe('ledger (real bin integration)', () => {
     }
   });
 });
+
+describe('audit CLI descriptor boundaries', () => {
+  it('reads argv and io methods via descriptors without running getters', () => {
+    const io = new RecordingIo();
+    let reads = 0;
+    for (const field of ['size', 'read', 'write', 'stdout', 'stderr', 'exists', 'remove'] as const) {
+      const hostileIo = new RecordingIo();
+      Object.defineProperty(hostileIo, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return (io as unknown as Record<string, unknown>)[field];
+        },
+      });
+      expect(() => runCli(['--version'], hostileIo, 'v-test')).toThrow(RangeError);
+    }
+    const hostileArgv = ['--version'];
+    Object.defineProperty(hostileArgv, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '--version';
+      },
+    });
+    expect(() => runCli(hostileArgv, io, 'v-test')).toThrow(RangeError);
+    const { proxy: revokedArgv, revoke: revokeArgv } = Proxy.revocable(['--version'], {});
+    revokeArgv();
+    expect(() => runCli(revokedArgv, io, 'v-test')).toThrow(RangeError);
+    const { proxy: revokedIo, revoke: revokeIo } = Proxy.revocable(new RecordingIo(), {});
+    revokeIo();
+    expect(() => runCli(['--version'], revokedIo, 'v-test')).toThrow(RangeError);
+    expect(reads).toBe(0);
+    const ok = new RecordingIo();
+    expect(runCli(['--version'], ok, '9.9.9')).toBe(0);
+    expect(ok.out).toEqual(['9.9.9\n']);
+  });
+});
