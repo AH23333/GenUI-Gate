@@ -488,6 +488,23 @@ describe('applyFixes', () => {
     }
   });
 
+  it('treats unknown-key and array-backed fix requests as unreadable', () => {
+    const valid = request({ nodePath: '<root>' });
+    const typo = { ...valid, fixr: valid.fixer } as unknown as FixRequest;
+    const arrayRequest = Object.assign([], valid) as unknown as FixRequest;
+    for (const requestValue of [typo, arrayRequest]) {
+      const result = applyFixes(root, [requestValue], FIXERS);
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace).toHaveLength(1);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'fix.unreadable-request',
+        severity: 'error',
+        action: 'block',
+      });
+    }
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};

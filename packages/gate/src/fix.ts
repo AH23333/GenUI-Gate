@@ -284,6 +284,22 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
     if (!itemRead.ok || !itemRead.present) return null;
     const value = itemRead.value;
     if (typeof value !== 'object' || value === null) return null;
+    let valueIsArray = false;
+    try {
+      valueIsArray = Array.isArray(value);
+    } catch {
+      return null;
+    }
+    if (valueIsArray) return null;
+    let valueKeys: string[];
+    try {
+      valueKeys = Object.keys(value);
+    } catch {
+      return null;
+    }
+    for (const key of valueKeys) {
+      if (!(FIX_REQUEST_KEYS as readonly string[]).includes(key)) return null;
+    }
     const copy: Record<string, unknown> = {};
     for (const key of FIX_REQUEST_KEYS) {
       const fieldRead = readOwnField(value, key);
