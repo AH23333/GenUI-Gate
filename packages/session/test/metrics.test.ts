@@ -782,6 +782,27 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot()).toEqual(before);
   });
 
+  it('rejects events with unknown keys instead of logging arbitrary payloads', () => {
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    expect(() =>
+      metrics.onEvent({ kind: 'zone-unlocked', zone: 'z', extra: { mutable: true } } as unknown as SessionEvent),
+    ).toThrow(/unknown key "extra"/);
+    expect(() =>
+      metrics.onEvent({
+        kind: 'staged',
+        zone: 'z',
+        proposalId: 'p1',
+        seq: 1,
+        verdict: 'pass',
+        versoin: '1.0',
+      } as unknown as SessionEvent),
+    ).toThrow(/unknown key "versoin"/);
+    expect(metrics.snapshot()).toEqual(before);
+    metrics.onEvent({ kind: 'zone-unlocked', zone: 'z' });
+    expect(metrics.snapshot().eventLog).toHaveLength(1);
+  });
+
   it('noteUserEdit 无 pending（竞态/宿主缺序）：仍计 zone 级编辑与交互，不归属任何提案', () => {
     const metrics = new SessionMetrics();
     metrics.noteUserEdit('z');

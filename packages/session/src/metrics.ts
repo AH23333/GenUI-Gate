@@ -269,6 +269,29 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
 
 const VERDICT_ACTIONS: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
 
+const EVENT_KEYS: Record<SessionEvent['kind'], readonly string[]> = {
+  staged: ['kind', 'zone', 'proposalId', 'seq', 'verdict'],
+  'stage-denied': ['kind', 'zone', 'seq', 'reason'],
+  'staged-aborted': ['kind', 'zone', 'proposalId', 'seq', 'reason'],
+  committed: ['kind', 'zone', 'proposalId', 'committedSeq', 'supersededId', 'userConfirmed'],
+  reverted: ['kind', 'zone', 'restoredProposalId', 'revertedProposalId', 'cancelledInflight', 'steps'],
+  'revert-failed': ['kind', 'zone', 'reason', 'steps'],
+  'snapshot-evicted': ['kind', 'zone', 'proposalId'],
+  'zone-locked': ['kind', 'zone', 'abortedStagedId'],
+  'zone-unlocked': ['kind', 'zone'],
+};
+
+function assertKnownEventKeys(event: SessionEvent): void {
+  const allowed = EVENT_KEYS[event.kind];
+  for (const key of Object.keys(event)) {
+    // An extra or misspelled event key used to be copied into the snapshot
+    // eventLog (including arbitrary nested objects).
+    if (!allowed.includes(key)) {
+      throw new RangeError(`event has unknown key "${key}" (known: ${allowed.join(', ')})`);
+    }
+  }
+}
+
 /** Snapshot an event once from own enumerable data descriptors (no getters / revoked proxies). */
 function snapshotEvent(value: unknown): SessionEvent {
   if (value === null || typeof value !== 'object') {
@@ -443,6 +466,7 @@ export class SessionMetrics {
       default:
         throw new RangeError(`unknown SessionEvent kind: ${describeInvalidValue((event as { kind?: unknown }).kind)}`);
     }
+    assertKnownEventKeys(event);
     switch (event.kind) {
       case 'staged': {
         const z = this.zoneState(event.zone);
