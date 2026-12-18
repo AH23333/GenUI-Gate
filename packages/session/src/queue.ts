@@ -76,6 +76,23 @@ function readLimits(limits: unknown): SessionLimits {
   if (limits === null || typeof limits !== 'object') {
     throw new RangeError('PendingFrameQueue options must be an object');
   }
+  let ownKeys: string[];
+  try {
+    ownKeys = Object.keys(limits);
+  } catch {
+    throw new RangeError('PendingFrameQueue options keys are not readable');
+  }
+  const knownKeys: ReadonlyArray<keyof SessionLimits> = ['maxQueueFrames', 'maxQueueBytes', 'maxFrameBytes'];
+  for (const key of ownKeys) {
+    // A typo in a limit key (maxFrames vs maxQueueFrames) must not silently keep
+    // the default: the host would believe backpressure is tightened while the
+    // queue still buffers up to the 64-frame / 1 MiB defaults.
+    if (!(knownKeys as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `PendingFrameQueue options has unknown key "${key}" (known: ${knownKeys.join(', ')})`,
+      );
+    }
+  }
   const read = (key: keyof SessionLimits): number => {
     let descriptor: PropertyDescriptor | undefined;
     try {

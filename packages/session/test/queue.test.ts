@@ -111,6 +111,16 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue({ maxQueueFrames: Number.MAX_SAFE_INTEGER + 1 })).toThrow(RangeError);
     expect(() => new PendingFrameQueue({ maxQueueBytes: Number.MAX_SAFE_INTEGER + 1 })).toThrow(RangeError);
   });
+
+  it('rejects unknown limit keys instead of silently keeping the defaults', () => {
+    // "maxFrames" (typo) used to fall back to the 64-frame default, so the host
+    // believed the queue was bounded to 1 frame while backpressure never fired.
+    expect(() => new PendingFrameQueue({ maxFrames: 1 } as never)).toThrow(RangeError);
+    expect(() => new PendingFrameQueue({ maxQueueFrame: 1 } as never)).toThrow(RangeError);
+    expect(() => new PendingFrameQueue({ maxFrameBytes: 64, maxQueueBytes: 64, extra: true } as never)).toThrow(
+      RangeError,
+    );
+  });
 });
 
 describe('PendingFrameQueue.ingest', () => {
