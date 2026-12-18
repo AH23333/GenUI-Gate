@@ -1,3 +1,4 @@
+import { createPublicKey } from 'node:crypto';
 import { isAttestation, signVerdict, verifyAttestation } from '@genui/attest';
 import type { VerdictAttestation } from '@genui/attest';
 import { runAudit } from './analyze';
@@ -410,6 +411,14 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
   }
   const safeOptions = snapshotVerifyOptions(options);
+  if (typeof safeOptions.publicKeyPem !== 'string') {
+    throw new RangeError('publicKeyPem is not a parseable verification key');
+  }
+  try {
+    createPublicKey(safeOptions.publicKeyPem);
+  } catch {
+    throw new RangeError('publicKeyPem is not a parseable verification key');
+  }
   for (const entry of bundle.attestations) {
     if (entry.irHash !== entry.attestation.irHash) {
       return {

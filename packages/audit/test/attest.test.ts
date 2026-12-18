@@ -687,4 +687,24 @@ describe('audit attestation bundles', () => {
     });
     expect(differentPolicy).toMatchObject({ ok: false, reason: 'policy-mismatch' });
   });
+
+  it('validates the public key even when the bundle has no attestations', () => {
+    const empty: AuditAttestationBundle = {
+      formatVersion: 1,
+      gateVersion: 'v-test',
+      inputSha256: 'a'.repeat(64),
+      policyHash: null,
+      attestations: [],
+    };
+    expect(() => verifyAuditBundle(empty, { publicKeyPem: 'not a key' })).toThrow(RangeError);
+    expect(() => verifyAuditBundle(empty, {} as VerifyBundleOptions)).toThrow(RangeError);
+    expect(() => verifyAuditBundle(empty, { publicKeyPem: 42 as unknown as string })).toThrow(RangeError);
+    expect(verifyAuditBundle(empty, { publicKeyPem: pair.publicKeyPem })).toEqual({
+      ok: true,
+      verifiedCount: 0,
+      gateVersion: 'v-test',
+      inputSha256: null,
+      verdictChecked: false,
+    });
+  });
 });
