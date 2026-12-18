@@ -296,6 +296,10 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     });
     expect(() => GateSurface(props as unknown as Parameters<typeof GateSurface>[0])).toThrow(/own data/);
     expect(reads).toBe(0);
+    const arrayProps = Object.assign([], { controller: w.controller, catalog }) as unknown as Parameters<
+      typeof GateSurface
+    >[0];
+    expect(() => GateSurface(arrayProps)).toThrow(RangeError);
 
     for (const method of ['subscribe', 'getSnapshot', 'confirm', 'abortPreview'] as const) {
       const hostileController: Record<string, unknown> = {

@@ -98,6 +98,15 @@ function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('gate-surface: props must be an object with own data properties');
   }
+  let propsIsArray = false;
+  try {
+    propsIsArray = Array.isArray(props);
+  } catch {
+    throw new RangeError('gate-surface: props must be an object with own data properties');
+  }
+  if (propsIsArray) {
+    throw new RangeError('gate-surface: props must be an object with own data properties');
+  }
   const controller = readOwnDataField(props, 'controller', 'gate-surface: props');
   const catalog = readOwnDataField(props, 'catalog', 'gate-surface: props');
   const fallback = readOptionalProp(props, 'fallback');
