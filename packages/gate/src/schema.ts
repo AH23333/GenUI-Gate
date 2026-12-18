@@ -448,6 +448,18 @@ function schemaNumberKeyword(schema: unknown, key: string): number | undefined {
   return value;
 }
 
+function schemaCountKeyword(schema: unknown, key: string): number | undefined {
+  const { value } = readSchemaKeyword(schema, key);
+  if (value === undefined) return undefined;
+  // Count keywords (minLength/maxLength/maxItems) are non-negative safe integers
+  // in JSON Schema and in validateCatalog. Accepting -1 or 1.5 here made an
+  // unvalidated schema silently skip or distort its length checks.
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`schema.${key} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
 function schemaAdditionalPropertiesFalse(schema: unknown): boolean {
   return readSchemaKeyword(schema, 'additionalProperties').value === false;
 }
@@ -498,11 +510,11 @@ function validateNumberBounds(schema: JsonSchemaSubset, value: number, path: str
 
 function validateStringLengths(schema: JsonSchemaSubset, value: string, path: string, issues: SchemaIssue[]): void {
   const length = codePointLength(value);
-  const minLength = schemaNumberKeyword(schema, 'minLength');
+  const minLength = schemaCountKeyword(schema, 'minLength');
   if (minLength !== undefined && length < minLength) {
     issues.push({ path, keyword: 'minLength', message: `string length ${length} is below minLength ${minLength}` });
   }
-  const maxLength = schemaNumberKeyword(schema, 'maxLength');
+  const maxLength = schemaCountKeyword(schema, 'maxLength');
   if (maxLength !== undefined && length > maxLength) {
     issues.push({ path, keyword: 'maxLength', message: `string length ${length} is above maxLength ${maxLength}` });
   }
@@ -552,7 +564,7 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
   if (typeof value === 'string') {
     validateStringLengths(schema, value, path, issues);
   }
-  const maxItems = schemaNumberKeyword(schema, 'maxItems');
+  const maxItems = schemaCountKeyword(schema, 'maxItems');
   if (Array.isArray(value) && maxItems !== undefined && value.length > maxItems) {
     issues.push({ path, keyword: 'maxItems', message: `array has ${value.length} items, maxItems ${maxItems}` });
   }

@@ -310,6 +310,22 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(validateProps({ type: 'object', properties: { gap: { type: 'number', minimum: 0 } } }, { gap: 1 })).toEqual([]);
   });
 
+  it('rejects negative, fractional, and unsafe count keywords on unvalidated schemas', () => {
+    const badCounts = [-1, 1.5, Number.MAX_SAFE_INTEGER + 1];
+    for (const bad of badCounts) {
+      const cases: Array<[JsonSchemaSubset, JsonObject]> = [
+        [{ type: 'object', properties: { label: { type: 'string', minLength: bad } } }, { label: '' }],
+        [{ type: 'object', properties: { label: { type: 'string', maxLength: bad } } }, { label: 'a' }],
+        [{ type: 'object', properties: { tags: { type: 'array', maxItems: bad } } }, { tags: [] }],
+      ];
+      for (const [schema, props] of cases) {
+        const issues = validateProps(schema, props);
+        expect(issues.length, `${String(bad)} ${JSON.stringify(schema)}`).toBeGreaterThan(0);
+        expect(issues[0]!.message, String(bad)).toContain('schema is not readable');
+      }
+    }
+  });
+
   it('enforces string length bounds by code points (surrogate pair counts once)', () => {
     const schema: JsonSchemaSubset = { type: 'object', properties: { label: { type: 'string', minLength: 2, maxLength: 4 } } };
     expect(validateProps(schema, { label: '😀😀' })).toEqual([]);
