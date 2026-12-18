@@ -58,6 +58,13 @@ function snapshotAuditOptions(options: AuditOptions): {
   if (options === null || typeof options !== 'object') {
     throw new RangeError('audit options must be an object');
   }
+  let optionsIsArray = false;
+  try {
+    optionsIsArray = Array.isArray(options);
+  } catch {
+    throw new RangeError('audit options must be an object');
+  }
+  if (optionsIsArray) throw new RangeError('audit options must be an object');
   let optionKeys: string[];
   try {
     optionKeys = Object.keys(options);
@@ -93,6 +100,27 @@ function snapshotAuditOptions(options: AuditOptions): {
     const rawMeta = metaRead.value;
     if (rawMeta === null || typeof rawMeta !== 'object') {
       throw new RangeError('audit options.policyMeta must be an object');
+    }
+    let metaIsArray = false;
+    try {
+      metaIsArray = Array.isArray(rawMeta);
+    } catch {
+      throw new RangeError('audit options.policyMeta must be an object');
+    }
+    if (metaIsArray) throw new RangeError('audit options.policyMeta must be an object');
+    let metaKeys: string[];
+    try {
+      metaKeys = Object.keys(rawMeta);
+    } catch {
+      throw new RangeError('audit options.policyMeta must be a readable object');
+    }
+    for (const key of metaKeys) {
+      // A misspelled metadata key must not be silently dropped from the report.
+      if (key !== 'policyHash' && key !== 'ruleCount') {
+        throw new RangeError(
+          `audit options.policyMeta has unknown key "${key}" (known: policyHash, ruleCount)`,
+        );
+      }
     }
     const hashRead = readOwnField(rawMeta, 'policyHash');
     if (hashRead.kind !== 'data') {

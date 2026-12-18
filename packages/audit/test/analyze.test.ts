@@ -322,6 +322,16 @@ describe('audit: report totals', () => {
     expect(audit('{}', { policy: undefined }).surfaceCount).toBe(0);
   });
 
+  it('rejects array audit options and unknown or array policyMeta keys', () => {
+    expect(() => audit('{}', [] as unknown as never)).toThrow(/audit options must be an object/);
+    expect(() =>
+      audit('{}', { policyMeta: { policyHash: 'abc', ruleCount: 1, rulecount: 1 } } as unknown as never),
+    ).toThrow(/unknown key "rulecount"/);
+    expect(() =>
+      audit('{}', { policyMeta: Object.assign([], { policyHash: 'abc', ruleCount: 1 }) } as unknown as never),
+    ).toThrow(/policyMeta must be an object/);
+  });
+
   it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);
