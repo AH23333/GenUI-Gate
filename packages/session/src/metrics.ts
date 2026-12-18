@@ -225,6 +225,32 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
   if (options === null || typeof options !== 'object') {
     throw new RangeError('SessionMetrics options must be an object');
   }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(options);
+  } catch {
+    throw new RangeError('SessionMetrics options must be an object');
+  }
+  if (isArray) throw new RangeError('SessionMetrics options must be an object');
+  let ownKeys: string[];
+  try {
+    ownKeys = Object.keys(options);
+  } catch {
+    throw new RangeError('SessionMetrics options keys are not readable');
+  }
+  const knownKeys: readonly string[] = [
+    'engagementThreshold',
+    'rollbackThreshold',
+    'maxEventLog',
+    'perfSampleEvery',
+  ];
+  for (const key of ownKeys) {
+    // A misspelled option key (engagementTreshold) used to fall back to the
+    // default threshold without warning, silently skewing health verdicts.
+    if (!knownKeys.includes(key)) {
+      throw new RangeError(`SessionMetrics options has unknown key "${key}" (known: ${knownKeys.join(', ')})`);
+    }
+  }
   const read = (key: string, fallback: number): number => {
     const field = readOwnOption(options, key);
     if (!field.ok) {

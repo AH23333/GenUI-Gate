@@ -144,6 +144,14 @@ describe('constructor', () => {
     expect(reads).toBe(0);
     expect(new SessionMetrics({ engagementThreshold: 0.5, maxEventLog: 5 })).toBeInstanceOf(SessionMetrics);
   });
+
+  it('rejects unknown or non-record options instead of silently keeping defaults', () => {
+    // A misspelled threshold key used to leave the default in force, so the
+    // health verdict was computed against thresholds the host never chose.
+    expect(() => new SessionMetrics({ engagementTreshold: 0.5 } as never)).toThrow(RangeError);
+    expect(() => new SessionMetrics({ rollbackThreshold: 0.1, extraOption: true } as never)).toThrow(RangeError);
+    expect(() => new SessionMetrics([] as never)).toThrow(RangeError);
+  });
 });
 
 describe('交互分类（v2 §11.2，反 gaming：不采信 Agent 自评）', () => {
