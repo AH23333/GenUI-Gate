@@ -380,3 +380,42 @@ describe('DemoApp descriptor boundaries', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('demo catalog props descriptor boundaries', () => {
+  it('reads component node and children via own descriptors without running getters', () => {
+    let reads = 0;
+    const node = { id: 'n1', type: 'Text', props: { text: 'ok' }, slots: {} } as unknown as IRNode;
+    type DirectComponent = (props: unknown) => ReactElement;
+    for (const name of ['Column', 'Row', 'Card', 'Text'] as const) {
+      const component = demoCatalog[name] as unknown as DirectComponent;
+      const nodeGetter: Record<string, unknown> = { children: null };
+      Object.defineProperty(nodeGetter, 'node', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return node;
+        },
+      });
+      expect(() => component(nodeGetter), `${name}.node`).toThrow(/own data/);
+      if (name !== 'Text') {
+        const childrenGetter: Record<string, unknown> = { node };
+        Object.defineProperty(childrenGetter, 'children', {
+          enumerable: true,
+          get() {
+            reads += 1;
+            return null;
+          },
+        });
+        expect(() => component(childrenGetter), `${name}.children`).toThrow(/own data/);
+      }
+      const revoked = Proxy.revocable({ node }, {});
+      revoked.revoke();
+      expect(() => component(revoked.proxy), `${name}.revoked`).toThrow(/own data/);
+      expect(() => component(null), `${name}.null`).toThrow(/own data/);
+    }
+    expect(reads).toBe(0);
+    const textComponent = demoCatalog.Text as unknown as DirectComponent;
+    const textElement = textComponent({ node, children: null });
+    expect((textElement.props as Record<string, unknown>)['data-ir-id']).toBe('n1');
+  });
+});

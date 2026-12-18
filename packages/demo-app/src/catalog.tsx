@@ -1,7 +1,31 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { CatalogComponentProps, ComponentCatalog } from '@genui/gate-react';
 
-function Column({ node, children }: CatalogComponentProps): ReactElement {
+function snapshotCatalogProps(props: CatalogComponentProps): { readonly node: unknown; readonly children: ReactNode } {
+  if (props === null || typeof props !== 'object') {
+    throw new RangeError('demo-catalog: props must be an object with own data properties');
+  }
+  const readProp = (key: string, required: boolean): unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(props, key);
+    } catch {
+      throw new RangeError(`demo-catalog: props.${key} must be an own data property`);
+    }
+    if (descriptor === undefined) {
+      if (required) throw new RangeError(`demo-catalog: props.${key} must be an own data property`);
+      return undefined;
+    }
+    if (!('value' in descriptor)) {
+      throw new RangeError(`demo-catalog: props.${key} must be an own data property`);
+    }
+    return descriptor.value;
+  };
+  return { node: readProp('node', true), children: readProp('children', false) as ReactNode };
+}
+
+function Column(rawProps: CatalogComponentProps): ReactElement {
+  const { node, children } = snapshotCatalogProps(rawProps);
   return (
     <div data-ir-id={readNodeId(node)} className="demo-column">
       {children}
@@ -9,7 +33,8 @@ function Column({ node, children }: CatalogComponentProps): ReactElement {
   );
 }
 
-function Row({ node, children }: CatalogComponentProps): ReactElement {
+function Row(rawProps: CatalogComponentProps): ReactElement {
+  const { node, children } = snapshotCatalogProps(rawProps);
   return (
     <div data-ir-id={readNodeId(node)} className="demo-row">
       {children}
@@ -17,7 +42,8 @@ function Row({ node, children }: CatalogComponentProps): ReactElement {
   );
 }
 
-function Card({ node, children }: CatalogComponentProps): ReactElement {
+function Card(rawProps: CatalogComponentProps): ReactElement {
+  const { node, children } = snapshotCatalogProps(rawProps);
   return (
     <div data-ir-id={readNodeId(node)} className="demo-card">
       {children}
@@ -40,7 +66,8 @@ function readNodeId(node: unknown): string | undefined {
   const raw = readOwnData(node, 'id');
   return typeof raw === 'string' ? raw : undefined;
 }
-function Text({ node }: CatalogComponentProps): ReactElement {
+function Text(rawProps: CatalogComponentProps): ReactElement {
+  const { node } = snapshotCatalogProps(rawProps);
   const raw = readOwnData(readOwnData(node, 'props'), 'text');
   const text = typeof raw === 'string' ? raw : '';
   return (
