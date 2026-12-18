@@ -167,7 +167,22 @@ function snapshotExpectation<T extends object>(
   validators: Readonly<Record<string, ExpectationFieldValidator>>,
 ): T | undefined {
   if (expected === undefined || expected === null) return undefined;
-  if (typeof expected !== 'object') throw new RangeError('expected must be an object');
+  // Arrays (and other non-plain objects) used to slip through the typeof check
+  // and snapshot as an empty expectation, silently skipping every binding check.
+  if (!isPlainRecord(expected)) throw new RangeError('expected must be an object');
+  let ownKeys: string[];
+  try {
+    ownKeys = Object.keys(expected);
+  } catch {
+    throw new RangeError('expected keys are not readable');
+  }
+  for (const key of ownKeys) {
+    // A misspelled binding key (irhash vs irHash) must not verify ok: the host
+    // would believe the binding was enforced while nothing was compared.
+    if (!keys.includes(key)) {
+      throw new RangeError(`expected has unknown key "${key}" (known: ${keys.join(', ')})`);
+    }
+  }
   const copy = {} as Record<string, unknown>;
   for (const key of keys) {
     const field = readOwnOption(expected, key, 'expected');

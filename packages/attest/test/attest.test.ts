@@ -411,6 +411,20 @@ describe('verify expectation descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects array expectations and unknown expectation keys', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    // An array is not an expectation record: treating it as an empty object
+    // skipped every binding check while the caller believed one was supplied.
+    expect(() => verifyAttestation(attestation, KEY.publicKeyPem, [] as never)).toThrow(RangeError);
+    expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, [] as never)).toThrow(RangeError);
+    // A misspelled binding key (irhash vs irHash) must fail loud, not verify ok.
+    expect(() =>
+      verifyAttestation(attestation, KEY.publicKeyPem, { irhash: attestation.irHash } as never),
+    ).toThrow(RangeError);
+    expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, { tiphash: '' } as never)).toThrow(RangeError);
+  });
+
   it('rejects wrong-typed expected binding values before comparing or formatting them', () => {
     let reads = 0;
     const hostileValue = {
