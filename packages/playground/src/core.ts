@@ -97,6 +97,13 @@ function assertRawInput(rawInput: unknown): asserts rawInput is string {
   }
 }
 
+function assertFormat(format: unknown): asserts format is OutputFormat {
+  if (format !== 'text' && format !== 'json') {
+    const label = typeof format === 'string' ? `"${format}"` : typeof format;
+    throw new RangeError(`unknown output format ${label}`);
+  }
+}
+
 /**
  * Run the gate over `rawInput` and render the report.
  */
@@ -106,6 +113,7 @@ export function runPlaygroundAudit(
   format: OutputFormat,
 ): PlaygroundResult {
   assertRawInput(rawInput);
+  assertFormat(format);
   const inputBytes = new TextEncoder().encode(rawInput).length;
   if (inputBytes > MAX_INPUT_BYTES) {
     return {

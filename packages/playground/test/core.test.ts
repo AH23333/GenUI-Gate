@@ -118,6 +118,13 @@ describe('playground core: audit over builtin examples', () => {
     }
   });
 
+  it('rejects unknown output formats instead of silently falling back to text', () => {
+    for (const format of ['html', 'JSON', '', undefined, null, 42]) {
+      expect(() => runPlaygroundAudit(byId('pass'), 'none', format as never)).toThrow(RangeError);
+    }
+    expect(runPlaygroundAudit(byId('pass'), 'none', 'json').output.startsWith('{')).toBe(true);
+  });
+
   it('rejects non-string rawInput and hostile preset coercion without running toString', () => {
     let reads = 0;
     const hostileInput = {
