@@ -204,6 +204,17 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', ruleset: [] } as never)).toThrow(RangeError);
   });
 
+  it('rejects unknown arbitration keys instead of silently dropping host intent', () => {
+    // "userPrefernce" (typo) used to be ignored, so the platform policy applied
+    // while the host believed the user preference won.
+    expect(() =>
+      new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: { userPrefernce: 'never' } as never }),
+    ).toThrow(RangeError);
+    expect(() =>
+      new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: { platformPolicy: 'auto', extra: 1 } as never }),
+    ).toThrow(RangeError);
+  });
+
   it('snapshots arbitration request at construction so later mutation cannot alter staging', () => {
     const arbitration: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
     const loop = createLoop({ arbitration });

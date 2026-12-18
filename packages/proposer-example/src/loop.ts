@@ -148,6 +148,19 @@ const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as
 function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   if (value === undefined) return undefined;
   if (!isObjectRecord(value)) throw new RangeError('options.arbitration must be an object');
+  let arbitrationKeys: string[];
+  try {
+    arbitrationKeys = Object.keys(value);
+  } catch {
+    throw new RangeError('options.arbitration keys are not readable');
+  }
+  for (const key of arbitrationKeys) {
+    // A misspelled arbitration key ("userPrefernce") used to be dropped, so the
+    // platform policy applied while the host believed user preference won.
+    if (!(ARBITRATION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`options.arbitration has unknown key "${key}" (known: ${ARBITRATION_KEYS.join(', ')})`);
+    }
+  }
   const copy: Record<string, unknown> = {};
   for (const key of ARBITRATION_KEYS) {
     const read = readOwnField(value, key);
