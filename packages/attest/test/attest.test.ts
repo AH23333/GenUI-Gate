@@ -8,6 +8,7 @@ import {
   attestationSigningPayload,
   generateAttestationKeyPair,
   isAttestation,
+  ledgerAnchorSigningPayload,
   signLedgerAnchor,
   signVerdict,
   verifyAttestation,
@@ -362,6 +363,39 @@ describe('verify expectation descriptors', () => {
     revoke();
     expect(() => verifyAttestation(attestation, KEY.publicKeyPem, revoked as never)).toThrow(RangeError);
     expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, revoked as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
+});
+
+describe('signing payload descriptors', () => {
+  it('reads payload fields via own descriptors without invoking getters', () => {
+    let reads = 0;
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const hostileAttestation: Record<string, unknown> = { ...attestation };
+    Object.defineProperty(hostileAttestation, 'irHash', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return attestation.irHash;
+      },
+    });
+    expect(() => attestationSigningPayload(hostileAttestation as never)).toThrow(RangeError);
+
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    const hostileAnchor: Record<string, unknown> = { ...anchor };
+    Object.defineProperty(hostileAnchor, 'gateVersion', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'v';
+      },
+    });
+    expect(() => ledgerAnchorSigningPayload(hostileAnchor as never)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => attestationSigningPayload(revoked as never)).toThrow(RangeError);
+    expect(() => ledgerAnchorSigningPayload(revoked as never)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
 });

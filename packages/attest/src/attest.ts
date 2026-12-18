@@ -40,12 +40,15 @@ export function generateAttestationKeyPair(): AttestationKeyPair {
  * payload unambiguous without depending on JSON key ordering.
  */
 export function attestationSigningPayload(attestation: Omit<VerdictAttestation, 'signature'>): string {
+  if (attestation === null || typeof attestation !== 'object') {
+    throw new RangeError('attestation must be an object');
+  }
   return JSON.stringify([
-    attestation.formatVersion,
-    attestation.gateVersion,
-    attestation.irHash,
-    attestation.verdict,
-    attestation.policyHash,
+    readRequiredField(attestation, 'formatVersion', 'attestation'),
+    readRequiredField(attestation, 'gateVersion', 'attestation'),
+    readRequiredField(attestation, 'irHash', 'attestation'),
+    readRequiredField(attestation, 'verdict', 'attestation'),
+    readRequiredField(attestation, 'policyHash', 'attestation'),
   ]);
 }
 
@@ -126,6 +129,12 @@ function readOwnOption(target: object, key: string, label: string): { present: b
     throw new RangeError(`${label}.${key} must be an own data property`);
   }
   return { present: true, value: descriptor.value };
+}
+
+function readRequiredField(target: object, key: string, label: string): unknown {
+  const field = readOwnOption(target, key, label);
+  if (!field.present) throw new RangeError(`${label}.${key} must be an own data property`);
+  return field.value;
 }
 
 function snapshotExpectation<T extends object>(
@@ -265,12 +274,15 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
  * attestationSigningPayload).
  */
 export function ledgerAnchorSigningPayload(anchor: Omit<LedgerAnchor, 'signature'>): string {
+  if (anchor === null || typeof anchor !== 'object') {
+    throw new RangeError('anchor must be an object');
+  }
   return JSON.stringify([
-    anchor.formatVersion,
-    anchor.kind,
-    anchor.gateVersion,
-    anchor.tipHash,
-    anchor.entryCount,
+    readRequiredField(anchor, 'formatVersion', 'anchor'),
+    readRequiredField(anchor, 'kind', 'anchor'),
+    readRequiredField(anchor, 'gateVersion', 'anchor'),
+    readRequiredField(anchor, 'tipHash', 'anchor'),
+    readRequiredField(anchor, 'entryCount', 'anchor'),
   ]);
 }
 
