@@ -9,6 +9,7 @@ import { seedRng } from '../src/rng';
 import {
   InvariantViolation,
   makeIterationInput,
+  runAllTargets,
   runFuzzTarget,
   type FuzzTarget,
   type RunOptions,
@@ -249,4 +250,103 @@ describe('fuzz smoke: every target under a small deterministic budget', () => {
       expect(result.findings).toEqual([]);
     });
   }
+});
+
+describe('fuzz harness descriptor boundaries', () => {
+  it('reads targets, options and lists via own data descriptors without running getters', () => {
+    const baseTarget: FuzzTarget = {
+      name: 'desc-target',
+      description: 'passive',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const throwingTarget: FuzzTarget = {
+      name: 'desc-thrower',
+      description: 'throws RangeError',
+      input: 'text',
+      allowedErrors: [RangeError],
+      run: () => {
+        throw new RangeError('declared');
+      },
+    };
+    const baseOptions: RunOptions = { seed: 'desc-seed', iterations: 1, timeBudgetMs: 60_000 };
+    let reads = 0;
+    const withGetter = <T extends object>(base: T, field: keyof T & string, value: () => unknown): T => {
+      const copy = { ...base };
+      Object.defineProperty(copy, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return value();
+        },
+      });
+      return copy;
+    };
+    for (const field of ['seed', 'iterations', 'timeBudgetMs', 'corpusTexts', 'artifactDir'] as const) {
+      const hostileOptions = withGetter(baseOptions, field, () => {
+        if (field === 'seed') return 'desc-seed';
+        if (field === 'iterations') return 1;
+        if (field === 'timeBudgetMs') return 60_000;
+        if (field === 'corpusTexts') return [];
+        return undefined;
+      });
+      expect(() => runFuzzTarget(baseTarget, hostileOptions)).toThrow(RangeError);
+    }
+    expect(() => makeIterationInput(baseTarget, withGetter(baseOptions, 'seed', () => 'desc-seed'), 0)).toThrow(
+      RangeError,
+    );
+    for (const field of ['name', 'input', 'allowedErrors', 'run'] as const) {
+      const hostileTarget = withGetter(baseTarget, field, () => {
+        if (field === 'name') return 'desc-target';
+        if (field === 'input') return 'text';
+        if (field === 'allowedErrors') return [];
+        return baseTarget.run;
+      });
+      expect(() => runFuzzTarget(hostileTarget, baseOptions)).toThrow(RangeError);
+    }
+    const hostileAllowed = withGetter(throwingTarget, 'allowedErrors', () => [RangeError]);
+    expect(() => runFuzzTarget(hostileAllowed, baseOptions)).toThrow(RangeError);
+    const hostileAllowedList = [RangeError];
+    Object.defineProperty(hostileAllowedList, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return RangeError;
+      },
+    });
+    expect(() => runFuzzTarget({ ...throwingTarget, allowedErrors: hostileAllowedList }, baseOptions)).toThrow(
+      RangeError,
+    );
+    const hostileCorpus = ['corpus'];
+    Object.defineProperty(hostileCorpus, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'corpus';
+      },
+    });
+    expect(() =>
+      makeIterationInput(baseTarget, { ...baseOptions, corpusTexts: hostileCorpus }, 0),
+    ).toThrow(RangeError);
+    const hostileTargets = [baseTarget];
+    Object.defineProperty(hostileTargets, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return baseTarget;
+      },
+    });
+    expect(() => runAllTargets(hostileTargets, baseOptions)).toThrow(RangeError);
+    const { proxy: revokedTarget, revoke: revokeTarget } = Proxy.revocable(baseTarget, {});
+    revokeTarget();
+    expect(() => runFuzzTarget(revokedTarget, baseOptions)).toThrow(RangeError);
+    const { proxy: revokedOptions, revoke: revokeOptions } = Proxy.revocable(baseOptions, {});
+    revokeOptions();
+    expect(() => runFuzzTarget(baseTarget, revokedOptions)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(runFuzzTarget(baseTarget, baseOptions).iterations).toBe(1);
+    expect(runAllTargets([baseTarget], baseOptions)).toHaveLength(1);
+    expect(typeof makeIterationInput(baseTarget, baseOptions, 0)).toBe('string');
+  });
 });

@@ -67,6 +67,159 @@ export interface RunResult {
   readonly findings: readonly Finding[];
 }
 
+type OwnField = { present: true; value: unknown } | { present: false };
+
+function readOwnField(target: unknown, key: string, label: string): OwnField {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) return { present: false };
+  if (!('value' in descriptor)) throw new RangeError(`${label}.${key} must be an own data property`);
+  return { present: true, value: descriptor.value };
+}
+
+function readRequiredField(target: unknown, key: string, label: string): unknown {
+  const field = readOwnField(target, key, label);
+  if (!field.present) throw new RangeError(`${label}.${key} must be an own data property`);
+  return field.value;
+}
+
+function snapshotStringArray(value: unknown, label: string): string[] {
+  if (value === null || typeof value !== 'object') throw new RangeError(`${label} must be an array`);
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be an array`);
+  }
+  if (!isArray) throw new RangeError(`${label} must be an array`);
+  const lengthField = readOwnField(value, 'length', label);
+  if (
+    !lengthField.present ||
+    typeof lengthField.value !== 'number' ||
+    !Number.isSafeInteger(lengthField.value) ||
+    lengthField.value < 0
+  ) {
+    throw new RangeError(`${label} must have a readable length`);
+  }
+  const result: string[] = [];
+  for (let index = 0; index < lengthField.value; index += 1) {
+    const item = readOwnField(value, String(index), label);
+    if (!item.present || typeof item.value !== 'string') {
+      throw new RangeError(`${label} must contain own data strings`);
+    }
+    result.push(item.value);
+  }
+  return result;
+}
+
+interface SnapshotTarget {
+  readonly name: string;
+  readonly input: 'text' | 'value';
+  readonly allowedErrors: readonly ErrorCtor[];
+  readonly run: (input: FuzzInput, ctx: RunContext) => void;
+}
+
+interface SnapshotRunOptions {
+  readonly seed: string;
+  readonly iterations: number;
+  readonly timeBudgetMs: number;
+  readonly corpusTexts?: readonly string[];
+  readonly artifactDir?: string;
+}
+
+function snapshotTarget(target: FuzzTarget): SnapshotTarget {
+  const name = readRequiredField(target, 'name', 'fuzz target');
+  if (typeof name !== 'string') throw new RangeError('fuzz target.name must be a string');
+  const input = readRequiredField(target, 'input', 'fuzz target');
+  if (input !== 'text' && input !== 'value') {
+    throw new RangeError('fuzz target.input must be "text" or "value"');
+  }
+  const errorsValue = readRequiredField(target, 'allowedErrors', 'fuzz target');
+  if (errorsValue === null || typeof errorsValue !== 'object') {
+    throw new RangeError('fuzz target.allowedErrors must be an array');
+  }
+  let errorsIsArray: boolean;
+  try {
+    errorsIsArray = Array.isArray(errorsValue);
+  } catch {
+    throw new RangeError('fuzz target.allowedErrors must be an array');
+  }
+  if (!errorsIsArray) throw new RangeError('fuzz target.allowedErrors must be an array');
+  const errorsLength = readOwnField(errorsValue, 'length', 'fuzz target.allowedErrors');
+  if (
+    !errorsLength.present ||
+    typeof errorsLength.value !== 'number' ||
+    !Number.isSafeInteger(errorsLength.value) ||
+    errorsLength.value < 0
+  ) {
+    throw new RangeError('fuzz target.allowedErrors must have a readable length');
+  }
+  const allowedErrors: ErrorCtor[] = [];
+  for (let index = 0; index < errorsLength.value; index += 1) {
+    const item = readOwnField(errorsValue, String(index), 'fuzz target.allowedErrors');
+    if (!item.present || typeof item.value !== 'function') {
+      throw new RangeError('fuzz target.allowedErrors must contain own data constructors');
+    }
+    allowedErrors.push(item.value as ErrorCtor);
+  }
+  const runValue = readRequiredField(target, 'run', 'fuzz target');
+  if (typeof runValue !== 'function') throw new RangeError('fuzz target.run must be an own data function');
+  const runFn = runValue as (this: FuzzTarget, input: FuzzInput, ctx: RunContext) => void;
+  return {
+    name,
+    input,
+    allowedErrors,
+    run: (inputValue, ctx) => runFn.call(target, inputValue, ctx),
+  };
+}
+
+function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
+  const seed = readRequiredField(options, 'seed', 'fuzz options');
+  if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
+  const iterations = readRequiredField(options, 'iterations', 'fuzz options');
+  if (typeof iterations !== 'number' || Number.isNaN(iterations)) {
+    throw new RangeError('fuzz options.iterations must be a number');
+  }
+  const timeBudgetMs = readRequiredField(options, 'timeBudgetMs', 'fuzz options');
+  if (typeof timeBudgetMs !== 'number' || Number.isNaN(timeBudgetMs)) {
+    throw new RangeError('fuzz options.timeBudgetMs must be a number');
+  }
+  const corpusField = readOwnField(options, 'corpusTexts', 'fuzz options');
+  const corpusTexts =
+    corpusField.present && corpusField.value !== undefined
+      ? snapshotStringArray(corpusField.value, 'fuzz options.corpusTexts')
+      : undefined;
+  const artifactField = readOwnField(options, 'artifactDir', 'fuzz options');
+  let artifactDir: string | undefined;
+  if (artifactField.present && artifactField.value !== undefined) {
+    if (typeof artifactField.value !== 'string') {
+      throw new RangeError('fuzz options.artifactDir must be a string');
+    }
+    artifactDir = artifactField.value;
+  }
+  return {
+    seed,
+    iterations,
+    timeBudgetMs,
+    ...(corpusTexts !== undefined ? { corpusTexts } : {}),
+    ...(artifactDir !== undefined ? { artifactDir } : {}),
+  };
+}
+
+function snapshotDerivationOptions(options: RunOptions): Pick<SnapshotRunOptions, 'seed' | 'corpusTexts'> {
+  const seed = readRequiredField(options, 'seed', 'fuzz options');
+  if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
+  const corpusField = readOwnField(options, 'corpusTexts', 'fuzz options');
+  const corpusTexts =
+    corpusField.present && corpusField.value !== undefined
+      ? snapshotStringArray(corpusField.value, 'fuzz options.corpusTexts')
+      : undefined;
+  return { seed, ...(corpusTexts !== undefined ? { corpusTexts } : {}) };
+}
 export function serializeInput(input: FuzzInput): string {
   return typeof input === 'string' ? input : JSON.stringify(input);
 }
@@ -76,9 +229,9 @@ export function hashInput(inputText: string): string {
 }
 
 /** Pure derivation of an iteration's input from (seed, target, index). */
-export function makeIterationInput(
-  target: FuzzTarget,
-  options: RunOptions,
+function deriveIterationInput(
+  target: Pick<SnapshotTarget, 'name' | 'input'>,
+  options: Pick<SnapshotRunOptions, 'seed' | 'corpusTexts'>,
   index: number,
 ): FuzzInput {
   const rng = seedRng(options.seed, target.name, String(index));
@@ -92,8 +245,18 @@ export function makeIterationInput(
   return randomText(rng, 1 + rng.int(4096));
 }
 
-function toFinding(
+export function makeIterationInput(
   target: FuzzTarget,
+  options: RunOptions,
+  index: number,
+): FuzzInput {
+  const safeTarget = snapshotTarget(target);
+  const safeOptions = snapshotDerivationOptions(options);
+  return deriveIterationInput(safeTarget, safeOptions, index);
+}
+
+function toFinding(
+  target: Pick<SnapshotTarget, 'name'>,
   index: number,
   input: FuzzInput,
   error: unknown,
@@ -158,14 +321,13 @@ function writeArtifacts(artifactDir: string, findings: readonly Finding[]): void
   }
 }
 
-/** Fuzz one target under a seed + iteration/time budget. Never throws for target errors — they become findings. */
-export function runFuzzTarget(target: FuzzTarget, options: RunOptions): RunResult {
+function runSnapshotTarget(target: SnapshotTarget, options: SnapshotRunOptions): RunResult {
   const started = Date.now();
   const findings: Finding[] = [];
   let index = 0;
   for (; index < options.iterations; index++) {
     if (Date.now() - started >= options.timeBudgetMs) break;
-    const input = makeIterationInput(target, options, index);
+    const input = deriveIterationInput(target, options, index);
     try {
       target.run(input, { index });
     } catch (error) {
@@ -184,15 +346,52 @@ export function runFuzzTarget(target: FuzzTarget, options: RunOptions): RunResul
   return { target: target.name, iterations: index, elapsedMs: Date.now() - started, findings };
 }
 
+/** Fuzz one target under a seed + iteration/time budget. Never throws for target errors — they become findings. */
+export function runFuzzTarget(target: FuzzTarget, options: RunOptions): RunResult {
+  return runSnapshotTarget(snapshotTarget(target), snapshotRunOptions(options));
+}
+
+function snapshotTargetList(targets: readonly FuzzTarget[]): SnapshotTarget[] {
+  if (targets === null || typeof targets !== 'object') throw new RangeError('fuzz targets must be an array');
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(targets);
+  } catch {
+    throw new RangeError('fuzz targets must be an array');
+  }
+  if (!isArray) throw new RangeError('fuzz targets must be an array');
+  const lengthField = readOwnField(targets, 'length', 'fuzz targets');
+  if (
+    !lengthField.present ||
+    typeof lengthField.value !== 'number' ||
+    !Number.isSafeInteger(lengthField.value) ||
+    lengthField.value < 0
+  ) {
+    throw new RangeError('fuzz targets must have a readable length');
+  }
+  const result: SnapshotTarget[] = [];
+  for (let index = 0; index < lengthField.value; index += 1) {
+    const item = readOwnField(targets, String(index), 'fuzz targets');
+    if (!item.present) throw new RangeError('fuzz targets must contain own data items');
+    result.push(snapshotTarget(item.value as FuzzTarget));
+  }
+  return result;
+}
+
 /** Fuzz a list of targets sequentially, reporting each result as it lands. */
 export function runAllTargets(
   targets: readonly FuzzTarget[],
   options: RunOptions,
   onResult?: (result: RunResult) => void,
 ): RunResult[] {
+  const safeTargets = snapshotTargetList(targets);
+  const safeOptions = snapshotRunOptions(options);
+  if (onResult !== undefined && typeof onResult !== 'function') {
+    throw new RangeError('onResult must be a function');
+  }
   const results: RunResult[] = [];
-  for (const target of targets) {
-    const result = runFuzzTarget(target, options);
+  for (let index = 0; index < safeTargets.length; index += 1) {
+    const result = runSnapshotTarget(safeTargets[index]!, safeOptions);
     onResult?.(result);
     results.push(result);
   }
