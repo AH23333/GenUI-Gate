@@ -84,6 +84,33 @@ describe('constructor validation', () => {
     });
     expect(() => new PendingFrameQueue(hostileProxy as never)).toThrow(RangeError);
   });
+
+  it('validates limits without coercing invalid values and rejects unsafe integers', () => {
+    let reads = 0;
+    const hostile: Record<PropertyKey, unknown> = {};
+    Object.defineProperty(hostile, 'toString', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    Object.defineProperty(hostile, Symbol.toPrimitive, {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    for (const key of ['maxQueueFrames', 'maxQueueBytes', 'maxFrameBytes'] as const) {
+      const options: Record<string, unknown> = {};
+      options[key] = hostile;
+      expect(() => new PendingFrameQueue(options as Partial<typeof DEFAULT_SESSION_LIMITS>)).toThrow(RangeError);
+    }
+    expect(reads).toBe(0);
+    expect(() => new PendingFrameQueue({ maxQueueFrames: Number.MAX_SAFE_INTEGER + 1 })).toThrow(RangeError);
+    expect(() => new PendingFrameQueue({ maxQueueBytes: Number.MAX_SAFE_INTEGER + 1 })).toThrow(RangeError);
+  });
 });
 
 describe('PendingFrameQueue.ingest', () => {

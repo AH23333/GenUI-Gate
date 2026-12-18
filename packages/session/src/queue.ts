@@ -46,15 +46,23 @@ function measureFrameBytes(payload: JsonValue): number {
   return utf8.encode(canonicalize(payload)).length;
 }
 
+function describeLimitValue(value: unknown): string {
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  return `<${typeof value}>`;
+}
+
 function validateLimits(limits: SessionLimits): void {
-  const entries: Array<[string, number]> = [
+  const entries: Array<[string, unknown]> = [
     ['maxQueueFrames', limits.maxQueueFrames],
     ['maxQueueBytes', limits.maxQueueBytes],
     ['maxFrameBytes', limits.maxFrameBytes],
   ];
   for (const [name, value] of entries) {
-    if (!Number.isInteger(value) || value <= 0) {
-      throw new RangeError(`session limit "${name}" must be a positive integer, got ${value}`);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+      throw new RangeError(`session limit "${name}" must be a positive safe integer, got ${describeLimitValue(value)}`);
     }
   }
   if (limits.maxFrameBytes > limits.maxQueueBytes) {
