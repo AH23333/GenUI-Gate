@@ -424,4 +424,55 @@ describe('bench scoring hostile descriptors', () => {
     expect(reads).toBe(0);
     expect(scoreRepair(original, original.referenceRepair).passed).toBe(true);
   });
+
+  it('scoreCorpus snapshots tasks and task headers via own descriptors without running getters', () => {
+    let reads = 0;
+    const original = CORPUS[0]!;
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+
+    const taskGetter: Record<string, unknown> = { ...original };
+    Object.defineProperty(taskGetter, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return original.id;
+      },
+    });
+    expect(() => scoreCorpus([taskGetter] as unknown as BenchTask[], rounds)).toThrow(RangeError);
+
+    const categoryGetter: Record<string, unknown> = { ...original };
+    Object.defineProperty(categoryGetter, 'category', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return original.category;
+      },
+    });
+    expect(() => scoreCorpus([categoryGetter] as unknown as BenchTask[], rounds)).toThrow(RangeError);
+
+    const arrayGetter: unknown[] = [];
+    Object.defineProperty(arrayGetter, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return original;
+      },
+    });
+    arrayGetter.length = 1;
+    expect(() => scoreCorpus(arrayGetter as unknown as BenchTask[], rounds)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable([], {});
+    revoke();
+    expect(() => scoreCorpus(revoked as unknown as BenchTask[], rounds)).toThrow(RangeError);
+
+    const roundsProxy = new Proxy([original.referenceRepair], {
+      get(target, prop, receiver) {
+        if (prop === 'length') reads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const report = scoreCorpus([original], new Map([[original.id, roundsProxy as unknown as readonly string[]]]));
+    expect(report.tasksScored).toBe(1);
+    expect(reads).toBe(0);
+  });
 });

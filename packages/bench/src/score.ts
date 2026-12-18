@@ -149,6 +149,65 @@ function readSubmissions(submissions: unknown): string[] {
   return rounds;
 }
 
+function snapshotArrayItems(value: unknown, label: string): unknown[] {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (!isArray) throw new RangeError(`${label} must be an array`);
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(value as object, 'length');
+  } catch {
+    throw new RangeError(`${label}.length is not readable`);
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== 'number' ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value < 0
+  ) {
+    throw new RangeError(`${label}.length must be an own data property`);
+  }
+  const items: unknown[] = [];
+  for (let i = 0; i < lengthDescriptor.value; i += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value as object, String(i));
+    } catch {
+      throw new RangeError(`${label}[${i}] is not readable`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`${label}[${i}] must be an own data property`);
+    }
+    items.push(descriptor.value);
+  }
+  return items;
+}
+
+function snapshotRounds(value: unknown): string[] {
+  return snapshotArrayItems(value, 'bench submissions').map((item, index) => {
+    if (typeof item !== 'string') {
+      throw new RangeError(`bench submissions[${index}] must be a string`);
+    }
+    return item;
+  });
+}
+
+function snapshotBenchTask(task: unknown): BenchTask {
+  return {
+    id: readTaskString(task, 'id'),
+    category: readTaskString(task, 'category') as BenchCategory,
+    prompt: readTaskString(task, 'prompt'),
+    seedSpec: readTaskString(task, 'seedSpec'),
+    expectedRuleIds: readTaskExpectedRuleIds(task),
+    expectedVerdict: readTaskString(task, 'expectedVerdict') as BenchTask['expectedVerdict'],
+    referenceRepair: readTaskString(task, 'referenceRepair'),
+  };
+}
 function reportRuleIds(report: AuditReport): string[] {
   const ids = new Set<string>();
   for (const surfaceAudit of report.surfaces) {
@@ -321,9 +380,16 @@ export function scoreCorpus(
   const results: TaskScore[] = [];
   const scores: RepairScore[] = [];
   const seriesList: RepairSeries[] = [];
-  for (const benchTask of tasks) {
-    const rounds = submissions.get(benchTask.id);
-    if (rounds === undefined || rounds.length === 0) {
+  const taskItems = snapshotArrayItems(tasks, 'bench tasks');
+  for (const rawTask of taskItems) {
+    const benchTask = snapshotBenchTask(rawTask);
+    const rawRounds = submissions.get(benchTask.id);
+    if (rawRounds === undefined) {
+      results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });
+      continue;
+    }
+    const rounds = snapshotRounds(rawRounds);
+    if (rounds.length === 0) {
       results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });
       continue;
     }
@@ -351,7 +417,7 @@ export function scoreCorpus(
   return {
     policyHash: BENCH_POLICY.policyHash,
     ruleCount: BENCH_POLICY.rules.length,
-    tasksTotal: tasks.length,
+    tasksTotal: taskItems.length,
     tasksScored: scores.length,
     tasksMissing: results.length - scores.length,
     tasksPassed,
