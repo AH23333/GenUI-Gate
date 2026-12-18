@@ -130,7 +130,7 @@ function readLockedState(rawState: unknown): boolean {
 }
 
 interface MetricsView {
-  readonly snapshot: unknown;
+  readonly snapshot: Parameters<typeof DevtoolsPanel>[0]['snapshot'];
   readonly proposals: number;
   readonly committed: number;
   readonly rollback: number;
@@ -162,7 +162,7 @@ function readMetricsView(loop: unknown): MetricsView {
     );
   }
   return {
-    snapshot,
+    snapshot: snapshot as Parameters<typeof DevtoolsPanel>[0]['snapshot'],
     proposals: readMetricNumber(counts, 'proposals', 'demo-app: metrics snapshot.global.counts'),
     committed: readMetricNumber(counts, 'committed', 'demo-app: metrics snapshot.global.counts'),
     rollback: readMetricNumber(counts, 'rollback', 'demo-app: metrics snapshot.global.counts'),
