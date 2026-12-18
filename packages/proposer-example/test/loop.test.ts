@@ -180,6 +180,24 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(reads).toBe(0);
     expect(new ClosedLoop({ surfaceId: 'x', rules: [] })).toBeInstanceOf(ClosedLoop);
   });
+
+  it('rejects explicit null or invalid optional options instead of falling back', () => {
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: null as never })).toThrow(RangeError);
+    for (const bad of [null, 42, 'auto', []]) {
+      expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: bad as never })).toThrow(RangeError);
+      expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', metricsOptions: bad as never })).toThrow(RangeError);
+      expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: bad as never })).toThrow(RangeError);
+    }
+  });
+
+  it('snapshots arbitration request at construction so later mutation cannot alter staging', () => {
+    const arbitration: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
+    const loop = createLoop({ arbitration });
+    arbitration.platformPolicy = 'user-confirm';
+    const state = loop.propose(CREATE);
+    expect(state.staged).not.toBeNull();
+    expect(state.staged!.confirmation).toBe('auto');
+  });
 });
 
 describe('stage 异常单帧隔离', () => {

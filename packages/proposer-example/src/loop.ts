@@ -134,6 +134,31 @@ function readOwnField(record: object, key: string): OwnRead {
   }
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') return false;
+  try {
+    return !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
+const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as const;
+
+function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
+  if (value === undefined) return undefined;
+  if (!isObjectRecord(value)) throw new RangeError('options.arbitration must be an object');
+  const copy: Record<string, unknown> = {};
+  for (const key of ARBITRATION_KEYS) {
+    const read = readOwnField(value, key);
+    if (read.kind === 'unreadable') {
+      throw new RangeError(`options.arbitration.${key} must be an own data property`);
+    }
+    if (read.kind === 'data' && read.value !== undefined) copy[key] = read.value;
+  }
+  return copy as ArbitrationRequest;
+}
+
 /**
  * 闭环测量装置（v2 §17-P0 出口③）：提议 → Gate → 预览 → 确认 → 应用 → 回滚，
  * 全程无人工兜底、无 LLM、无时钟无随机——同一操作序列恒得同一状态。
@@ -189,7 +214,8 @@ export class ClosedLoop {
     if (zoneRead.kind === 'unreadable') {
       throw new RangeError('options.zone must be an own data property');
     }
-    const zone = (zoneRead.kind === 'data' ? (zoneRead.value as string | undefined) : undefined) ?? 'main';
+    const rawZone = zoneRead.kind === 'data' ? zoneRead.value : undefined;
+    const zone = rawZone === undefined ? 'main' : rawZone;
     if (typeof zone !== 'string' || zone === '') {
       throw new RangeError('zone must be a non-empty string');
     }
@@ -222,11 +248,18 @@ export class ClosedLoop {
     const arbitration = readOptional('arbitration');
     const metricsOptions = readOptional('metricsOptions');
     const ringSize = readOptional('ringSize');
+    if (gateOptions !== undefined && !isObjectRecord(gateOptions)) {
+      throw new RangeError('options.gateOptions must be an object');
+    }
+    if (metricsOptions !== undefined && !isObjectRecord(metricsOptions)) {
+      throw new RangeError('options.metricsOptions must be an object');
+    }
+    const safeArbitration = snapshotArbitration(arbitration);
     this.surfaceId = surfaceId;
     this.zone = zone;
-    this.gateOptions = (gateOptions ?? {}) as GateOptions;
-    this.arbitration = arbitration as ArbitrationRequest | undefined;
-    this.metrics = new SessionMetrics((metricsOptions ?? {}) as SessionMetricsOptions);
+    this.gateOptions = (gateOptions === undefined ? {} : gateOptions) as GateOptions;
+    this.arbitration = safeArbitration;
+    this.metrics = new SessionMetrics((metricsOptions === undefined ? {} : metricsOptions) as SessionMetricsOptions);
     this.session = new ProposalSession({
       ...(ringSize !== undefined ? { ringSize: ringSize as number } : {}),
       onEvent: this.metrics.onEvent,
