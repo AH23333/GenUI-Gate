@@ -433,6 +433,16 @@ describe('corpus capture CLI', () => {
   });
 });
 
+describe('corpus CLI control-character sanitization', () => {
+  it('strips C1 control characters from untrusted CLI output (PIT-008 parity)', () => {
+    const t = makeIo();
+    expect(runCorpusCli(t.io, ROOTS, PATHS, VERSION, ['bogus\u009b2J\u009d0;pwned'])).toBe(1);
+    const err = t.err.join('');
+    expect(err).not.toContain('\u009b');
+    expect(err).not.toContain('\u009d');
+    expect(err).toContain('bogus2J0;pwned');
+  });
+});
 describe('corpus CLI descriptor boundaries', () => {
   it('uses snapshotted io/roots/paths for internal handlers (Proxy get trap never runs)', () => {
     const t = makeIo();

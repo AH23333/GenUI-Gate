@@ -58,9 +58,9 @@ export interface CliPaths {
 const MODES = ['list', 'validate', 'build', 'capture'] as const;
 type Mode = (typeof MODES)[number];
 
-/** Strips all C0 control characters and DEL from terminal output (PIT-008 discipline). */
+/** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
 function safeText(value: string): string {
-  return value.replace(/[\x00-\x1F\x7F]/g, '');
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
 function snapshotCliArgv(args: string[]): string[] {
