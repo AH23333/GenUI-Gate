@@ -227,7 +227,7 @@ function cloneOwnRecord(
   if (rawIsArray) return { ok: false, detail: `${label} must be an object` };
   let recordKeys: string[];
   try {
-    recordKeys = Object.keys(raw);
+    recordKeys = Object.getOwnPropertyNames(raw);
   } catch {
     return { ok: false, detail: `${label} is not readable` };
   }
@@ -313,7 +313,7 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
   if (rawIsArray) return { ok: false, detail: 'evaluation must be an object' };
   let evaluationKeys: string[];
   try {
-    evaluationKeys = Object.keys(raw);
+    evaluationKeys = Object.getOwnPropertyNames(raw);
   } catch {
     return { ok: false, detail: 'evaluation is not readable' };
   }

@@ -442,4 +442,29 @@ describe('hostile policy evaluation results', () => {
     });
     expect(requestExtra.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
   });
+
+  it('rejects non-enumerable unknown keys in policy evaluation and entry records', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const hiddenEntry = { ...validEntry };
+    Object.defineProperty(hiddenEntry, 'shadowActoin', { value: 'block', enumerable: false });
+    const entryResult = gate(tree(), {
+      policy: () => ({ entries: [hiddenEntry as never], fixRequests: [] }),
+    });
+    expect(entryResult.verdict).toBe('block');
+    expect(entryResult.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
+
+    const evaluation: Record<string, unknown> = { entries: [], fixRequests: [] };
+    Object.defineProperty(evaluation, 'warnings', { value: ['x'], enumerable: false });
+    const evalResult = gate(tree(), {
+      policy: () => evaluation as never,
+    });
+    expect(evalResult.verdict).toBe('block');
+    expect(evalResult.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
+  });
 });
