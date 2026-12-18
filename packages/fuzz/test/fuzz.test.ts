@@ -379,6 +379,11 @@ describe('fuzz harness descriptor boundaries', () => {
     rejects(() =>
       makeIterationInput(baseTarget, { ...baseOptions, corpusTexts: [42] } as unknown as RunOptions, 0),
     );
+    rejects(() => makeIterationInput(baseTarget, baseOptions, -1));
+    rejects(() => makeIterationInput(baseTarget, baseOptions, 1.5));
+    rejects(() => makeIterationInput(baseTarget, baseOptions, Number.NaN));
+    rejects(() => makeIterationInput(baseTarget, baseOptions, Number.POSITIVE_INFINITY));
+    rejects(() => makeIterationInput(baseTarget, baseOptions, Number.MAX_SAFE_INTEGER + 1));
     rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, iterations: Number.NaN }));
     rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, iterations: '1' } as unknown as RunOptions));
     rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, timeBudgetMs: Number.NaN }));

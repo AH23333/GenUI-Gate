@@ -285,6 +285,9 @@ export function makeIterationInput(
   options: RunOptions,
   index: number,
 ): FuzzInput {
+  if (!Number.isSafeInteger(index) || index < 0) {
+    throw new RangeError('iteration index must be a non-negative safe integer');
+  }
   const safeTarget = snapshotTarget(target);
   const safeOptions = snapshotDerivationOptions(options);
   return deriveIterationInput(safeTarget, safeOptions, index);
