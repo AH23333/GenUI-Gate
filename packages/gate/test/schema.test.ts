@@ -64,6 +64,14 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     }
   });
 
+  it('rejects unsafe integer count keywords', () => {
+    for (const keyword of ['minLength', 'maxLength', 'maxItems'] as const) {
+      const schema = { [keyword]: Number.MAX_SAFE_INTEGER + 1 } as unknown as JsonSchemaSubset;
+      expect(schemaShapeErrors(schema).some((error) => error.includes(`.${keyword}:`)), keyword).toBe(true);
+    }
+    expect(schemaShapeErrors({ maxLength: Number.MAX_SAFE_INTEGER } as JsonSchemaSubset)).toEqual([]);
+  });
+
   it('rejects non-JSON const values at manifest validation (instead of crashing later in canonicalize)', () => {
     const badValues: unknown[] = [Number.NaN, Number.POSITIVE_INFINITY, () => 1, Symbol('s'), { a: undefined }];
     for (const bad of badValues) {

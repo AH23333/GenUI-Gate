@@ -143,8 +143,8 @@ function checkFiniteNumberKeyword(value: unknown, keyword: string, path: string,
 }
 
 function checkCountKeyword(value: unknown, keyword: string, path: string, errors: string[]): void {
-  if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 0)) {
-    errors.push(`${path}.${keyword}: must be a non-negative integer`);
+  if (value !== undefined && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)) {
+    errors.push(`${path}.${keyword}: must be a non-negative safe integer`);
   }
 }
 
