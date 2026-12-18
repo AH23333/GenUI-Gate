@@ -249,7 +249,9 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
   if (typeof locked !== 'boolean') throw new RangeError('devtools surface.locked must be a boolean');
   const queueFrames = readOwnDataField(surface, 'queueFrames', 'devtools surface');
-  if (typeof queueFrames !== 'number') throw new RangeError('devtools surface.queueFrames must be a number');
+  if (typeof queueFrames !== 'number' || !Number.isSafeInteger(queueFrames) || queueFrames < 0) {
+    throw new RangeError('devtools surface.queueFrames must be a non-negative safe integer');
+  }
   const resyncRequired = readOwnDataField(surface, 'resyncRequired', 'devtools surface');
   if (typeof resyncRequired !== 'boolean') {
     throw new RangeError('devtools surface.resyncRequired must be a boolean');
