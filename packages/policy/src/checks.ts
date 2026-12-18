@@ -384,7 +384,7 @@ function actionContainsInjection(action: Record<string, unknown>): boolean {
     } else if (isPlainObject(value)) {
       let keys: string[];
       try {
-        keys = Object.keys(value);
+        keys = Object.getOwnPropertyNames(value);
       } catch {
         continue;
       }
