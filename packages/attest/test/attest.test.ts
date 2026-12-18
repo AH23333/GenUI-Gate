@@ -8,6 +8,7 @@ import {
   attestationSigningPayload,
   generateAttestationKeyPair,
   isAttestation,
+  signLedgerAnchor,
   signVerdict,
   verifyAttestation,
   type VerdictAttestation,
@@ -285,5 +286,48 @@ describe('attestation portability', () => {
     const entry = ledger.getEntries()[0]!;
     const recovered = (entry.payload as unknown as { attestation: VerdictAttestation }).attestation;
     expect(verifyAttestation(recovered, KEY.publicKeyPem)).toEqual({ ok: true, attestation });
+  });
+});
+
+describe('signing options descriptors', () => {
+  it('reads signing options and gateResult fields via own descriptors without invoking getters', () => {
+    let reads = 0;
+    const hostileGate: Record<string, unknown> = { ir: IR };
+    Object.defineProperty(hostileGate, 'verdict', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'pass';
+      },
+    });
+    expect(() =>
+      signVerdict(hostileGate as unknown as GateResult, { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem }),
+    ).toThrow(RangeError);
+
+    const hostileOptions: Record<string, unknown> = { privateKeyPem: KEY.privateKeyPem };
+    Object.defineProperty(hostileOptions, 'gateVersion', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '1.2.3';
+      },
+    });
+    expect(() => signVerdict(gateResult(), hostileOptions as never)).toThrow(RangeError);
+
+    const hostileAnchorOptions: Record<string, unknown> = { privateKeyPem: KEY.privateKeyPem };
+    Object.defineProperty(hostileAnchorOptions, 'gateVersion', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'v';
+      },
+    });
+    expect(() => signLedgerAnchor('', 0, hostileAnchorOptions as never)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => signVerdict(gateResult(), revoked as never)).toThrow(RangeError);
+    expect(() => signLedgerAnchor('', 0, revoked as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
   });
 });

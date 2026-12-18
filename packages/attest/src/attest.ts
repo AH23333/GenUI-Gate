@@ -59,33 +59,38 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   if (options === null || typeof options !== 'object') {
     throw new RangeError('options must be an object');
   }
-  if (typeof options.gateVersion !== 'string' || options.gateVersion.length === 0) {
+  const gateVersion = readOwnOption(options, 'gateVersion', 'options').value;
+  if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
-  if (
-    gateResult === null ||
-    typeof gateResult !== 'object' ||
-    !VERDICT_ACTIONS.includes((gateResult as { verdict?: unknown }).verdict as VerdictAction)
-  ) {
+  if (gateResult === null || typeof gateResult !== 'object') {
     throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');
   }
-  if (options.policyHash !== undefined && !POLICY_HASH_PATTERN.test(options.policyHash)) {
+  const verdict = readOwnOption(gateResult, 'verdict', 'gateResult').value;
+  if (!VERDICT_ACTIONS.includes(verdict as VerdictAction)) {
+    throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');
+  }
+  const policyHash = readOwnOption(options, 'policyHash', 'options').value;
+  if (policyHash !== undefined && (typeof policyHash !== 'string' || !POLICY_HASH_PATTERN.test(policyHash))) {
     throw new RangeError('policyHash must be a 64-hex sha256 string when provided');
   }
-  const irHash = canonicalHash(gateResult.ir as unknown as JsonValue);
+  const ir = readOwnOption(gateResult, 'ir', 'gateResult').value;
+  const irHash = canonicalHash(ir as unknown as JsonValue);
   const unsigned: Omit<VerdictAttestation, 'signature'> = {
     formatVersion: ATTESTATION_FORMAT_VERSION,
-    gateVersion: options.gateVersion,
+    gateVersion,
     irHash,
-    verdict: gateResult.verdict,
-    policyHash: options.policyHash ?? null,
+    verdict: verdict as VerdictAction,
+    policyHash: (policyHash as string | undefined) ?? null,
   };
   const payload = Buffer.from(attestationSigningPayload(unsigned), 'utf8');
   let signature: Buffer;
   try {
-    const privateKey = createPrivateKey(options.privateKeyPem);
+    const privateKeyPem = readOwnOption(options, 'privateKeyPem', 'options').value;
+    const privateKey = createPrivateKey(privateKeyPem as string);
     signature = cryptoSign(null, payload, privateKey);
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     throw new RangeError('privateKeyPem is not a parseable signing key');
   }
   return { ...unsigned, signature: signature.toString('base64') };
@@ -107,6 +112,20 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   } catch {
     return false;
   }
+}
+
+function readOwnOption(target: object, key: string, label: string): { present: boolean; value: unknown } {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError(`${label}.${key} is not readable`);
+  }
+  if (descriptor === undefined) return { present: false, value: undefined };
+  if (!('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return { present: true, value: descriptor.value };
 }
 
 function ownDataProperty(record: Record<string, unknown>, key: string): { present: true; value: unknown } | { present: false } {
@@ -259,22 +278,25 @@ export function signLedgerAnchor(
   if ((tipHash === '') !== (entryCount === 0)) {
     throw new RangeError("tipHash '' and entryCount 0 describe the empty ledger and must go together");
   }
-  if (typeof options.gateVersion !== 'string' || options.gateVersion.length === 0) {
+  const gateVersion = readOwnOption(options, 'gateVersion', 'options').value;
+  if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
   const unsigned: Omit<LedgerAnchor, 'signature'> = {
     formatVersion: LEDGER_ANCHOR_FORMAT_VERSION,
     kind: LEDGER_ANCHOR_KIND,
-    gateVersion: options.gateVersion,
+    gateVersion,
     tipHash,
     entryCount,
   };
   const payload = Buffer.from(ledgerAnchorSigningPayload(unsigned), 'utf8');
   let signature: Buffer;
   try {
-    const privateKey = createPrivateKey(options.privateKeyPem);
+    const privateKeyPem = readOwnOption(options, 'privateKeyPem', 'options').value;
+    const privateKey = createPrivateKey(privateKeyPem as string);
     signature = cryptoSign(null, payload, privateKey);
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     throw new RangeError('privateKeyPem is not a parseable signing key');
   }
   return { ...unsigned, signature: signature.toString('base64') };
