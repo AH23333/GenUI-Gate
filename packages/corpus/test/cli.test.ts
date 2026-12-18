@@ -432,3 +432,97 @@ describe('corpus capture CLI', () => {
     expect(bad.err.join('')).not.toMatch(/[\x00-\x09\x0B-\x1F\x7F]/);
   });
 });
+
+describe('corpus CLI descriptor boundaries', () => {
+  it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
+    let reads = 0;
+    const base = makeIo();
+    for (const method of ['read', 'list', 'exists', 'write', 'stdout', 'stderr'] as const) {
+      const hostile: Record<string, unknown> = { ...base.io };
+      Object.defineProperty(hostile, method, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return base.io[method];
+        },
+      });
+      expect(() => runCorpusCli(hostile as unknown as CliIo, ROOTS, PATHS, VERSION, ['list']), method).toThrow(/own data/);
+    }
+    const revokedIo = Proxy.revocable(base.io, {});
+    revokedIo.revoke();
+    expect(() => runCorpusCli(revokedIo.proxy, ROOTS, PATHS, VERSION, ['list'])).toThrow(/own data/);
+    expect(() => runCorpusCli({ ...base.io, stdout: 'nope' } as unknown as CliIo, ROOTS, PATHS, VERSION, ['list'])).toThrow(/own data/);
+    expect(() => runCorpusCli(null as unknown as CliIo, ROOTS, PATHS, VERSION, ['list'])).toThrow(/own data/);
+
+    for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
+      const hostile: Record<string, unknown> = { ...ROOTS };
+      Object.defineProperty(hostile, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return ROOTS[field];
+        },
+      });
+      expect(() => runCorpusCli(base.io, hostile as unknown as CorpusRoots, PATHS, VERSION, ['list']), field).toThrow(/own data/);
+    }
+    const revokedRoots = Proxy.revocable({ ...ROOTS }, {});
+    revokedRoots.revoke();
+    expect(() => runCorpusCli(base.io, revokedRoots.proxy, PATHS, VERSION, ['list'])).toThrow(/own data/);
+    expect(() => runCorpusCli(base.io, { ...ROOTS, officialRoot: 1 } as unknown as CorpusRoots, PATHS, VERSION, ['list'])).toThrow(/own data/);
+
+    for (const field of ['manifestPath', 'distDir'] as const) {
+      const hostile: Record<string, unknown> = { ...PATHS };
+      Object.defineProperty(hostile, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return PATHS[field];
+        },
+      });
+      expect(() => runCorpusCli(base.io, ROOTS, hostile as unknown as CliPaths, VERSION, ['list']), field).toThrow(/own data/);
+    }
+    const revokedPaths = Proxy.revocable({ ...PATHS }, {});
+    revokedPaths.revoke();
+    expect(() => runCorpusCli(base.io, ROOTS, revokedPaths.proxy, VERSION, ['list'])).toThrow(/own data/);
+    expect(() => runCorpusCli(base.io, ROOTS, { ...PATHS, distDir: 1 } as unknown as CliPaths, VERSION, ['list'])).toThrow(/own data/);
+
+    const hostileArgs: unknown[] = ['list'];
+    Object.defineProperty(hostileArgs, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'list';
+      },
+    });
+    expect(() => runCorpusCli(base.io, ROOTS, PATHS, VERSION, hostileArgs as string[])).toThrow(/own data/);
+    expect(() => runCorpusCli(base.io, ROOTS, PATHS, VERSION, ['list', 1 as unknown as string])).toThrow(/own data/);
+    expect(() => runCorpusCli(base.io, ROOTS, PATHS, VERSION, new Array(1) as string[])).toThrow(/own data/);
+    const revokedArgs = Proxy.revocable(['list'], {});
+    revokedArgs.revoke();
+    expect(() => runCorpusCli(base.io, ROOTS, PATHS, VERSION, revokedArgs.proxy)).toThrow(/own data/);
+    expect(() => runCorpusCli(base.io, ROOTS, PATHS, 123 as unknown as string, ['list'])).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const out: string[] = [];
+    const boundIo: CliIo & { sink?: string[] } = {
+      read() {
+        throw new Error('unused');
+      },
+      list() {
+        return [];
+      },
+      exists() {
+        return false;
+      },
+      write() {},
+      stdout(this: { sink?: string[] }, text: string) {
+        (this.sink ??= []).push(text);
+        out.push(...this.sink);
+      },
+      stderr() {},
+    };
+    boundIo.sink = [];
+    expect(runCorpusCli(boundIo, ROOTS, PATHS, VERSION, ['--help'])).toBe(0);
+    expect(out.join('')).toContain('Usage: pnpm corpus');
+  });
+});

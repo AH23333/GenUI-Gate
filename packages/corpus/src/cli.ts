@@ -63,6 +63,116 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F]/g, '');
 }
 
+function snapshotCliArgv(args: string[]): string[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(args);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) throw new RangeError('corpus: args must be an array of own data strings');
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(args as object, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isSafeInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      throw new RangeError('corpus: args must be an array of own data strings');
+    }
+    length = descriptor.value;
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('corpus: args must be an array of own data strings');
+  }
+  const snapshot: string[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(args as object, String(i));
+    } catch {
+      throw new RangeError('corpus: args entries must be own data strings');
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+      throw new RangeError('corpus: args entries must be own data strings');
+    }
+    snapshot.push(descriptor.value);
+  }
+  return snapshot;
+}
+
+function snapshotCliIo(io: CliIo): CliIo {
+  if (io === null || typeof io !== 'object') {
+    throw new RangeError('corpus: io must be an object with own data methods');
+  }
+  const readMethod = (key: keyof CliIo): ((...args: unknown[]) => unknown) => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(io as object, key);
+    } catch {
+      throw new RangeError(`corpus: io.${key} must be an own data function`);
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'function') {
+      throw new RangeError(`corpus: io.${key} must be an own data function`);
+    }
+    return descriptor.value as (...args: unknown[]) => unknown;
+  };
+  const read = readMethod('read');
+  const list = readMethod('list');
+  const exists = readMethod('exists');
+  const write = readMethod('write');
+  const stdout = readMethod('stdout');
+  const stderr = readMethod('stderr');
+  return {
+    read: (path: string) => read.call(io, path) as string,
+    list: (dir: string) => list.call(io, dir) as string[],
+    exists: (path: string) => exists.call(io, path) as boolean,
+    write: (path: string, content: string) => {
+      write.call(io, path, content);
+    },
+    stdout: (text: string) => {
+      stdout.call(io, text);
+    },
+    stderr: (text: string) => {
+      stderr.call(io, text);
+    },
+  };
+}
+
+function readOwnStringField(target: unknown, key: string, label: string): string {
+  if (target === null || typeof target !== 'object') {
+    throw new RangeError(`${label} must be an own data object`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data string`);
+  }
+  if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+    throw new RangeError(`${label}.${key} must be an own data string`);
+  }
+  return descriptor.value;
+}
+
+function snapshotCliRoots(roots: CorpusRoots): CorpusRoots {
+  return {
+    officialRoot: readOwnStringField(roots, 'officialRoot', 'corpus: roots'),
+    communityRoot: readOwnStringField(roots, 'communityRoot', 'corpus: roots'),
+    officialDisplay: readOwnStringField(roots, 'officialDisplay', 'corpus: roots'),
+    communityDisplay: readOwnStringField(roots, 'communityDisplay', 'corpus: roots'),
+  };
+}
+
+function snapshotCliPaths(paths: CliPaths): CliPaths {
+  return {
+    manifestPath: readOwnStringField(paths, 'manifestPath', 'corpus: paths'),
+    distDir: readOwnStringField(paths, 'distDir', 'corpus: paths'),
+  };
+}
 export function runCorpusCli(
   io: CliIo,
   roots: CorpusRoots,
@@ -70,33 +180,41 @@ export function runCorpusCli(
   version: string,
   args: string[],
 ): number {
-  const argv = args.filter((arg) => arg !== '');
+
+  const safeArgs = snapshotCliArgv(args);
+  const safeIo = snapshotCliIo(io);
+  const safeRoots = snapshotCliRoots(roots);
+  const safePaths = snapshotCliPaths(paths);
+  if (typeof version !== 'string') {
+    throw new RangeError('corpus: version must be an own data string');
+  }
+  const argv = safeArgs.filter((arg) => arg !== '');
   if (argv.length === 0) {
-    io.stderr(USAGE);
+    safeIo.stderr(USAGE);
     return 1;
   }
   const mode = argv[0];
   if (mode === undefined) {
-    io.stderr(USAGE);
+    safeIo.stderr(USAGE);
     return 1;
   }
   if (mode === '--help') {
-    io.stdout(USAGE);
+    safeIo.stdout(USAGE);
     return 0;
   }
   if (mode === '--version') {
-    io.stdout(`${version}\n`);
+    safeIo.stdout(`${version}\n`);
     return 0;
   }
   if (!(MODES as readonly string[]).includes(mode)) {
-    io.stderr(`corpus: unknown mode "${safeText(mode)}"\n\n${USAGE}`);
+    safeIo.stderr(`corpus: unknown mode "${safeText(mode)}"\n\n${USAGE}`);
     return 1;
   }
   if (mode === 'capture') {
     return runCapture(io, roots, argv.slice(1));
   }
   if (argv.length > 1) {
-    io.stderr(`corpus: unexpected argument "${safeText(argv[1] ?? '')}"\n\n${USAGE}`);
+    safeIo.stderr(`corpus: unexpected argument "${safeText(argv[1] ?? '')}"\n\n${USAGE}`);
     return 1;
   }
 
@@ -104,7 +222,7 @@ export function runCorpusCli(
   try {
     specimens = loadCorpus(io, roots);
   } catch (error) {
-    io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
+    safeIo.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
     return 1;
   }
 
