@@ -52,21 +52,10 @@ function unreadableNodeTrace(path: string, detail: string): TraceEntry {
  * own `undefined`/primitive entry would silently whitelist a component.
  */
 function isCatalogEntry(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  try {
-    if (Array.isArray(value)) return false;
-  } catch {
-    return false;
-  }
-  const schemaRead = readOwnField(value as object, 'propsSchema');
+  if (!isPlainRecord(value)) return false;
+  const schemaRead = readOwnField(value, 'propsSchema');
   if (!schemaRead.ok || !schemaRead.present) return false;
-  const schema = schemaRead.value;
-  if (typeof schema !== 'object' || schema === null) return false;
-  try {
-    return !Array.isArray(schema);
-  } catch {
-    return false;
-  }
+  return isPlainRecord(schemaRead.value);
 }
 
 export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {

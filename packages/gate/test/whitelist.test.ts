@@ -229,6 +229,10 @@ describe('checkWhitelist', () => {
       { propsSchema: null },
       { propsSchema: [] },
       accessorEntry,
+      Object.assign(Object.create({}), { propsSchema: { type: 'object' } }),
+      Object.assign(new Date(), { propsSchema: { type: 'object' } }),
+      { propsSchema: new Date() },
+      { propsSchema: Object.assign(Object.create({}), { type: 'object' }) },
     ];
     for (const entry of invalidEntries) {
       const violations = checkWhitelist(leaf('x', 'Text'), { Text: entry } as unknown as Catalog);
