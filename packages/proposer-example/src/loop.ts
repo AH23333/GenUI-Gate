@@ -211,6 +211,29 @@ export class ClosedLoop {
     if (isArrayOptions) {
       throw new TypeError('options must be an object');
     }
+    let optionKeys: string[];
+    try {
+      optionKeys = Object.keys(options);
+    } catch {
+      throw new RangeError('options keys are not readable');
+    }
+    const knownOptionKeys = [
+      'surfaceId',
+      'zone',
+      'rules',
+      'gateOptions',
+      'arbitration',
+      'metricsOptions',
+      'ringSize',
+    ];
+    for (const key of optionKeys) {
+      // A typo in an option key (gateOption vs gateOptions, zoneName vs zone)
+      // must not silently drop the host's intent: the loop would otherwise run
+      // the gate without the configured catalog/policy or stage in "main".
+      if (!knownOptionKeys.includes(key)) {
+        throw new RangeError(`options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+      }
+    }
     const surfaceRead = readOwnField(options, 'surfaceId');
     if (surfaceRead.kind === 'unreadable') {
       throw new RangeError('options.surfaceId must be an own data property');

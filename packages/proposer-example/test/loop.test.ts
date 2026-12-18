@@ -195,6 +195,15 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(() => new ClosedLoop(arrayOptions as never)).toThrow(TypeError);
   });
 
+  it('rejects unknown option keys instead of silently dropping host intent', () => {
+    // "gateOption" (typo) used to be ignored, so the loop ran the gate with {}
+    // options (no catalog whitelist, no policy) while the host believed they
+    // were configured; "zoneName" silently fell back to the "main" zone.
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', gateOption: {} } as never)).toThrow(RangeError);
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zoneName: 'panel' } as never)).toThrow(RangeError);
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', ruleset: [] } as never)).toThrow(RangeError);
+  });
+
   it('snapshots arbitration request at construction so later mutation cannot alter staging', () => {
     const arbitration: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
     const loop = createLoop({ arbitration });
