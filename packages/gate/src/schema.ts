@@ -498,17 +498,47 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
     onPath.add(node);
     stack.push({ kind: 'exit', node, path });
     const componentType = typeRead.value;
-    const entry = Object.hasOwn(catalog, componentType) ? catalog[componentType] : undefined;
-    if (entry !== undefined) {
-      const issues = validateProps(entry.propsSchema, propsRead.value as JsonObject);
-      for (const issue of issues) {
+    const entryRead = readOwnField(catalog as object, componentType);
+    if (!entryRead.ok) {
+      violations.push({
+        ruleId: 'schema.unreadable-catalog',
+        severity: 'critical',
+        action: 'block',
+        nodePath: path,
+        message: `catalog entry "${componentType}" is unreadable (accessor, revoked or invalid descriptor)`,
+      });
+    } else if (entryRead.present) {
+      const entry = entryRead.value;
+      if (!isRecord(entry)) {
         violations.push({
-          ruleId: `schema.${issue.keyword}`,
-          severity: 'error',
+          ruleId: 'schema.unreadable-catalog',
+          severity: 'critical',
           action: 'block',
-          nodePath: `${path}.props.${issue.path}`,
-          message: issue.message,
+          nodePath: path,
+          message: `catalog entry "${componentType}" is unreadable (entry must be an object)`,
         });
+      } else {
+        const schemaRead = readOwnField(entry, 'propsSchema');
+        if (!schemaRead.ok || !schemaRead.present || !isRecord(schemaRead.value)) {
+          violations.push({
+            ruleId: 'schema.unreadable-catalog',
+            severity: 'critical',
+            action: 'block',
+            nodePath: path,
+            message: `catalog entry "${componentType}" has an unreadable propsSchema descriptor`,
+          });
+        } else {
+          const issues = validateProps(schemaRead.value as JsonSchemaSubset, propsRead.value as JsonObject);
+          for (const issue of issues) {
+            violations.push({
+              ruleId: `schema.${issue.keyword}`,
+              severity: 'error',
+              action: 'block',
+              nodePath: `${path}.props.${issue.path}`,
+              message: issue.message,
+            });
+          }
+        }
       }
     }
 

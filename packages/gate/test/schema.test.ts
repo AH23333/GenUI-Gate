@@ -528,6 +528,49 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     expect(revokedViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('fails closed on hostile catalog lookup descriptors without running getters', () => {
+    let reads = 0;
+    const hostileCatalog: Record<string, unknown> = {};
+    Object.defineProperty(hostileCatalog, 'Text', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { propsSchema: { type: 'object' } };
+      },
+    });
+    const lookupViolations = checkSchema(leaf('r1', 'Text', {}), hostileCatalog as unknown as Catalog);
+    expect(
+      lookupViolations.some(
+        (v) => v.ruleId === 'schema.unreadable-catalog' && v.severity === 'critical' && v.action === 'block',
+      ),
+    ).toBe(true);
+
+    const entryWithGetter: Record<string, unknown> = {};
+    Object.defineProperty(entryWithGetter, 'propsSchema', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { type: 'object' };
+      },
+    });
+    const schemaViolations = checkSchema(leaf('r2', 'Text', {}), { Text: entryWithGetter } as unknown as Catalog);
+    expect(
+      schemaViolations.some(
+        (v) => v.ruleId === 'schema.unreadable-catalog' && v.severity === 'critical' && v.action === 'block',
+      ),
+    ).toBe(true);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedViolations = checkSchema(leaf('r3', 'Text', {}), revoked as unknown as Catalog);
+    expect(
+      revokedViolations.some(
+        (v) => v.ruleId === 'schema.unreadable-catalog' && v.severity === 'critical' && v.action === 'block',
+      ),
+    ).toBe(true);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('deep-test properties (fast-check, >=100 runs)', () => {

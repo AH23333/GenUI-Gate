@@ -79,7 +79,16 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
     onPath.add(node);
     stack.push({ kind: 'exit', node, path });
     const componentType = typeRead.value;
-    if (!Object.hasOwn(catalog, componentType)) {
+    const entryRead = readOwnField(catalog as object, componentType);
+    if (!entryRead.ok) {
+      violations.push({
+        ruleId: 'whitelist.unreadable-catalog',
+        severity: 'critical',
+        action: 'block',
+        nodePath: path,
+        message: `catalog entry "${componentType}" is unreadable (accessor, revoked or invalid descriptor)`,
+      });
+    } else if (!entryRead.present) {
       violations.push({
         ruleId: 'whitelist.unknown-component',
         severity: 'critical',
