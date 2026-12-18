@@ -143,6 +143,9 @@ export interface ParsedSpec {
  * - JSONL text (one envelope message per line)
  */
 export function parseA2UISpec(input: string): ParsedSpec {
+  if (typeof input !== 'string') {
+    throw new RangeError('adapter input must be a string');
+  }
   const issues: AdapterIssue[] = [];
   const trimmed = input.trim();
   if (trimmed === '') {

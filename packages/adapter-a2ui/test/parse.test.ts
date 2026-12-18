@@ -164,3 +164,20 @@ describe('extractMessage hostile descriptors', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('parseA2UISpec raw input validation', () => {
+  it('rejects non-string input with RangeError before touching its properties', () => {
+    let reads = 0;
+    const hostile = {
+      trim() {
+        reads += 1;
+        return '';
+      },
+    };
+    expect(() => parseA2UISpec(hostile as unknown as string)).toThrow(RangeError);
+    expect(() => parseA2UISpec(null as unknown as string)).toThrow(RangeError);
+    expect(() => parseA2UISpec(new String('{}') as unknown as string)).toThrow(RangeError);
+    expect(() => parseA2UISpec(42 as unknown as string)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
+});
