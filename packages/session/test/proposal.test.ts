@@ -1004,6 +1004,21 @@ describe('commit options hostile descriptors', () => {
     expect(session.getStaged('z')).not.toBeNull();
     expect(events.map((event) => event.kind)).toEqual(['staged']);
   });
+
+  it('validates commit options even when no proposal is staged', () => {
+    const { session, events } = newSession();
+    expect(() => session.commit('z', null as never)).toThrow(RangeError);
+    expect(() => session.commit('z', { confirm: true } as never)).toThrow(RangeError);
+    expect(() => session.commit('z', { confirmed: true, focusHints: 'x' } as never)).toThrow(RangeError);
+    expect(() => session.commit('z', [] as never)).toThrow(RangeError);
+    expect(() => session.commit('z', { confirmed: true, focusHint: 42 as never })).toThrow(RangeError);
+    expect(session.commit('z', { confirmed: true })).toEqual({
+      status: 'no-staged',
+      proposal: null,
+      supersededId: null,
+    });
+    expect(events).toEqual([]);
+  });
 });
 
 describe('事件生命周期（全序）', () => {

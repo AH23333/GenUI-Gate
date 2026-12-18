@@ -399,11 +399,6 @@ export class ProposalSession {
 
   commit(zone: string, options: CommitOptions = {}): CommitResult {
     assertZone(zone);
-    const state = this.zoneState(zone);
-    const staged = state.staged;
-    if (staged === null) {
-      return { status: 'no-staged', proposal: null, supersededId: null };
-    }
     if (options === null || typeof options !== 'object') {
       throw new RangeError('commit options must be an object');
     }
@@ -435,12 +430,6 @@ export class ProposalSession {
       throw new RangeError('commit options.confirmed must be an own data property');
     }
     const confirmed = confirmedRead.kind === 'data' && confirmedRead.value === true;
-    // fail-closed 确认把门：gate 要求审批（requireApproval）或仲裁策略为 user-confirm 时，
-    // 必须显式 confirmed: true（低风险 auto/never 直接放行）
-    const needsConfirmation = staged.verdict === 'requireApproval' || staged.confirmation === 'user-confirm';
-    if (needsConfirmation && !confirmed) {
-      return { status: 'confirmation-required', proposal: null, supersededId: null };
-    }
     const focusRead = readOwnField(options, 'focusHint');
     if (focusRead.kind === 'unreadable') {
       throw new RangeError('commit options.focusHint must be an own data property');
@@ -450,6 +439,18 @@ export class ProposalSession {
       throw new RangeError('commit options.focusHint must be a string when provided');
     }
     const focusHint = typeof focusValue === 'string' ? focusValue : null;
+
+    const state = this.zoneState(zone);
+    const staged = state.staged;
+    if (staged === null) {
+      return { status: 'no-staged', proposal: null, supersededId: null };
+    }
+    // fail-closed 确认把门：gate 要求审批（requireApproval）或仲裁策略为 user-confirm 时，
+    // 必须显式 confirmed: true（低风险 auto/never 直接放行）
+    const needsConfirmation = staged.verdict === 'requireApproval' || staged.confirmation === 'user-confirm';
+    if (needsConfirmation && !confirmed) {
+      return { status: 'confirmation-required', proposal: null, supersededId: null };
+    }
 
     const previous = this.currentApplied(state);
     const committedSeq = this.nextSeq;
