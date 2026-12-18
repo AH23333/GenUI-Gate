@@ -408,10 +408,16 @@ function snapshotTargetList(targets: readonly FuzzTarget[]): SnapshotTarget[] {
     throw new RangeError('fuzz targets must have a readable length');
   }
   const result: SnapshotTarget[] = [];
+  const seenNames = new Set<string>();
   for (let index = 0; index < lengthField.value; index += 1) {
     const item = readOwnField(targets, String(index), 'fuzz targets');
     if (!item.present) throw new RangeError('fuzz targets must contain own data items');
-    result.push(snapshotTarget(item.value as FuzzTarget));
+    const safeTarget = snapshotTarget(item.value as FuzzTarget);
+    if (seenNames.has(safeTarget.name)) {
+      throw new RangeError(`duplicate fuzz target name "${safeTarget.name}"`);
+    }
+    seenNames.add(safeTarget.name);
+    result.push(safeTarget);
   }
   return result;
 }

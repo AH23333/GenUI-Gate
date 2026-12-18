@@ -253,6 +253,26 @@ describe('fuzz smoke: every target under a small deterministic budget', () => {
 });
 
 describe('fuzz harness descriptor boundaries', () => {
+  it('rejects duplicate target names before running any target', () => {
+    let runs = 0;
+    const makeTarget = (name: string): FuzzTarget => ({
+      name,
+      description: 'duplicate-name probe',
+      input: 'text',
+      allowedErrors: [],
+      run: () => {
+        runs += 1;
+      },
+    });
+    const options = { seed: 'dup', iterations: 1, timeBudgetMs: 60_000, corpusTexts: ['seed'] };
+    expect(() => runAllTargets([makeTarget('same'), makeTarget('same')], options)).toThrow(
+      /duplicate fuzz target name "same"/,
+    );
+    expect(runs).toBe(0);
+    expect(runAllTargets([makeTarget('one'), makeTarget('two')], options)).toHaveLength(2);
+    expect(runs).toBe(2);
+  });
+
   it('reads targets, options and lists via own data descriptors without running getters', () => {
     const baseTarget: FuzzTarget = {
       name: 'desc-target',
