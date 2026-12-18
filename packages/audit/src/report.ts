@@ -50,8 +50,8 @@ function asString(value: unknown, label: string): string {
 }
 
 function asNumber(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new RangeError(`${label} must be a finite number`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be a non-negative safe integer`);
   }
   return value;
 }

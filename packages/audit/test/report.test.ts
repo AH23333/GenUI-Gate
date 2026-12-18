@@ -234,4 +234,16 @@ describe('audit report numeric validation', () => {
     expect(() => renderJson(badNested)).toThrow(RangeError);
     expect(() => renderJson({ ...passingReport(), inputBytes: Number.NEGATIVE_INFINITY })).toThrow(RangeError);
   });
+
+  it('rejects negative, fractional, and unsafe integer counts', () => {
+    for (const bad of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => renderJson({ ...passingReport(), surfaceCount: bad })).toThrow(RangeError);
+      const nested = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+      nested.surfaces[0]!.componentCount = bad;
+      expect(() => renderText(nested)).toThrow(RangeError);
+      const a11y = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+      a11y.surfaces[0]!.a11y.withLabel = bad;
+      expect(() => renderHtml(a11y)).toThrow(RangeError);
+    }
+  });
 });
