@@ -619,6 +619,8 @@ describe('corpus loader descriptor boundaries', () => {
     for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
       expect(() => loadCorpus(io, { ...FAKE_ROOTS, [field]: 42 } as unknown as CorpusRoots)).toThrow(RangeError);
     }
+    expect(() => loadCorpus(Object.assign([], io) as unknown as CorpusIo, FAKE_ROOTS)).toThrow(RangeError);
+    expect(() => loadCorpus(io, Object.assign([], FAKE_ROOTS) as unknown as CorpusRoots)).toThrow(RangeError);
     expect(reads).toBe(0);
     expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
   });

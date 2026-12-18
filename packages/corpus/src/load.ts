@@ -104,7 +104,21 @@ function snapshotPathList(raw: unknown, label: string): string[] {
   return paths;
 }
 
+function assertRecord(value: unknown, label: string): asserts value is object {
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError(`${label} must be an object with own data fields`);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be an object with own data fields`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object with own data fields`);
+}
+
 function snapshotLoaderIo(io: CorpusIo): CorpusIo {
+  assertRecord(io, 'corpus io');
   const readFn = readOwnDataField(io, 'read', 'corpus io');
   const listFn = readOwnDataField(io, 'list', 'corpus io');
   const existsFn = readOwnDataField(io, 'exists', 'corpus io');
@@ -119,6 +133,7 @@ function snapshotLoaderIo(io: CorpusIo): CorpusIo {
 }
 
 function snapshotLoaderRoots(roots: CorpusRoots): CorpusRoots {
+  assertRecord(roots, 'corpus roots');
   const officialRoot = readOwnDataField(roots, 'officialRoot', 'corpus roots');
   const communityRoot = readOwnDataField(roots, 'communityRoot', 'corpus roots');
   const officialDisplay = readOwnDataField(roots, 'officialDisplay', 'corpus roots');
