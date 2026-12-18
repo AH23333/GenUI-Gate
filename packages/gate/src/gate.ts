@@ -117,7 +117,7 @@ function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | und
     }
     let keys: string[];
     try {
-      keys = Object.keys(overrides);
+      keys = Object.getOwnPropertyNames(overrides);
     } catch {
       throw new RangeError(`gate options.${label} must be a readable object`);
     }
@@ -496,7 +496,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   }
   let optionKeys: string[];
   try {
-    optionKeys = Object.keys(options);
+    optionKeys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('gate options must be a readable object');
   }

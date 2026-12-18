@@ -143,6 +143,21 @@ describe('gate', () => {
     expect(gate(ir, { catalog: {} as never }).verdict).toBe('block');
   });
 
+  it('rejects non-enumerable unknown gate option, limit, and budget keys', () => {
+    const ir = chain(5);
+    const hiddenOptions: Record<string, unknown> = {};
+    Object.defineProperty(hiddenOptions, 'catalg', { value: {}, enumerable: false });
+    expect(() => gate(ir, hiddenOptions as unknown as GateOptions)).toThrow(/options has unknown key "catalg"/);
+    const hiddenLimits: Record<string, unknown> = {};
+    Object.defineProperty(hiddenLimits, 'maxNode', { value: 1, enumerable: false });
+    expect(() => gate(ir, { limits: hiddenLimits as unknown as Partial<Limits> })).toThrow(/limits has unknown key "maxNode"/);
+    const hiddenBudget: Record<string, unknown> = {};
+    Object.defineProperty(hiddenBudget, 'maxTextLenght', { value: 1, enumerable: false });
+    expect(() => gate(ir, { budget: hiddenBudget as unknown as Partial<Budgets> })).toThrow(
+      /budget has unknown key "maxTextLenght"/,
+    );
+  });
+
   it('reads gate options and limit/budget overrides via own data descriptors without running getters', () => {
     let reads = 0;
     for (const key of ['limits', 'budget', 'catalog', 'policy', 'fixers'] as const) {
