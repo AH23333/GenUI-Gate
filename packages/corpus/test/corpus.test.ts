@@ -140,6 +140,61 @@ describe('corpus manifest', () => {
     expect(renderManifestJson(buildManifest(specimens))).toBe(renderManifestJson(manifest));
   });
 
+  it('reads manifest specimen fields via own data descriptors without running getters', () => {
+    const base = structuredClone(specimens[0]!);
+    let reads = 0;
+    const hostileSpecimen = structuredClone(base);
+    Object.defineProperty(hostileSpecimen, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.id;
+      },
+    });
+    expect(() => buildManifest([hostileSpecimen])).toThrow(RangeError);
+
+    const hostileSource = structuredClone(base);
+    Object.defineProperty(hostileSource.source, 'name', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.source.name;
+      },
+    });
+    expect(() => buildManifest([hostileSource])).toThrow(RangeError);
+
+    const hostileReport = structuredClone(base);
+    Object.defineProperty(hostileReport.report, 'parseError', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.report.parseError;
+      },
+    });
+    expect(() => buildManifest([hostileReport])).toThrow(RangeError);
+
+    const hostileArray: unknown[] = [base];
+    Object.defineProperty(hostileArray, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base;
+      },
+    });
+    expect(() => buildManifest(hostileArray as unknown as CorpusSpecimen[])).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable([base], {});
+    revoke();
+    expect(() => buildManifest(revoked as unknown as CorpusSpecimen[])).toThrow(RangeError);
+    expect(() => buildManifest([{} as unknown as CorpusSpecimen])).toThrow(RangeError);
+    expect(() => buildManifest(null as unknown as CorpusSpecimen[])).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const minimal = structuredClone(base);
+    delete minimal.source.url;
+    delete minimal.source.capturedAt;
+    expect(buildManifest([minimal])).toEqual(buildManifest([base]));
+  });
   it('locks the committed manifest.json byte-for-byte (drift guard)', () => {
     const committed = readFileSync(join(packageDir, 'manifest.json'), 'utf8');
     expect(committed).toBe(renderManifestJson(buildManifest(specimens)));

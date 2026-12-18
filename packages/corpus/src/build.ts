@@ -1,5 +1,7 @@
 import { auditExitCode } from '../../audit/src/analyze';
 import { HTML_CSS, renderHtmlBody } from '../../audit/src/html';
+import { snapshotAuditReport } from '../../audit/src/report';
+import type { AuditReport } from '../../audit/src/types';
 import type { CorpusManifest, CorpusManifestEntry, CorpusSpecimen, SiteFile } from './types';
 
 /**
@@ -37,13 +39,104 @@ function esc(value: string): string {
   return escapeHtml(safeText(value));
 }
 
+interface SnapshotSpecimenSource {
+  kind: CorpusSpecimen['source']['kind'];
+  name: string;
+  url?: string;
+  license: string;
+  capturedAt?: string;
+}
+
+interface SnapshotSpecimen {
+  id: string;
+  group: string;
+  file: string;
+  title: string;
+  source: SnapshotSpecimenSource;
+  report: AuditReport;
+}
+
+function readOwnField(value: unknown, key: string, label: string, optional = false): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(value as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) {
+    if (optional) return undefined;
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (!('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function readRequiredString(value: unknown, key: string, label: string): string {
+  const field = readOwnField(value, key, label);
+  if (typeof field !== 'string') throw new RangeError(`${label}.${key} must be a string`);
+  return field;
+}
+
+function readOptionalString(value: unknown, key: string, label: string): string | undefined {
+  const field = readOwnField(value, key, label, true);
+  if (field === undefined) return undefined;
+  if (typeof field !== 'string') throw new RangeError(`${label}.${key} must be a string`);
+  return field;
+}
+
+function snapshotSpecimenSource(value: unknown, label: string): SnapshotSpecimenSource {
+  const url = readOptionalString(value, 'url', label);
+  const capturedAt = readOptionalString(value, 'capturedAt', label);
+  return {
+    kind: readRequiredString(value, 'kind', label) as CorpusSpecimen['source']['kind'],
+    name: readRequiredString(value, 'name', label),
+    ...(url !== undefined ? { url } : {}),
+    license: readRequiredString(value, 'license', label),
+    ...(capturedAt !== undefined ? { capturedAt } : {}),
+  };
+}
+
+function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
+  const reportRaw = readOwnField(value, 'report', label);
+  return {
+    id: readRequiredString(value, 'id', label),
+    group: readRequiredString(value, 'group', label),
+    file: readRequiredString(value, 'file', label),
+    title: readRequiredString(value, 'title', label),
+    source: snapshotSpecimenSource(readOwnField(value, 'source', label), `${label}.source`),
+    report: snapshotAuditReport(reportRaw as AuditReport),
+  };
+}
+
+function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecimen[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(specimens);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) throw new RangeError('corpus specimens must be an array');
+  const length = readOwnField(specimens, 'length', 'corpus specimens');
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError('corpus specimens.length must be a non-negative integer');
+  }
+  const snapshots: SnapshotSpecimen[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const raw = readOwnField(specimens, String(index), 'corpus specimens');
+    snapshots.push(snapshotSpecimen(raw, `corpus specimens[${index}]`));
+  }
+  return snapshots;
+}
+
 /** Builds the corpus manifest (the committed, drift-checked index). */
 export function buildManifest(specimens: readonly CorpusSpecimen[]): CorpusManifest {
-  const entries = specimens.map(toEntry);
+  const entries = snapshotSpecimens(specimens).map(toEntry);
   return { version: 1, specimenCount: entries.length, specimens: entries };
 }
 
-function toEntry(specimen: CorpusSpecimen): CorpusManifestEntry {
+function toEntry(specimen: SnapshotSpecimen): CorpusManifestEntry {
   const report = specimen.report;
   return {
     id: specimen.id,
