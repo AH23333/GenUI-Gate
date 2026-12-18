@@ -580,6 +580,19 @@ describe('audit attestation bundles', () => {
     expect(buildAuditBundle(base, options)).toEqual(signRun(base));
   });
 
+  it('rejects unknown keys and array records in buildAuditBundle runs', () => {
+    const base = runAudit(PASSING_SPEC);
+    const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    expect(() =>
+      buildAuditBundle({ ...base, extra: true } as unknown as AuditRun, options),
+    ).toThrow(/unknown key "extra"/);
+    const hidden = { ...base } as unknown as Record<string, unknown>;
+    Object.defineProperty(hidden, 'extra', { value: true, enumerable: false });
+    expect(() => buildAuditBundle(hidden as unknown as AuditRun, options)).toThrow(/unknown key "extra"/);
+    const arrayRun = Object.assign([], base);
+    expect(() => buildAuditBundle(arrayRun as unknown as AuditRun, options)).toThrow(RangeError);
+  });
+
   it('rejects a run whose gateResults omits a live renderable surface instead of silently dropping its attestation', () => {
     const run = runAudit(PASSING_SPEC);
     expect(run.report.surfaces.some((surface) => !surface.deleted && surface.irHash !== undefined)).toBe(true);

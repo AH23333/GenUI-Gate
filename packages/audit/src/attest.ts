@@ -262,6 +262,19 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
 }
 
 function snapshotBuildRun(run: AuditRun): { report: AuditReport; gateResults: readonly GateResult[] } {
+  if (!isPlainRecord(run)) throw new RangeError('build run must be an object');
+  let runKeys: string[];
+  try {
+    runKeys = Object.getOwnPropertyNames(run);
+  } catch {
+    throw new RangeError('build run keys are not readable');
+  }
+  const knownRunKeys = ['report', 'gateResults'];
+  for (const key of runKeys) {
+    if (!knownRunKeys.includes(key)) {
+      throw new RangeError(`build run has unknown key "${key}" (known: ${knownRunKeys.join(', ')})`);
+    }
+  }
   const reportField = readOptionField(run, 'report', 'build run');
   if (!reportField.present) throw new RangeError('build run.report must be an own data property');
   const gateResultsField = readOptionField(run, 'gateResults', 'build run');
