@@ -899,6 +899,17 @@ describe('ProposalSession constructor hostile descriptors', () => {
     expect(events).toBeGreaterThan(0);
     expect(new ProposalSession({ onEvent: undefined })).toBeInstanceOf(ProposalSession);
   });
+
+  it('rejects non-boolean forensic options instead of silently disabling the ledger', () => {
+    // 修复前：'true' / 1 / null 等非 true 值被静默当成 false——宿主以为开启了
+    // 取证账本（tamper-evident），实际每个迁移都不落链（审计面 fail-open）。
+    for (const bad of ['true', 1, 0, null, {}, []]) {
+      expect(() => new ProposalSession({ forensic: bad as never }), String(bad)).toThrow(RangeError);
+    }
+    expect(new ProposalSession({ forensic: false }).forensicLedger()).toBeNull();
+    expect(new ProposalSession({ forensic: undefined }).forensicLedger()).toBeNull();
+    expect(new ProposalSession({ forensic: true }).forensicLedger()).toEqual([]);
+  });
 });
 
 describe('commit options hostile descriptors', () => {

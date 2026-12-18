@@ -219,13 +219,19 @@ export class ProposalSession {
     if (forensicRead.kind === 'unreadable') {
       throw new RangeError('options.forensic must be an own data property');
     }
+    const forensicValue = forensicRead.kind === 'data' ? forensicRead.value : undefined;
+    if (forensicValue !== undefined && typeof forensicValue !== 'boolean') {
+      // 取证账本是事故复盘的权威来源：'true'/1 之类的真值被静默降级成 false
+      // 会让宿主以为在记账、实际不落链（审计面 fail-open），故显式拒绝。
+      throw new RangeError('options.forensic must be a boolean when provided');
+    }
     this.ringSize = ringSize;
     const onEventValue = onEventRead.kind === 'data' ? onEventRead.value : undefined;
     if (onEventValue !== undefined && typeof onEventValue !== 'function') {
       throw new RangeError('options.onEvent must be a function when provided');
     }
     this.onEvent = onEventValue as ProposalSessionOptions['onEvent'];
-    this.forensic = forensicRead.kind === 'data' && forensicRead.value === true ? new TxLedger() : null;
+    this.forensic = forensicValue === true ? new TxLedger() : null;
   }
 
   /**
