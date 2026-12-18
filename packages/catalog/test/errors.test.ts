@@ -77,6 +77,17 @@ describe('catalog generation errors', () => {
     expect(generateCatalog({ source, strict: false }).catalog.Text).toBeDefined();
   });
 
+  it('rejects unknown option keys instead of silently ignoring them', () => {
+    const source = 'export type GenuiCatalogProps = { Text: { text: string } };';
+    // "tsconfig" / "strictMode" typos used to be ignored: generation silently
+    // proceeded without the tsconfig paths or with default strictness.
+    expect(() => generateCatalog({ source, tsconfig: 'tsconfig.json' } as unknown as GenerateOptions)).toThrow(
+      RangeError,
+    );
+    expect(() => generateCatalog({ source, strictMode: false } as unknown as GenerateOptions)).toThrow(RangeError);
+    expect(() => generateCatalog({ source, entrypath: 'x.ts' } as unknown as GenerateOptions)).toThrow(RangeError);
+  });
+
   it('rejects a missing tsconfig', () => {
     expect(() =>
       generateCatalog({ source: 'export type GenuiCatalogProps = {};', tsconfigPath: 'does/not/exist.json' }),
