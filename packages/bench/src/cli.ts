@@ -1,4 +1,4 @@
-import { CORPUS } from './corpus';
+import { CATEGORY_ORDER, CORPUS } from './corpus';
 import { profileOf, scoreCorpus } from './score';
 import type { BenchReport, BenchTask, TaskScore } from './types';
 
@@ -357,6 +357,22 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       throw new RangeError(`bench: tasks[${i}] must be an own data object`);
     }
     if (rawIsArray) throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    let rawKeys: string[];
+    try {
+      rawKeys = Object.keys(raw);
+    } catch {
+      throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    }
+    const knownKeys = ['id', 'category', 'prompt', 'seedSpec', 'expectedRuleIds', 'expectedVerdict', 'referenceRepair'];
+    for (const key of rawKeys) {
+      // A misspelled key (expectedRuleId) used to be dropped by --list/--self-test
+      // even though --dir rejects it through scoreCorpus.
+      if (!knownKeys.includes(key)) {
+        throw new RangeError(
+          `bench: tasks[${i}] has unknown key "${key}" (known: ${knownKeys.join(', ')})`,
+        );
+      }
+    }
     const stringField = (key: string): string => {
       const value = readOwnDataField(raw, key, `bench: tasks[${i}]`);
       if (typeof value !== 'string') {
@@ -404,14 +420,31 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       }
       expectedRuleIds.push(rulesDescriptor.value);
     }
+    const id = stringField('id');
+    const category = stringField('category');
+    if (!(CATEGORY_ORDER as readonly string[]).includes(category)) {
+      throw new RangeError(`bench: tasks[${i}].category must be a valid BenchCategory`);
+    }
+    const prompt = stringField('prompt');
+    const seedSpec = stringField('seedSpec');
+    const expectedVerdict = stringField('expectedVerdict');
+    if (
+      expectedVerdict !== 'pass' &&
+      expectedVerdict !== 'transform' &&
+      expectedVerdict !== 'requireApproval' &&
+      expectedVerdict !== 'block'
+    ) {
+      throw new RangeError(`bench: tasks[${i}].expectedVerdict must be a valid VerdictAction`);
+    }
+    const referenceRepair = stringField('referenceRepair');
     snapshot.push({
-      id: stringField('id'),
-      category: stringField('category') as BenchTask['category'],
-      prompt: stringField('prompt'),
-      seedSpec: stringField('seedSpec'),
+      id,
+      category: category as BenchTask['category'],
+      prompt,
+      seedSpec,
       expectedRuleIds,
-      expectedVerdict: stringField('expectedVerdict') as BenchTask['expectedVerdict'],
-      referenceRepair: stringField('referenceRepair'),
+      expectedVerdict: expectedVerdict as BenchTask['expectedVerdict'],
+      referenceRepair,
     });
   }
   return snapshot;

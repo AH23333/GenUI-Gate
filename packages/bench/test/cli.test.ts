@@ -363,6 +363,35 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(out.join('')).toContain('Usage: pnpm genui-bench');
   });
 
+  it('rejects unknown keys and invalid labels in CLI tasks instead of printing or self-testing them', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    expect(() =>
+      runBenchCli(
+        ['--list'],
+        io,
+        VERSION,
+        [{ ...original, expectedRuleId: original.expectedRuleIds } as unknown as BenchTask],
+      ),
+    ).toThrow(/unknown key "expectedRuleId"/);
+    expect(() =>
+      runBenchCli(
+        ['--list'],
+        io,
+        VERSION,
+        [{ ...original, category: 'bogus' } as unknown as BenchTask],
+      ),
+    ).toThrow(/category must be a valid BenchCategory/);
+    expect(() =>
+      runBenchCli(
+        ['--list'],
+        io,
+        VERSION,
+        [{ ...original, expectedVerdict: 'bogus' } as unknown as BenchTask],
+      ),
+    ).toThrow(/expectedVerdict must be a valid VerdictAction/);
+  });
+
   it('runs modes on the snapshotted io and tasks instead of the raw proxy objects', () => {
     const { io, captured } = makeIo();
     const task = CORPUS[0]!;
