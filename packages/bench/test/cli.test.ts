@@ -362,4 +362,35 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(runBenchCli(['--help'], boundIo, VERSION)).toBe(0);
     expect(out.join('')).toContain('Usage: pnpm genui-bench');
   });
+
+  it('runs modes on the snapshotted io and tasks instead of the raw proxy objects', () => {
+    const { io, captured } = makeIo();
+    const task = CORPUS[0]!;
+    let rawIoRead = false;
+    let rawTaskRead = false;
+    const ioProxy = new Proxy(io, {
+      get(target, prop, receiver) {
+        if (prop === 'stdout') {
+          rawIoRead = true;
+          return (text: string) => target.stdout(text);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const taskProxy = new Proxy(task, {
+      get(target, prop, receiver) {
+        if (prop === 'id') {
+          rawTaskRead = true;
+          return 'EVIL-ID';
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const code = runBenchCli(['--list'], ioProxy, VERSION, [taskProxy]);
+    expect(code).toBe(0);
+    expect(rawIoRead).toBe(false);
+    expect(rawTaskRead).toBe(false);
+    expect(captured.out).toContain(task.id);
+    expect(captured.out).not.toContain('EVIL-ID');
+  });
 });

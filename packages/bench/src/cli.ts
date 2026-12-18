@@ -477,10 +477,10 @@ export function runBenchCli(
     return 1;
   }
   if (mode === 'list') {
-    return runList(io, tasks);
+    return runList(safeIo, safeTasks);
   }
   if (mode === 'self-test') {
-    return runSelfTest(io, tasks);
+    return runSelfTest(safeIo, safeTasks);
   }
-  return runDir(io, tasks, dir, json);
+  return runDir(safeIo, safeTasks, dir, json);
 }
