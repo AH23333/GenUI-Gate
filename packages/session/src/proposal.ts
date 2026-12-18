@@ -254,12 +254,25 @@ export class ProposalSession {
     if (staged === null) {
       return { status: 'no-staged', proposal: null, supersededId: null };
     }
+    if (options === null || typeof options !== 'object') {
+      throw new RangeError('commit options must be an object');
+    }
+    const confirmedRead = readOwnField(options, 'confirmed');
+    if (confirmedRead.kind === 'unreadable') {
+      throw new RangeError('commit options.confirmed must be an own data property');
+    }
+    const confirmed = confirmedRead.kind === 'data' && confirmedRead.value === true;
     // fail-closed 确认把门：gate 要求审批（requireApproval）或仲裁策略为 user-confirm 时，
     // 必须显式 confirmed: true（低风险 auto/never 直接放行）
     const needsConfirmation = staged.verdict === 'requireApproval' || staged.confirmation === 'user-confirm';
-    if (needsConfirmation && options.confirmed !== true) {
+    if (needsConfirmation && !confirmed) {
       return { status: 'confirmation-required', proposal: null, supersededId: null };
     }
+    const focusRead = readOwnField(options, 'focusHint');
+    if (focusRead.kind === 'unreadable') {
+      throw new RangeError('commit options.focusHint must be an own data property');
+    }
+    const focusHint = focusRead.kind === 'data' ? ((focusRead.value as string | undefined) ?? null) : null;
 
     const previous = this.currentApplied(state);
     const committedSeq = this.nextSeq;
@@ -267,7 +280,7 @@ export class ProposalSession {
     const committed: CommittedProposal = Object.freeze({
       ...staged,
       committedSeq,
-      focusHint: options.focusHint ?? null,
+      focusHint,
       inflightCount: state.inflight.length,
     });
 
@@ -291,7 +304,7 @@ export class ProposalSession {
       proposalId: committed.id,
       committedSeq,
       supersededId,
-      userConfirmed: options.confirmed === true,
+      userConfirmed: confirmed,
     });
     return { status: 'committed', proposal: committed, supersededId };
   }

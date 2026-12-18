@@ -728,6 +728,43 @@ describe('zone 参数校验与 getZones', () => {
   });
 });
 
+describe('commit options hostile descriptors', () => {
+  it('reads confirmed/focusHint via own data descriptors without running getters', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), {});
+    let reads = 0;
+    const confirmedGetter: Record<string, unknown> = {};
+    Object.defineProperty(confirmedGetter, 'confirmed', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return true;
+      },
+    });
+    expect(() => session.commit('z', confirmedGetter as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+
+    const focusGetter: Record<string, unknown> = { confirmed: true };
+    Object.defineProperty(focusGetter, 'focusHint', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'hint';
+      },
+    });
+    expect(() => session.commit('z', focusGetter as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+
+    const committed = session.commit('z', { confirmed: true, focusHint: 'ok' });
+    expect(committed.status).toBe('committed');
+    expect(committed.proposal?.focusHint).toBe('ok');
+  });
+});
+
 describe('事件生命周期（全序）', () => {
   it('stage → supersede → commit ×2 → revert → abort → lock → unlock', () => {
     const { session, events } = newSession();
