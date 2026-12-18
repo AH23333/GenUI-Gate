@@ -163,4 +163,17 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
     ).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('rejects missing or non-boolean userLock instead of treating falsy values as unlocked', () => {
+    expect(() =>
+      arbitrate({} as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(RangeError);
+    for (const userLock of [undefined, 0, 1, '', 'false', null, {}, []]) {
+      expect(() =>
+        arbitrate({ userLock } as unknown as Parameters<typeof arbitrate>[0]),
+      ).toThrow(RangeError);
+    }
+    expect(arbitrate({ userLock: false }).allowed).toBe(true);
+    expect(arbitrate({ userLock: true }).allowed).toBe(false);
+  });
 });

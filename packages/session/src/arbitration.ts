@@ -106,10 +106,13 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
   const platformPolicy = readPolicyInput(inputs, 'platformPolicy');
   const agentRequest = readPolicyInput(inputs, 'agentRequest');
   const lockRead = readOwnData(inputs, 'userLock');
-  if (lockRead.kind === 'unreadable') {
+  if (lockRead.kind === 'missing' || lockRead.kind === 'unreadable') {
     throw new RangeError('userLock must be an own data property');
   }
-  const userLock = lockRead.kind === 'data' ? lockRead.value : undefined;
+  if (typeof lockRead.value !== 'boolean') {
+    throw new RangeError('userLock must be a boolean');
+  }
+  const userLock = lockRead.value;
   const trace: ArbitrationTraceEntry[] = [];
 
   // Level 1: 用户锁定（zone 级硬停）——最高优先级，唯一拒绝层
