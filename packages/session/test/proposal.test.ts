@@ -65,6 +65,54 @@ describe('constructor', () => {
     expect(() => new ProposalSession({ ringSize: 1.5 })).toThrow(RangeError);
     expect(() => new ProposalSession({ ringSize: Number.NaN })).toThrow(RangeError);
   });
+
+  it('never coerces invalid ringSize values or accepts unsafe integers', () => {
+    let reads = 0;
+    const hostile: Record<PropertyKey, unknown> = {};
+    Object.defineProperty(hostile, 'toString', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    Object.defineProperty(hostile, Symbol.toPrimitive, {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    expect(() => new ProposalSession({ ringSize: hostile as never })).toThrow(RangeError);
+    expect(() => new ProposalSession({ ringSize: null as never })).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(() => new ProposalSession({ ringSize: Number.MAX_SAFE_INTEGER + 1 })).toThrow(RangeError);
+  });
+
+  it('never coerces invalid verdict or revert steps in errors', () => {
+    let reads = 0;
+    const hostile: Record<PropertyKey, unknown> = {};
+    Object.defineProperty(hostile, 'toString', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    Object.defineProperty(hostile, Symbol.toPrimitive, {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    const session = new ProposalSession();
+    expect(() =>
+      session.stage('z', { verdict: hostile, ir: T1, trace: [] } as never),
+    ).toThrow(RangeError);
+    expect(() => session.revert('z', hostile as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('stage (v2 §9.1/§9.2)', () => {

@@ -46,6 +46,14 @@ function readOwnField(record: object, key: string): OwnRead {
   }
 }
 
+function describeInvalidValue(value: unknown): string {
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  return `<${typeof value}>`;
+}
+
 function readAbortMethod(token: unknown): ((this: AbortToken) => unknown) | null {
   if (token === null || typeof token !== 'object') return null;
   const own = readOwnField(token as object, 'abort');
@@ -188,9 +196,10 @@ export class ProposalSession {
     if (ringRead.kind === 'unreadable') {
       throw new RangeError('options.ringSize must be an own data property');
     }
-    const ringSize = (ringRead.kind === 'data' ? (ringRead.value as number | undefined) : undefined) ?? DEFAULT_RING_SIZE;
-    if (!Number.isInteger(ringSize) || ringSize < 1) {
-      throw new RangeError(`ringSize must be a positive integer, got ${ringSize}`);
+    const ringSize =
+      ringRead.kind === 'data' && ringRead.value !== undefined ? ringRead.value : DEFAULT_RING_SIZE;
+    if (typeof ringSize !== 'number' || !Number.isSafeInteger(ringSize) || ringSize < 1) {
+      throw new RangeError(`ringSize must be a positive safe integer, got ${describeInvalidValue(ringSize)}`);
     }
     const onEventRead = readOwnField(options, 'onEvent');
     if (onEventRead.kind === 'unreadable') {
@@ -240,7 +249,7 @@ export class ProposalSession {
     if (verdict !== 'pass' && verdict !== 'transform' && verdict !== 'requireApproval' && verdict !== 'block') {
       // 未知 verdict 不能落到「既非 block 也非 requireApproval」的默认分支：
       // 拼写错误（如 'REQUIRE_APPROVAL'）会绕过 commit 的确认把门。
-      throw new RangeError(`gateResult.verdict must be pass, transform, requireApproval, or block; got ${String(verdict)}`);
+      throw new RangeError(`gateResult.verdict must be pass, transform, requireApproval, or block; got ${describeInvalidValue(verdict)}`);
     }
     if (verdict === 'block') {
       this.emit({ kind: 'stage-denied', zone, reason: 'blocked', seq: this.nextSeq });
@@ -388,7 +397,7 @@ export class ProposalSession {
   revert(zone: string, steps = 1): RevertResult {
     assertZone(zone);
     if (!Number.isSafeInteger(steps) || steps < 1) {
-      throw new RangeError(`steps must be a positive integer, got ${steps}`);
+      throw new RangeError(`steps must be a positive integer, got ${describeInvalidValue(steps)}`);
     }
     const state = this.zoneState(zone);
     const targetIndex = state.cursor - steps;
