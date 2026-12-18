@@ -537,7 +537,19 @@ describe('audit attestation bundles', () => {
     expect(() => buildAuditBundle({ ...base, gateResults: sparse as never }, options)).toThrow(RangeError);
     expect(reads).toBe(0);
     expect(buildAuditBundle(base, options)).toEqual(signRun(base));
-  });  it('snapshots the report in verifyBundleAgainstReport without running getters', () => {
+  });
+
+  it('rejects a run whose gateResults omits a live renderable surface instead of silently dropping its attestation', () => {
+    const run = runAudit(PASSING_SPEC);
+    expect(run.report.surfaces.some((surface) => !surface.deleted && surface.irHash !== undefined)).toBe(true);
+    const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    expect(() => buildAuditBundle({ report: run.report, gateResults: [] }, options)).toThrow(RangeError);
+    expect(() =>
+      buildAuditBundle({ report: run.report, gateResults: run.gateResults.slice(0, 0) }, options),
+    ).toThrow(RangeError);
+  });
+
+  it('snapshots the report in verifyBundleAgainstReport without running getters', () => {
     const run = runAudit(PASSING_SPEC);
     const bundle = signRun(run);
     let reads = 0;

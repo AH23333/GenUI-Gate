@@ -302,7 +302,15 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
   for (let index = 0; index < safeRun.report.surfaces.length; index += 1) {
     const surface = safeRun.report.surfaces[index]!;
     const gateResult = safeRun.gateResults[index];
-    if (surface.deleted || surface.irHash === undefined || gateResult === undefined) continue;
+    if (surface.deleted || surface.irHash === undefined) continue;
+    if (gateResult === undefined) {
+      // runAudit always returns gateResults parallel to report.surfaces; a
+      // truncated caller-supplied run must not silently omit a live surface's
+      // attestation and emit a bundle with missing proof.
+      throw new RangeError(
+        `build run.gateResults[${index}] is missing for live surface "${surface.surfaceId}"`,
+      );
+    }
     const attestation = signVerdict(gateResult, {
       gateVersion: safeOptions.gateVersion,
       privateKeyPem: safeOptions.privateKeyPem,
