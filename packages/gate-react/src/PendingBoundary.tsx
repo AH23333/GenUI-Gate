@@ -25,6 +25,15 @@ function snapshotPendingProps(props: PendingBoundaryProps): { children: ReactNod
   if (props === null || typeof props !== 'object') {
     throw new RangeError('pending-boundary: props must be an object with own data properties');
   }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(props);
+  } catch {
+    throw new RangeError('pending-boundary: props must be an object with own data properties');
+  }
+  if (isArray) {
+    throw new RangeError('pending-boundary: props must be an object with own data properties');
+  }
   const readProp = (key: string): unknown => {
     let descriptor: PropertyDescriptor | undefined;
     try {

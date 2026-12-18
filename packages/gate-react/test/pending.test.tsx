@@ -287,6 +287,8 @@ describe('pending 渲染态（v2 §5.2）', () => {
     expect(() => PendingBoundary(revoked.proxy as never)).toThrow(/own data/);
     expect(() => PendingBoundary(null as never)).toThrow(/own data/);
     expect(() => PendingBoundary({ children: null, badge: 123 } as never)).toThrow(/own data/);
+    const arrayProps = Object.assign([], { children: null, badge: '待审' });
+    expect(() => PendingBoundary(arrayProps as never)).toThrow(/props must be an object/);
     expect(reads).toBe(0);
   });
 });
