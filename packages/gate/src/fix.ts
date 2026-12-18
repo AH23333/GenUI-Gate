@@ -108,7 +108,9 @@ function cloneSlotsWithUpdate(
 ): Record<string, IRNode[]> | null {
   let keys: string[];
   try {
-    keys = Object.keys(slots);
+    // Preserve every own slot name, including hidden non-enumerable ones, so
+    // rebuilding an ancestor path cannot silently drop part of the IR.
+    keys = Object.getOwnPropertyNames(slots);
   } catch {
     return null;
   }
@@ -155,7 +157,7 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
 function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): IRNode | null {
   let keys: string[];
   try {
-    keys = Object.keys(node);
+    keys = Object.getOwnPropertyNames(node);
   } catch {
     return null;
   }

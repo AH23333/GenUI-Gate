@@ -120,6 +120,33 @@ describe('applyFixes', () => {
     expect(result.ir.slots['content']![0]).toBe(root.slots['content']![0]);
   });
 
+  it('preserves non-enumerable own slots and node fields when rebuilding the fixed path', () => {
+    const slots = { content: root.slots['content']! } as Record<string, IRNode[]>;
+    Object.defineProperty(slots, 'hidden', {
+      value: [makeNode('h1', 'Text', { label: 'hidden child' }, {})],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const node = makeNode('r-hidden', 'Row', { title: 'menu' }, slots);
+    Object.defineProperty(node, 'meta', {
+      value: { source: 'host' },
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const result = applyFixes(
+      node,
+      [request({ nodePath: '<root>/slots.content[1]/slots.icon[0]' })],
+      FIXERS,
+    );
+    expect(result.applied).toBe(1);
+    expect(Object.hasOwn(result.ir.slots, 'hidden')).toBe(true);
+    expect(result.ir.slots['hidden']?.[0]?.id).toBe('h1');
+    expect(Object.hasOwn(result.ir, 'meta')).toBe(true);
+    expect((result.ir as unknown as { meta?: unknown }).meta).toEqual({ source: 'host' });
+  });
+
   it('applies multiple fixes sequentially to distinct nodes', () => {
     const result = applyFixes(
       root,
