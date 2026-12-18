@@ -276,6 +276,19 @@ function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEnt
   if (copy.exitCode !== 0 && copy.exitCode !== 2) {
     throw new RangeError(`${label}.exitCode must be 0 or 2`);
   }
+  const surfaceCount = copy.surfaceCount as number;
+  const liveSurfaceCount = copy.liveSurfaceCount as number;
+  const blockedSurfaceCount = copy.blockedSurfaceCount as number;
+  if (liveSurfaceCount > surfaceCount) {
+    throw new RangeError(`${label}.liveSurfaceCount must not exceed surfaceCount`);
+  }
+  if (blockedSurfaceCount > liveSurfaceCount) {
+    throw new RangeError(`${label}.blockedSurfaceCount must not exceed liveSurfaceCount`);
+  }
+  const expectedExitCode = copy.parseError || surfaceCount === 0 || blockedSurfaceCount > 0 ? 2 : 0;
+  if (copy.exitCode !== expectedExitCode) {
+    throw new RangeError(`${label}.exitCode must be ${expectedExitCode} for its summary counts`);
+  }
   return copy as unknown as CorpusManifestEntry;
 }
 

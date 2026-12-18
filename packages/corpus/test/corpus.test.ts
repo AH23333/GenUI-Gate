@@ -316,6 +316,25 @@ describe('corpus manifest', () => {
     expect(() => buildManifest([badKind])).toThrow(RangeError);
   });
 
+  it('rejects manifest entries whose summary counts and exitCode contradict each other', () => {
+    const manifest = buildManifest(specimens);
+    const entry = manifest.specimens.find((item) => item.surfaceCount > 0);
+    expect(entry).toBeDefined();
+    const base = entry!;
+    const badEntries: unknown[] = [
+      { ...base, parseError: true, exitCode: 0 },
+      { ...base, exitCode: 2 },
+      { ...base, surfaceCount: 0, liveSurfaceCount: 0, blockedSurfaceCount: 0, exitCode: 0 },
+      { ...base, liveSurfaceCount: base.surfaceCount + 1, exitCode: 0 },
+      { ...base, blockedSurfaceCount: base.liveSurfaceCount + 1, exitCode: 0 },
+    ];
+    for (const bad of badEntries) {
+      expect(() => renderManifestJson({ ...manifest, specimenCount: 1, specimens: [bad as never] })).toThrow(
+        RangeError,
+      );
+    }
+  });
+
   it('rejects unknown specimen/source keys and array specimens instead of silently dropping provenance', () => {
     const base = structuredClone(specimens[0]!);
     expect(() =>
