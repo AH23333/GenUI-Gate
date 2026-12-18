@@ -1018,4 +1018,17 @@ describe('handleMcpLine: maxSpecBytes deps validation', () => {
     expect(response.error.code).toBe(-32602);
     expect(response.error.message).toContain('over the 8 byte limit');
   });
+
+  it('rejects empty serverName/serverVersion deps instead of announcing a nameless server', () => {
+    // initialize echoes serverInfo verbatim: an empty name/version is not a
+    // usable MCP identity and usually means an unset env var was passed through.
+    for (const bad of [
+      { serverName: '' },
+      { serverVersion: '' },
+    ] as const) {
+      const deps: McpServerDeps = { ...realDeps, ...bad };
+      const res = expectError(send({ jsonrpc: '2.0', id: 62, method: 'initialize', params: {} }, deps));
+      expect(res.error.code).toBe(-32603);
+    }
+  });
 });

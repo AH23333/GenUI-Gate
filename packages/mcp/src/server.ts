@@ -135,9 +135,11 @@ function snapshotDeps(deps: unknown): McpServerDeps | null {
     return { ok: true, value: descriptor.value };
   };
   const serverName = read('serverName');
-  if (!serverName.ok || typeof serverName.value !== 'string') return null;
+  if (!serverName.ok || typeof serverName.value !== 'string' || serverName.value.length === 0) return null;
   const serverVersion = read('serverVersion');
-  if (!serverVersion.ok || typeof serverVersion.value !== 'string') return null;
+  if (!serverVersion.ok || typeof serverVersion.value !== 'string' || serverVersion.value.length === 0) {
+    return null;
+  }
   const maxSpecBytes = read('maxSpecBytes');
   // A non-positive or non-integer limit either rejects every call ("over the 0
   // byte limit") or, at 1e21, makes `bytes > maxSpecBytes` always false and
