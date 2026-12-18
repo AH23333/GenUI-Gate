@@ -401,4 +401,45 @@ describe('hostile policy evaluation results', () => {
       expect(result.trace.some((item) => item.ruleId === 'policy.unreadable-result')).toBe(true);
     }
   });
+
+  it('rejects unknown keys and array records in policy evaluation results', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const entryExtra = gate(tree(), {
+      policy: () => ({ entries: [{ ...validEntry, shadowActoin: 'block' } as never], fixRequests: [] }),
+    });
+    expect(entryExtra.verdict).toBe('block');
+    expect(entryExtra.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
+
+    const evalExtra = gate(tree(), {
+      policy: () => ({ entries: [], fixRequests: [], warnings: ['x'] } as never),
+    });
+    expect(evalExtra.verdict).toBe('block');
+    expect(evalExtra.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
+
+    const arrayEntry = Object.assign([], validEntry);
+    const entryArray = gate(tree(), {
+      policy: () => ({ entries: [arrayEntry as never], fixRequests: [] }),
+    });
+    expect(entryArray.verdict).toBe('block');
+    expect(entryArray.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
+
+    const validRequest = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      nodePath: '<root>',
+      fixer: 'ensureLabel',
+      message: 'fix',
+    };
+    const requestExtra = gate(tree(), {
+      policy: () => ({ entries: [], fixRequests: [{ ...validRequest, extra: true } as never] }),
+      fixers: FIXERS,
+    });
+    expect(requestExtra.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
+  });
 });
