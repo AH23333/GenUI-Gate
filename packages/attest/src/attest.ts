@@ -128,6 +128,27 @@ function readOwnOption(target: object, key: string, label: string): { present: b
   return { present: true, value: descriptor.value };
 }
 
+function snapshotExpectation<T extends object>(
+  expected: T | null | undefined,
+  keys: readonly string[],
+): T | undefined {
+  if (expected === undefined || expected === null) return undefined;
+  if (typeof expected !== 'object') throw new RangeError('expected must be an object');
+  const copy = {} as Record<string, unknown>;
+  for (const key of keys) {
+    const field = readOwnOption(expected, key, 'expected');
+    if (field.present && field.value !== undefined) {
+      Object.defineProperty(copy, key, {
+        value: field.value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+  }
+  return copy as T;
+}
+
 function ownDataProperty(record: Record<string, unknown>, key: string): { present: true; value: unknown } | { present: false } {
   try {
     const descriptor = Object.getOwnPropertyDescriptor(record, key);
@@ -211,21 +232,22 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  if (expected?.irHash !== undefined && expected.irHash !== attestation.irHash) {
+  const expectation = snapshotExpectation<VerifyExpectation>(expected, ['irHash', 'gateVersion', 'policyHash']);
+  if (expectation?.irHash !== undefined && expectation.irHash !== attestation.irHash) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `attestation is bound to ir ${attestation.irHash.slice(0, 12)}…, expected ${expected.irHash.slice(0, 12)}…`,
+      message: `attestation is bound to ir ${attestation.irHash.slice(0, 12)}…, expected ${expectation.irHash.slice(0, 12)}…`,
     };
   }
-  if (expected?.gateVersion !== undefined && expected.gateVersion !== attestation.gateVersion) {
+  if (expectation?.gateVersion !== undefined && expectation.gateVersion !== attestation.gateVersion) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `attestation carries gate version "${attestation.gateVersion}", expected "${expected.gateVersion}"`,
+      message: `attestation carries gate version "${attestation.gateVersion}", expected "${expectation.gateVersion}"`,
     };
   }
-  if (expected?.policyHash !== undefined && expected.policyHash !== attestation.policyHash) {
+  if (expectation?.policyHash !== undefined && expectation.policyHash !== attestation.policyHash) {
     return {
       ok: false,
       reason: 'binding-mismatch',
@@ -374,25 +396,30 @@ export function verifyLedgerAnchor(
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  if (expected?.tipHash !== undefined && expected.tipHash !== anchor.tipHash) {
+  const expectation = snapshotExpectation<LedgerAnchorExpectation>(expected, [
+    'tipHash',
+    'entryCount',
+    'gateVersion',
+  ]);
+  if (expectation?.tipHash !== undefined && expectation.tipHash !== anchor.tipHash) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `anchor commits to tip ${anchor.tipHash === '' ? '(empty)' : `${anchor.tipHash.slice(0, 12)}…`}, expected ${expected.tipHash === '' ? '(empty)' : `${expected.tipHash.slice(0, 12)}…`}`,
+      message: `anchor commits to tip ${anchor.tipHash === '' ? '(empty)' : `${anchor.tipHash.slice(0, 12)}…`}, expected ${expectation.tipHash === '' ? '(empty)' : `${expectation.tipHash.slice(0, 12)}…`}`,
     };
   }
-  if (expected?.entryCount !== undefined && expected.entryCount !== anchor.entryCount) {
+  if (expectation?.entryCount !== undefined && expectation.entryCount !== anchor.entryCount) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `anchor covers ${anchor.entryCount} entries, expected ${expected.entryCount}`,
+      message: `anchor covers ${anchor.entryCount} entries, expected ${expectation.entryCount}`,
     };
   }
-  if (expected?.gateVersion !== undefined && expected.gateVersion !== anchor.gateVersion) {
+  if (expectation?.gateVersion !== undefined && expectation.gateVersion !== anchor.gateVersion) {
     return {
       ok: false,
       reason: 'binding-mismatch',
-      message: `anchor carries gate version "${anchor.gateVersion}", expected "${expected.gateVersion}"`,
+      message: `anchor carries gate version "${anchor.gateVersion}", expected "${expectation.gateVersion}"`,
     };
   }
   return { ok: true, anchor };
