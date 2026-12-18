@@ -101,7 +101,7 @@ function scanProps(
     }
     let keys: string[];
     try {
-      keys = Object.keys(item);
+      keys = Object.getOwnPropertyNames(item);
     } catch {
       budget.exhausted = true;
       return;

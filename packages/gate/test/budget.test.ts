@@ -144,6 +144,21 @@ describe('checkBudget', () => {
     Object.defineProperty(budgets, 'maxTextLenght', { value: 1, enumerable: false });
     expect(() => checkBudget(ir, budgets as never)).toThrow(/unknown key "maxTextLenght"/);
   });
+
+  it('scans non-enumerable keys inside nested object props', () => {
+    const nested: Record<string, unknown> = {};
+    Object.defineProperty(nested, 'hidden', {
+      value: 'x'.repeat(DEFAULT_BUDGETS.maxTextLength + 1),
+      enumerable: false,
+    });
+    const ir = node('n1', { config: nested as never });
+    const violations = checkBudget(ir, DEFAULT_BUDGETS);
+    expect(
+      violations.some(
+        (v) => v.ruleId === 'budget.text-length' && v.nodePath === '<root>.props.config.hidden',
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('aggregate (verdict projection, all four actions)', () => {
