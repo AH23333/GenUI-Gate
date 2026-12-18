@@ -57,6 +57,19 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     expect(diff.unchangedCount).toBe(0);
   });
 
+  it('diffs non-enumerable slots instead of treating them as absent', () => {
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: [node('h1', 'Text', { content: 'v1' })],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const next = node('root', 'Column', {}, slots);
+    const diff = diffTrees(null, next);
+    expect(diff.added).toEqual(['<root>', '<root>/slots.hidden[0]']);
+  });
+
   it('rejects cyclic slots with RangeError instead of looping forever', () => {
     const a = node('a', 'Column');
     const b = node('b', 'Row');

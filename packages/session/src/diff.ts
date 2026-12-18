@@ -101,7 +101,9 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
     }
     let names: string[];
     try {
-      names = Object.keys(slotsValue);
+      // Diff every own slot name, including hidden non-enumerable ones, so the
+      // proposal diff matches the policy/gate tree traversal.
+      names = Object.getOwnPropertyNames(slotsValue);
     } catch {
       throw new RangeError(`diffTrees: unreadable slots at ${frame.path}`);
     }
