@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { audit, auditExitCode } from '../src/analyze';
+import { audit, auditExitCode, runAudit } from '../src/analyze';
 import type { AuditReport } from '../src/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -257,7 +257,25 @@ describe('audit: report totals', () => {
     expect(auditExitCode(report)).toBe(2);
     expect(auditExitCode(audit(readOfficial('basic-v1', '00_simple-text.json')))).toBe(0);
   });
-  it('records input size in UTF-8 bytes', () => {
+  it('rejects non-string rawInput before touching its properties', () => {
+    let reads = 0;
+    const hostile = {
+      startsWith() {
+        reads += 1;
+        return false;
+      },
+      slice() {
+        reads += 1;
+        return '';
+      },
+    };
+    expect(() => runAudit(hostile as unknown as string)).toThrow(RangeError);
+    expect(() => audit(hostile as unknown as string)).toThrow(RangeError);
+    expect(() => audit(null as unknown as string)).toThrow(RangeError);
+    expect(() => audit(new String('{}') as unknown as string)).toThrow(RangeError);
+    expect(() => audit(123 as unknown as string)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });  it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);
   });

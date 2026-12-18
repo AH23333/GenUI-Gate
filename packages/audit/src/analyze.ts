@@ -189,6 +189,9 @@ export interface AuditRun {
  * semantics unchanged — v2 §7.3).
  */
 export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun {
+  if (typeof rawInput !== 'string') {
+    throw new RangeError('audit rawInput must be a string');
+  }
   const safeOptions = snapshotAuditOptions(options);
   const text = rawInput.startsWith('\uFEFF') ? rawInput.slice(1) : rawInput;
   const inputSha256 = sha256Hex(text);
