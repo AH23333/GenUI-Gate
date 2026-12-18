@@ -108,9 +108,30 @@ function ownDataProperty(target: object, key: string): { present: true; value: u
   }
 }
 
+const ATTESTATION_KEYS = ['formatVersion', 'gateVersion', 'irHash', 'verdict', 'policyHash', 'signature'] as const;
+const ENTRY_KEYS = ['surfaceId', 'irHash', 'attestation'] as const;
+const BUNDLE_KEYS = ['formatVersion', 'gateVersion', 'inputSha256', 'policyHash', 'attestations'] as const;
+
+function hasOnlyOwnKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  let names: string[];
+  try {
+    // Enumerable keys only: hidden non-enumerable helpers (toJSON) are allowed
+    // and must never be invoked; they are not part of the JSON shape.
+    names = Object.keys(value);
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    // An unexpected key (typo or injected field) must fail the closed bundle
+    // shape instead of being silently dropped by the snapshot.
+    if (!allowed.includes(name)) return false;
+  }
+  return true;
+}
+
 function snapshotAttestation(value: unknown): VerdictAttestation | null {
-  if (!isPlainRecord(value)) return null;
-  const keys = ['formatVersion', 'gateVersion', 'irHash', 'verdict', 'policyHash', 'signature'] as const;
+  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, ATTESTATION_KEYS)) return null;
+  const keys = ATTESTATION_KEYS;
   const copy: Record<string, unknown> = {};
   for (const key of keys) {
     const field = ownDataProperty(value, key);
@@ -121,7 +142,7 @@ function snapshotAttestation(value: unknown): VerdictAttestation | null {
 }
 
 function snapshotEntry(value: unknown): SurfaceAttestationEntry | null {
-  if (!isPlainRecord(value)) return null;
+  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, ENTRY_KEYS)) return null;
   const surfaceId = ownDataProperty(value, 'surfaceId');
   if (!surfaceId.present || typeof surfaceId.value !== 'string' || surfaceId.value.length === 0) return null;
   const irHash = ownDataProperty(value, 'irHash');
@@ -134,7 +155,7 @@ function snapshotEntry(value: unknown): SurfaceAttestationEntry | null {
 }
 
 function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
-  if (!isPlainRecord(value)) return null;
+  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, BUNDLE_KEYS)) return null;
   const formatVersion = ownDataProperty(value, 'formatVersion');
   if (!formatVersion.present || formatVersion.value !== AUDIT_BUNDLE_FORMAT_VERSION) return null;
   const gateVersion = ownDataProperty(value, 'gateVersion');

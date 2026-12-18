@@ -214,6 +214,32 @@ describe('audit attestation bundles', () => {
     }
   });
 
+  it('rejects unknown keys in bundles, entries, and attestations with bad-format', () => {
+    const signed = signRun(runAudit(PASSING_SPEC));
+    const validEntry = signed.attestations[0]!;
+    const withBundleExtra = { ...signed, extra: true };
+    expect(isAuditBundle(withBundleExtra)).toBe(false);
+    expect(verifyAuditBundle(withBundleExtra, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+    const withEntryExtra = { ...signed, attestations: [{ ...validEntry, extra: true }] };
+    expect(isAuditBundle(withEntryExtra)).toBe(false);
+    expect(verifyAuditBundle(withEntryExtra, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+    const withAttestationExtra = {
+      ...signed,
+      attestations: [{ ...validEntry, attestation: { ...validEntry.attestation, extra: true } }],
+    };
+    expect(isAuditBundle(withAttestationExtra)).toBe(false);
+    expect(verifyAuditBundle(withAttestationExtra, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+  });
+
   it('rejects hostile bundle getters, entries, arrays and proxies with bad-format without throwing', () => {
     const signed = signRun(runAudit(PASSING_SPEC));
     const base = signed as unknown as Record<string, unknown>;
