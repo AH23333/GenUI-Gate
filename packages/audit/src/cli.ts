@@ -529,11 +529,21 @@ function runKeygen(argv: string[], io: CliIo): number {
   }
   const signingPath = join(dir, 'genui-signing.pem');
   const verifyingPath = join(dir, 'genui-verifying.pem');
-  if (io.exists?.(signingPath) === true) {
+  let signingExists = false;
+  let verifyingExists = false;
+  try {
+    signingExists = io.exists?.(signingPath) === true;
+    verifyingExists = io.exists?.(verifyingPath) === true;
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`genui-audit keygen: cannot inspect key files in "${dir}"${detail}\n`);
+    return 1;
+  }
+  if (signingExists) {
     io.stderr(`genui-audit keygen: "${signingPath}" already exists - refusing to overwrite a signing key\n`);
     return 1;
   }
-  if (io.exists?.(verifyingPath) === true) {
+  if (verifyingExists) {
     io.stderr(`genui-audit keygen: "${verifyingPath}" already exists - refusing to overwrite a verifying key\n`);
     return 1;
   }

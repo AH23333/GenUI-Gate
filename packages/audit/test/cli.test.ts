@@ -628,6 +628,16 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.writes).toHaveLength(0);
   });
 
+  it('keygen reports existence probe failures without writing keys', () => {
+    const io = new RecordingIo();
+    io.existsImpl = () => {
+      throw new Error('EACCES');
+    };
+    expect(runCli(['keygen', 'keys'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('cannot inspect key files in "keys": EACCES');
+    expect(io.writes).toHaveLength(0);
+  });
+
   it('keygen rejects unknown options and extra positionals', () => {
     const io = new RecordingIo();
     expect(runCli(['keygen', '--nope'], io, 'v-test')).toBe(1);
