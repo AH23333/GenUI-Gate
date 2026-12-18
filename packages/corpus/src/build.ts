@@ -161,9 +161,58 @@ function toEntry(specimen: SnapshotSpecimen): CorpusManifestEntry {
   };
 }
 
+const MANIFEST_ENTRY_KEYS = [
+  'id',
+  'group',
+  'file',
+  'title',
+  'sourceKind',
+  'sourceName',
+  'license',
+  'inputSha256',
+  'inputBytes',
+  'surfaceCount',
+  'liveSurfaceCount',
+  'blockedSurfaceCount',
+  'totalComponents',
+  'parseError',
+  'exitCode',
+] as const;
+
+function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEntry {
+  const copy: Record<string, unknown> = {};
+  for (const key of MANIFEST_ENTRY_KEYS) {
+    copy[key] = readOwnField(value, key, label);
+  }
+  return copy as unknown as CorpusManifestEntry;
+}
+
+function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
+  const version = readOwnField(manifest, 'version', 'corpus manifest');
+  const specimenCount = readOwnField(manifest, 'specimenCount', 'corpus manifest');
+  const rawSpecimens = readOwnField(manifest, 'specimens', 'corpus manifest');
+  let isArray = false;
+  try {
+    isArray = Array.isArray(rawSpecimens);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) throw new RangeError('corpus manifest.specimens must be an array');
+  const length = readOwnField(rawSpecimens, 'length', 'corpus manifest.specimens');
+  if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+    throw new RangeError('corpus manifest.specimens.length must be a non-negative integer');
+  }
+  const specimens: CorpusManifestEntry[] = [];
+  for (let index = 0; index < length; index += 1) {
+    const raw = readOwnField(rawSpecimens, String(index), 'corpus manifest.specimens');
+    specimens.push(snapshotManifestEntry(raw, `corpus manifest.specimens[${index}]`));
+  }
+  return { version: version as 1, specimenCount: specimenCount as number, specimens };
+}
+
 /** Stable JSON serialization of the manifest (two-space indent, trailing newline). */
 export function renderManifestJson(manifest: CorpusManifest): string {
-  return `${JSON.stringify(manifest, null, 2)}\n`;
+  return `${JSON.stringify(snapshotManifest(manifest), null, 2)}\n`;
 }
 
 /**

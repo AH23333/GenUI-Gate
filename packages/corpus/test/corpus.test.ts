@@ -195,6 +195,60 @@ describe('corpus manifest', () => {
     delete minimal.source.capturedAt;
     expect(buildManifest([minimal])).toEqual(buildManifest([base]));
   });
+  it('serializes manifests from own data descriptors without running getters or toJSON', () => {
+    const manifest = buildManifest(specimens);
+    const expected = renderManifestJson(manifest);
+    let reads = 0;
+    const withToJson = { ...manifest };
+    Object.defineProperty(withToJson, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return () => 'forged';
+      },
+    });
+    expect(renderManifestJson(withToJson)).toBe(expected);
+
+    const hostileManifest = { ...manifest };
+    Object.defineProperty(hostileManifest, 'specimenCount', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return manifest.specimenCount;
+      },
+    });
+    expect(() => renderManifestJson(hostileManifest)).toThrow(RangeError);
+
+    const entry = manifest.specimens[0]!;
+    const hostileEntry = { ...entry };
+    Object.defineProperty(hostileEntry, 'inputSha256', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return entry.inputSha256;
+      },
+    });
+    expect(() => renderManifestJson({ ...manifest, specimens: [hostileEntry] })).toThrow(RangeError);
+
+    const hostileEntries: unknown[] = [entry];
+    Object.defineProperty(hostileEntries, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return entry;
+      },
+    });
+    expect(() => renderManifestJson({ ...manifest, specimens: hostileEntries as never })).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable(manifest, {});
+    revoke();
+    expect(() => renderManifestJson(revoked)).toThrow(RangeError);
+    expect(() => renderManifestJson({} as unknown as typeof manifest)).toThrow(RangeError);
+    expect(() => renderManifestJson({ ...manifest, specimens: {} as never })).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(renderManifestJson({ version: 1, specimenCount: 0, specimens: [] })).toBe(
+      '{\n  "version": 1,\n  "specimenCount": 0,\n  "specimens": []\n}\n',
+    );
+  });
   it('locks the committed manifest.json byte-for-byte (drift guard)', () => {
     const committed = readFileSync(join(packageDir, 'manifest.json'), 'utf8');
     expect(committed).toBe(renderManifestJson(buildManifest(specimens)));
