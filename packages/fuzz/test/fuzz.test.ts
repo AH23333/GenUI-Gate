@@ -439,4 +439,26 @@ describe('fuzz harness descriptor boundaries', () => {
     expect(runFuzzTarget(passive, { ...baseOptions, iterations: 0 }).iterations).toBe(0);
     expect(runFuzzTarget(passive, { ...baseOptions, timeBudgetMs: 1 }).iterations).toBe(1);
   });
+
+  it('rejects unknown option keys instead of silently dropping corpus or artifact output', () => {
+    const passive: FuzzTarget = {
+      name: 'keys-canary',
+      description: 'accepts everything',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const baseOptions: RunOptions = { seed: 'keys', iterations: 1, timeBudgetMs: 60_000 };
+    // "corpusText" / "artifactDirectory" typos used to be ignored: the run
+    // fuzzed without the corpus and persisted no finding artifacts, silently.
+    expect(() =>
+      runFuzzTarget(passive, { ...baseOptions, corpusText: ['seed'] } as unknown as RunOptions),
+    ).toThrow(RangeError);
+    expect(() =>
+      runFuzzTarget(passive, { ...baseOptions, artifactDirectory: '/tmp/unused' } as unknown as RunOptions),
+    ).toThrow(RangeError);
+    expect(() =>
+      makeIterationInput(passive, { ...baseOptions, corpusText: ['seed'] } as unknown as RunOptions, 0),
+    ).toThrow(RangeError);
+  });
 });

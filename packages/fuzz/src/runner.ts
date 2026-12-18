@@ -177,7 +177,27 @@ function snapshotTarget(target: FuzzTarget): SnapshotTarget {
   };
 }
 
+const RUN_OPTION_KEYS = ['seed', 'iterations', 'timeBudgetMs', 'corpusTexts', 'artifactDir'];
+
+function assertKnownRunOptionKeys(options: unknown): void {
+  let keys: string[];
+  try {
+    keys = Object.keys(options as object);
+  } catch {
+    throw new RangeError('fuzz options keys are not readable');
+  }
+  for (const key of keys) {
+    // A misspelled option key ("corpusText", "artifactDirectory") used to be
+    // ignored: the corpus was never consulted and finding artifacts were never
+    // persisted while the run still reported a clean result.
+    if (!RUN_OPTION_KEYS.includes(key)) {
+      throw new RangeError(`fuzz options has unknown key "${key}" (known: ${RUN_OPTION_KEYS.join(', ')})`);
+    }
+  }
+}
+
 function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
+  assertKnownRunOptionKeys(options);
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
   const iterations = readRequiredField(options, 'iterations', 'fuzz options');
@@ -221,6 +241,7 @@ function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
 }
 
 function snapshotDerivationOptions(options: RunOptions): Pick<SnapshotRunOptions, 'seed' | 'corpusTexts'> {
+  assertKnownRunOptionKeys(options);
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
   const corpusField = readOwnField(options, 'corpusTexts', 'fuzz options');
