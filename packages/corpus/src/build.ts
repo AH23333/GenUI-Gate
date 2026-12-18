@@ -86,11 +86,20 @@ function readOptionalString(value: unknown, key: string, label: string): string 
   return field;
 }
 
+const SOURCE_KINDS = ['a2ui-official', 'community'] as const;
+
+function readSourceKind(value: unknown, label: string): CorpusSpecimen['source']['kind'] {
+  if (typeof value !== 'string' || !(SOURCE_KINDS as readonly string[]).includes(value)) {
+    throw new RangeError(`${label}.kind must be one of ${SOURCE_KINDS.join(', ')}`);
+  }
+  return value as CorpusSpecimen['source']['kind'];
+}
+
 function snapshotSpecimenSource(value: unknown, label: string): SnapshotSpecimenSource {
   const url = readOptionalString(value, 'url', label);
   const capturedAt = readOptionalString(value, 'capturedAt', label);
   return {
-    kind: readRequiredString(value, 'kind', label) as CorpusSpecimen['source']['kind'],
+    kind: readSourceKind(readOwnField(value, 'kind', label), label),
     name: readRequiredString(value, 'name', label),
     ...(url !== undefined ? { url } : {}),
     license: readRequiredString(value, 'license', label),
@@ -179,17 +188,52 @@ const MANIFEST_ENTRY_KEYS = [
   'exitCode',
 ] as const;
 
+const MANIFEST_STRING_KEYS = [
+  'id',
+  'group',
+  'file',
+  'title',
+  'sourceName',
+  'license',
+  'inputSha256',
+] as const;
+const MANIFEST_COUNT_KEYS = [
+  'inputBytes',
+  'surfaceCount',
+  'liveSurfaceCount',
+  'blockedSurfaceCount',
+  'totalComponents',
+] as const;
+
 function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEntry {
   const copy: Record<string, unknown> = {};
   for (const key of MANIFEST_ENTRY_KEYS) {
     copy[key] = readOwnField(value, key, label);
+  }
+  for (const key of MANIFEST_STRING_KEYS) {
+    if (typeof copy[key] !== 'string') throw new RangeError(`${label}.${key} must be a string`);
+  }
+  readSourceKind(copy.sourceKind, label);
+  for (const key of MANIFEST_COUNT_KEYS) {
+    const field = copy[key];
+    if (typeof field !== 'number' || !Number.isSafeInteger(field) || field < 0) {
+      throw new RangeError(`${label}.${key} must be a non-negative integer`);
+    }
+  }
+  if (typeof copy.parseError !== 'boolean') throw new RangeError(`${label}.parseError must be a boolean`);
+  if (copy.exitCode !== 0 && copy.exitCode !== 2) {
+    throw new RangeError(`${label}.exitCode must be 0 or 2`);
   }
   return copy as unknown as CorpusManifestEntry;
 }
 
 function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
   const version = readOwnField(manifest, 'version', 'corpus manifest');
+  if (version !== 1) throw new RangeError('corpus manifest.version must be 1');
   const specimenCount = readOwnField(manifest, 'specimenCount', 'corpus manifest');
+  if (typeof specimenCount !== 'number' || !Number.isSafeInteger(specimenCount) || specimenCount < 0) {
+    throw new RangeError('corpus manifest.specimenCount must be a non-negative integer');
+  }
   const rawSpecimens = readOwnField(manifest, 'specimens', 'corpus manifest');
   let isArray = false;
   try {
@@ -202,12 +246,15 @@ function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     throw new RangeError('corpus manifest.specimens.length must be a non-negative integer');
   }
+  if (specimenCount !== length) {
+    throw new RangeError('corpus manifest.specimenCount must equal specimens.length');
+  }
   const specimens: CorpusManifestEntry[] = [];
   for (let index = 0; index < length; index += 1) {
     const raw = readOwnField(rawSpecimens, String(index), 'corpus manifest.specimens');
     specimens.push(snapshotManifestEntry(raw, `corpus manifest.specimens[${index}]`));
   }
-  return { version: version as 1, specimenCount: specimenCount as number, specimens };
+  return { version: 1, specimenCount, specimens };
 }
 
 /** Stable JSON serialization of the manifest (two-space indent, trailing newline). */

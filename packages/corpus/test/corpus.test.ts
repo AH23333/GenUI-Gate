@@ -249,6 +249,40 @@ describe('corpus manifest', () => {
       '{\n  "version": 1,\n  "specimenCount": 0,\n  "specimens": []\n}\n',
     );
   });
+  it('rejects manifests with malformed field types or inconsistent counts', () => {
+    const manifest = buildManifest(specimens);
+    const entry = manifest.specimens[0]!;
+    const badEntries: unknown[] = [
+      { ...entry, id: 123 },
+      { ...entry, inputSha256: null },
+      { ...entry, sourceKind: 'other' },
+      { ...entry, inputBytes: -1 },
+      { ...entry, inputBytes: 1.5 },
+      { ...entry, surfaceCount: Number.NaN },
+      { ...entry, totalComponents: Number.POSITIVE_INFINITY },
+      { ...entry, parseError: 'false' },
+      { ...entry, exitCode: 1 },
+    ];
+    for (const bad of badEntries) {
+      expect(() => renderManifestJson({ ...manifest, specimenCount: 1, specimens: [bad as never] })).toThrow(
+        RangeError,
+      );
+    }
+    expect(renderManifestJson({ ...manifest, specimenCount: 1, specimens: [entry] })).toContain(
+      `"id": ${JSON.stringify(entry.id)}`,
+    );
+    expect(() => renderManifestJson({ ...manifest, version: 2 as never })).toThrow(RangeError);
+    expect(() => renderManifestJson({ ...manifest, specimenCount: manifest.specimenCount + 1 })).toThrow(
+      RangeError,
+    );
+    expect(() => renderManifestJson({ ...manifest, specimenCount: -1 })).toThrow(RangeError);
+
+    const badKind = {
+      ...specimens[0]!,
+      source: { ...specimens[0]!.source, kind: 'other' },
+    } as unknown as CorpusSpecimen;
+    expect(() => buildManifest([badKind])).toThrow(RangeError);
+  });
   it('locks the committed manifest.json byte-for-byte (drift guard)', () => {
     const committed = readFileSync(join(packageDir, 'manifest.json'), 'utf8');
     expect(committed).toBe(renderManifestJson(buildManifest(specimens)));
