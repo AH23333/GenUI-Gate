@@ -459,7 +459,7 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
   }
   let optionKeys: string[];
   try {
-    optionKeys = Object.keys(options);
+    optionKeys = Object.getOwnPropertyNames(options);
   } catch {
     collector.add(null, null, 'compile options could not be read safely');
     return checks as CheckRegistry;

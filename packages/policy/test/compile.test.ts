@@ -462,6 +462,15 @@ describe('compilePolicy hostile options descriptors', () => {
     expect(valid.rules[0]!.checkFn).toBeTypeOf('function');
   });
 
+  it('rejects non-enumerable unknown compile option keys', () => {
+    const options: Record<string, unknown> = { checks: { customCheck: () => true } };
+    Object.defineProperty(options, 'check', {
+      value: { customCheck: () => true },
+      enumerable: false,
+    });
+    expect(() => compilePolicy({ baseline: [] }, options as unknown as CompilePolicyOptions)).toThrow(/unknown key "check"/);
+  });
+
   it('rejects unknown option keys and array options instead of ignoring them', () => {
     expect(() =>
       compilePolicy(
