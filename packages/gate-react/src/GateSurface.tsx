@@ -193,6 +193,15 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   if (raw === null || typeof raw !== 'object') {
     throw new RangeError('gate-surface: snapshot must be an object with own data fields');
   }
+  let rawIsArray = false;
+  try {
+    rawIsArray = Array.isArray(raw);
+  } catch {
+    throw new RangeError('gate-surface: snapshot must be an object with own data fields');
+  }
+  if (rawIsArray) {
+    throw new RangeError('gate-surface: snapshot must be an object with own data fields');
+  }
   const zone = readOwnDataField(raw, 'zone', 'gate-surface: snapshot');
   if (typeof zone !== 'string') {
     throw new RangeError('gate-surface: snapshot.zone must be an own data string');

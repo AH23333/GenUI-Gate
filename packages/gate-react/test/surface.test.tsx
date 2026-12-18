@@ -405,6 +405,7 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
       expect(() => render(<GateSurface controller={makeBridge({ ...baseState, applied: 1 })} catalog={catalog} />)).toThrow(RangeError);
       expect(() => render(<GateSurface controller={makeBridge({ ...baseState, staged: 'x' })} catalog={catalog} />)).toThrow(RangeError);
       expect(() => render(<GateSurface controller={makeBridge({ ...baseState, denied: 'x' })} catalog={catalog} />)).toThrow(RangeError);
+      expect(() => render(<GateSurface controller={makeBridge(Object.assign([], baseState))} catalog={catalog} />)).toThrow(RangeError);
     } finally {
       suppressed.mockRestore();
     }
