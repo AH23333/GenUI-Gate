@@ -412,4 +412,31 @@ describe('fuzz harness descriptor boundaries', () => {
     ).toHaveLength(1);
     expect(typeof makeIterationInput(baseTarget, baseOptions, 0)).toBe('string');
   });
+
+  it('rejects budgets that would silently run zero iterations and report a green run', () => {
+    const passive: FuzzTarget = {
+      name: 'budget-canary',
+      description: 'accepts everything',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const baseOptions: RunOptions = { seed: 'budget', iterations: 1, timeBudgetMs: 60_000 };
+    const rejects = (run: () => unknown): void => {
+      expect(run).toThrow(RangeError);
+    };
+    // A 0/negative/sub-1ms budget (e.g. `--seconds 0.0001` rounded to 0ms) exits
+    // the loop before the first iteration: "no findings" without fuzzing anything.
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, timeBudgetMs: 0 }));
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, timeBudgetMs: -5 }));
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, timeBudgetMs: 0.5 }));
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, timeBudgetMs: Number.POSITIVE_INFINITY }));
+    // Iterations must count whole runs: fractional/negative/infinite caps are nonsense.
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, iterations: -1 }));
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, iterations: 2.5 }));
+    rejects(() => runFuzzTarget(passive, { ...baseOptions, iterations: Number.POSITIVE_INFINITY }));
+    rejects(() => runAllTargets([passive], { ...baseOptions, timeBudgetMs: 0 }));
+    expect(runFuzzTarget(passive, { ...baseOptions, iterations: 0 }).iterations).toBe(0);
+    expect(runFuzzTarget(passive, { ...baseOptions, timeBudgetMs: 1 }).iterations).toBe(1);
+  });
 });

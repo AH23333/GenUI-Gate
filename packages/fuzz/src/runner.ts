@@ -181,12 +181,22 @@ function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
   const iterations = readRequiredField(options, 'iterations', 'fuzz options');
-  if (typeof iterations !== 'number' || Number.isNaN(iterations)) {
-    throw new RangeError('fuzz options.iterations must be a number');
+  if (
+    typeof iterations !== 'number' ||
+    !Number.isSafeInteger(iterations) ||
+    iterations < 0
+  ) {
+    throw new RangeError('fuzz options.iterations must be a non-negative safe integer');
   }
   const timeBudgetMs = readRequiredField(options, 'timeBudgetMs', 'fuzz options');
-  if (typeof timeBudgetMs !== 'number' || Number.isNaN(timeBudgetMs)) {
-    throw new RangeError('fuzz options.timeBudgetMs must be a number');
+  // A budget below 1ms (or a non-integer one) exits the loop before the first
+  // iteration: the run reports "no findings" without fuzzing anything.
+  if (
+    typeof timeBudgetMs !== 'number' ||
+    !Number.isSafeInteger(timeBudgetMs) ||
+    timeBudgetMs < 1
+  ) {
+    throw new RangeError('fuzz options.timeBudgetMs must be a positive safe integer (milliseconds)');
   }
   const corpusField = readOwnField(options, 'corpusTexts', 'fuzz options');
   const corpusTexts =

@@ -70,6 +70,12 @@ function parseArgs(argv: readonly string[]): CliOptions {
     process.stderr.write(`--seconds must be a positive number\n${USAGE}`);
     process.exit(1);
   }
+  // Sub-millisecond budgets round to 0ms, which would exit the loop before the
+  // first iteration and print "no findings" without fuzzing anything.
+  if (Math.round(options.seconds * 1000) < 1) {
+    process.stderr.write(`--seconds must round to at least 1ms\n${USAGE}`);
+    process.exit(1);
+  }
   return options;
 }
 
