@@ -324,7 +324,7 @@ export class TxLedger {
   }
 
   getEntries(): readonly TxLedgerEntry[] {
-    // 每次导出新数组 + 新条目对象；payload 本身已冻结（append）或按收养契约共享。
+    // 每次导出新数组 + 新条目对象；payload 本身已深冻结（append 与 fromEntries 均快照）。
     return this.entries.map((entry) => ({ ...entry }));
   }
 
@@ -378,7 +378,8 @@ export class TxLedger {
         throw new RangeError(`entry ${i} is not a well-formed chain entry`);
       }
       assertRestorableEntry(entry as TxLedgerEntry, i);
-      adopted.push(adoptEntry(entry as TxLedgerEntry));
+      const adoptedEntry = adoptEntry(entry as TxLedgerEntry);
+      adopted.push({ ...adoptedEntry, payload: deepFreeze(cloneJson(adoptedEntry.payload)) });
     }
     const verification = verifyChain(adopted);
     if (!verification.ok) {

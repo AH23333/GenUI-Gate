@@ -310,6 +310,21 @@ describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () =>
     expect(restored.verify().ok).toBe(true);
   });
 
+  it('fromEntries snapshots and deep-freezes payloads so later input mutation cannot corrupt the chain', () => {
+    const source = new TxLedger();
+    source.append('stage', { nested: { note: 'original' }, list: [1, 2] });
+    const raw = JSON.parse(JSON.stringify(source.getEntries())) as TxLedgerEntry[];
+    const restored = TxLedger.fromEntries(raw);
+    const payload = raw[0]!.payload as { nested: { note: string }; list: number[] };
+    payload.nested.note = 'tampered';
+    payload.list.push(999);
+    expect(restored.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+    const stored = restored.getEntries()[0]!.payload as { nested: { note: string }; list: number[] };
+    expect(stored).toEqual({ nested: { note: 'original' }, list: [1, 2] });
+    expect(Object.isFrozen(stored)).toBe(true);
+    expect(Object.isFrozen(stored.nested)).toBe(true);
+    expect(Object.isFrozen(stored.list)).toBe(true);
+  });
   it('跨重启篡改照常检出：续链后篡改重启前历史 → 原下标 broken', () => {
     const source = new TxLedger();
     for (let i = 0; i < 3; i++) source.append('op', { i });
