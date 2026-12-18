@@ -59,6 +59,23 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue({ maxFrameBytes: 0 })).toThrow(RangeError);
     expect(() => new PendingFrameQueue({ maxFrameBytes: 300, maxQueueBytes: 256 })).toThrow(RangeError);
   });
+  it('reads limit options via own data descriptors without running getters', () => {
+    let reads = 0;
+    const accessor: Record<string, unknown> = {};
+    Object.defineProperty(accessor, 'maxQueueFrames', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 2;
+      },
+    });
+    expect(() => new PendingFrameQueue(accessor as Partial<typeof DEFAULT_SESSION_LIMITS>)).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => new PendingFrameQueue(revoked as Partial<typeof DEFAULT_SESSION_LIMITS>)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(new PendingFrameQueue({ maxQueueFrames: 2 }).frameCount).toBe(0);
+  });
 });
 
 describe('PendingFrameQueue.ingest', () => {

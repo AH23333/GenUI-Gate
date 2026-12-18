@@ -64,6 +64,31 @@ function validateLimits(limits: SessionLimits): void {
   }
 }
 
+function readLimits(limits: unknown): SessionLimits {
+  if (limits === null || typeof limits !== 'object') {
+    throw new RangeError('PendingFrameQueue options must be an object');
+  }
+  const read = (key: keyof SessionLimits): number => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(limits, key);
+    } catch {
+      throw new RangeError(`session limit "${key}" is not readable`);
+    }
+    if (descriptor === undefined) return DEFAULT_SESSION_LIMITS[key];
+    if (!('value' in descriptor)) {
+      throw new RangeError(`session limit "${key}" must be an own data property`);
+    }
+    const value: unknown = descriptor.value;
+    return value === undefined ? DEFAULT_SESSION_LIMITS[key] : (value as number);
+  };
+  return {
+    maxQueueFrames: read('maxQueueFrames'),
+    maxQueueBytes: read('maxQueueBytes'),
+    maxFrameBytes: read('maxFrameBytes'),
+  };
+}
+
 /**
  * 有界 pending 帧队列（v2 §5.2 背压核心）。
  *
@@ -85,15 +110,7 @@ export class PendingFrameQueue {
   private resyncFlag = false;
 
   constructor(limits: Partial<SessionLimits> = {}) {
-    // 显式 undefined 的键视作未指定并回落默认（对象展开会让 undefined 覆盖默认值）。
-    const merged: SessionLimits = {
-      maxQueueFrames:
-        limits.maxQueueFrames === undefined ? DEFAULT_SESSION_LIMITS.maxQueueFrames : limits.maxQueueFrames,
-      maxQueueBytes:
-        limits.maxQueueBytes === undefined ? DEFAULT_SESSION_LIMITS.maxQueueBytes : limits.maxQueueBytes,
-      maxFrameBytes:
-        limits.maxFrameBytes === undefined ? DEFAULT_SESSION_LIMITS.maxFrameBytes : limits.maxFrameBytes,
-    };
+    const merged = readLimits(limits);
     validateLimits(merged);
     this.limits = merged;
   }
