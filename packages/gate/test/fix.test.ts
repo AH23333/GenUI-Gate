@@ -443,6 +443,64 @@ describe('applyFixes', () => {
     ).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('degrades unreadable or malformed fixer results without running getters', () => {
+    let reads = 0;
+    const invalidResults: unknown[] = [undefined, 0, 'bad', [], {}, { node: root, before: null }, { node: null, before: null, after: null }];
+    for (const invalid of invalidResults) {
+      const result = applyFixes(
+        root,
+        [request({ nodePath: '<root>', fixer: 'bad', message: 'bad result' })],
+        { bad: () => invalid as never },
+      );
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'test.needs-label',
+        severity: 'error',
+        action: 'block',
+        message: 'bad result; fixer "bad" not applicable',
+      });
+    }
+
+    const hostileResult = {};
+    Object.defineProperty(hostileResult, 'node', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return root;
+      },
+    });
+    Object.defineProperty(hostileResult, 'before', {
+      enumerable: true,
+      value: null,
+    });
+    Object.defineProperty(hostileResult, 'after', {
+      enumerable: true,
+      value: null,
+    });
+    const hostileRead = applyFixes(
+      root,
+      [request({ nodePath: '<root>', fixer: 'bad' })],
+      { bad: () => hostileResult as never },
+    );
+    expect(hostileRead.applied).toBe(0);
+    expect(hostileRead.ir).toBe(root);
+    expect(hostileRead.trace[0]).toMatchObject({ action: 'block' });
+    expect(reads).toBe(0);
+
+    const { proxy: revokedResult, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedRead = applyFixes(
+      root,
+      [request({ nodePath: '<root>', fixer: 'bad' })],
+      { bad: () => revokedResult as never },
+    );
+    expect(revokedRead.applied).toBe(0);
+    expect(revokedRead.ir).toBe(root);
+    expect(revokedRead.trace[0]).toMatchObject({ action: 'block' });
+    expect(reads).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -126,9 +126,33 @@ function cloneSlotsWithUpdate(
   return out;
 }
 
+function snapshotFixerResult(result: unknown): FixerResult | null {
+  if (result === null || typeof result !== 'object') return null;
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(result);
+  } catch {
+    return null;
+  }
+  if (isArray) return null;
+  const nodeRead = readOwnField(result, 'node');
+  const beforeRead = readOwnField(result, 'before');
+  const afterRead = readOwnField(result, 'after');
+  if (!nodeRead.ok || !nodeRead.present) return null;
+  if (!beforeRead.ok || !beforeRead.present || !afterRead.ok || !afterRead.present) return null;
+  const node = nodeRead.value;
+  if (node === null || typeof node !== 'object') return null;
+  try {
+    if (Array.isArray(node)) return null;
+  } catch {
+    return null;
+  }
+  return { node: node as IRNode, before: beforeRead.value as JsonValue, after: afterRead.value as JsonValue };
+}
+
 function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Applied | null {
   if (segments.length === 0) {
-    const result = fixer(node);
+    const result = snapshotFixerResult(fixer(node));
     if (result === null) return null;
     return { node: result.node, before: result.before, after: result.after };
   }
