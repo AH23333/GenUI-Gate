@@ -312,4 +312,19 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(call({ snapshot: snap, surface: { ...SURFACE, denied: baseDenied }, eventLimit: 1 })).toBeDefined();
     expect(call({ snapshot: snap, surface: undefined })).toBeDefined();
   });
+
+  it('rejects non-JSON primitives and non-finite numbers in injected snapshot data', () => {
+    const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const withProposalCount = (bad: unknown): Record<string, unknown> => {
+      const global = snap['global'] as Record<string, unknown>;
+      const counts = { ...(global['counts'] as Record<string, unknown>), proposals: bad };
+      return { ...snap, global: { ...global, counts } };
+    };
+    for (const bad of [undefined, Symbol('x'), BigInt(1), Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => call({ snapshot: withProposalCount(bad) })).toThrow(RangeError);
+    }
+    expect(call({ snapshot: snap })).toBeDefined();
+  });
 });

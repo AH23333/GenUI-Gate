@@ -175,10 +175,13 @@ function readOwnField(
 }
 
 function snapshotData(value: unknown, label: string, seen: Set<object>): unknown {
-  if (value === null || typeof value !== 'object') {
-    if (typeof value === 'function') throw new RangeError(`${label} must be plain data`);
+  if (value === null) return null;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError(`${label} must be plain data`);
     return value;
   }
+  if (typeof value !== 'object') throw new RangeError(`${label} must be plain data`);
   let isArray: boolean;
   try {
     isArray = Array.isArray(value);
