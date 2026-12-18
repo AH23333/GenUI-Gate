@@ -404,6 +404,19 @@ describe('corpus task model', () => {
     expect(() => scoreRepairSeries(arrayTask, [original.referenceRepair])).toThrow(/bench task must be an object/);
   });
 
+  it('scoreRepair and scoreRepairSeries validate full task fields like scoreCorpus', () => {
+    const original = CORPUS[0]!;
+    const badTasks = [
+      { ...original, category: 'bogus' },
+      { ...original, expectedVerdict: 'bogus' },
+      { ...original, seedSpec: 42 },
+    ] as unknown as BenchTask[];
+    for (const bad of badTasks) {
+      expect(() => scoreRepair(bad, original.referenceRepair)).toThrow(RangeError);
+      expect(() => scoreRepairSeries(bad, [original.referenceRepair])).toThrow(RangeError);
+    }
+  });
+
   it('scoring trusts labels: a clean submission vacuously fixes tampered labels (self-test guards corpus integrity)', () => {
     const original: BenchTask = CORPUS[0]!;
     const tampered: BenchTask = { ...original, expectedRuleIds: ['not-a-real-rule'] };
