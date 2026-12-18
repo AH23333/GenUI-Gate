@@ -88,7 +88,7 @@ function walkTree(root: IRNode, visit: (node: IRNode, path: string) => void): vo
     const slots = slotsRead.value;
     let slotNames: string[];
     try {
-      slotNames = Object.keys(slots);
+      slotNames = Object.getOwnPropertyNames(slots);
     } catch {
       throw new RangeError(`policy traversal: slots at ${frame.path} are not readable`);
     }

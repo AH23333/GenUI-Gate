@@ -54,6 +54,32 @@ describe('evaluatePolicy', () => {
     ]);
   });
 
+  it('traverses non-enumerable slot names', () => {
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: [makeNode('h', 'Button', {}, {})],
+      enumerable: false,
+    });
+    const ir = makeNode('r', 'Column', {}, slots);
+    const doc: PolicyDocument = {
+      baseline: [
+        {
+          id: 'button',
+          match: { component: 'Button' },
+          severity: 'warn',
+          action: 'requireApproval',
+          message: 'button',
+        },
+      ],
+    };
+    const result = evaluatePolicy(compilePolicy(doc), ir);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({
+      ruleId: 'button',
+      nodePath: '<root>/slots.hidden[0]',
+    });
+  });
+
   it('honors present/absent prop conditions', () => {
     const doc: PolicyDocument = {
       baseline: [
