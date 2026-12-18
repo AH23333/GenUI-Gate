@@ -8,6 +8,38 @@ function makeLoop(): ClosedLoop {
 }
 
 describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
+  it('snapshots loop methods via descriptors without running getters', () => {
+    let reads = 0;
+    const base = makeLoop();
+    const hostileOwn = Object.create(base) as ClosedLoop;
+    Object.defineProperty(hostileOwn, 'confirm', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.confirm;
+      },
+    });
+    expect(() => new LoopBridge(hostileOwn)).toThrow(RangeError);
+
+    const hostileProto = Object.create(base);
+    Object.defineProperty(hostileProto, 'propose', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.propose;
+      },
+    });
+    expect(() => new LoopBridge(Object.create(hostileProto) as ClosedLoop)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable(base, {});
+    revoke();
+    expect(() => new LoopBridge(revoked as unknown as ClosedLoop)).toThrow(RangeError);
+    expect(() => new LoopBridge({} as unknown as ClosedLoop)).toThrow(TypeError);
+    expect(reads).toBe(0);
+
+    const bridge = new LoopBridge(base);
+    expect(bridge.confirm().status).toBe('no-staged');
+  });
   it('getSnapshot 缓存：无变化期间恒返回同一引用', () => {
     const bridge = new LoopBridge(makeLoop());
     expect(bridge.getSnapshot()).toBe(bridge.getSnapshot());

@@ -14,6 +14,76 @@ function sameSurfaceState(a: SurfaceState, b: SurfaceState): boolean {
   );
 }
 
+type MethodLookup =
+  | { readonly kind: 'function'; readonly fn: (...args: never[]) => unknown }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'unreadable' };
+
+function readMethodDescriptor(target: object, name: string): MethodLookup {
+  let current: object | null = target;
+  for (let depth = 0; current !== null && depth < 64; depth += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, name);
+    } catch {
+      return { kind: 'unreadable' };
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) return { kind: 'unreadable' };
+      if (typeof descriptor.value !== 'function') return { kind: 'invalid' };
+      return { kind: 'function', fn: descriptor.value as (...args: never[]) => unknown };
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      return { kind: 'unreadable' };
+    }
+  }
+  return { kind: 'invalid' };
+}
+
+function bindLoopMethod(loop: object, name: string): (...args: unknown[]) => unknown {
+  const method = readMethodDescriptor(loop, name);
+  if (method.kind === 'unreadable') throw new RangeError(`loop.${name} is not readable`);
+  if (method.kind !== 'function') throw new TypeError('loop must be a ClosedLoop');
+  return method.fn.bind(loop) as (...args: unknown[]) => unknown;
+}
+
+interface LoopOps {
+  propose(goal: ProposerGoal): ClosedLoopState;
+  confirm(): CommitResult;
+  discard(): AbortResult;
+  state(): ClosedLoopState;
+  revert(steps: number): RevertResult;
+  lock(): void;
+  unlock(): void;
+}
+
+function snapshotLoop(loop: ClosedLoop): LoopOps {
+  if (loop === null || typeof loop !== 'object') {
+    throw new TypeError('loop must be a ClosedLoop');
+  }
+  const propose = bindLoopMethod(loop, 'propose');
+  const confirm = bindLoopMethod(loop, 'confirm');
+  const discard = bindLoopMethod(loop, 'discard');
+  const state = bindLoopMethod(loop, 'state');
+  const revert = bindLoopMethod(loop, 'revert');
+  const lock = bindLoopMethod(loop, 'lock');
+  const unlock = bindLoopMethod(loop, 'unlock');
+  return {
+    propose: (goal) => propose(goal) as ClosedLoopState,
+    confirm: () => confirm() as CommitResult,
+    discard: () => discard() as AbortResult,
+    state: () => state() as ClosedLoopState,
+    revert: (steps) => revert(steps) as RevertResult,
+    lock: () => {
+      lock();
+    },
+    unlock: () => {
+      unlock();
+    },
+  };
+}
 /**
  * `ClosedLoop` → `GateSurface` 桥（1.11 demo app，v3 §6-M1）：
  *
@@ -24,6 +94,7 @@ function sameSurfaceState(a: SurfaceState, b: SurfaceState): boolean {
  */
 export class LoopBridge implements SurfaceController {
   private readonly loop: ClosedLoop;
+  private readonly ops: LoopOps;
   private readonly listeners = new Set<() => void>();
   private snapshot: SurfaceState;
 
@@ -39,19 +110,9 @@ export class LoopBridge implements SurfaceController {
   };
 
   constructor(loop: ClosedLoop) {
-    if (typeof loop !== 'object' || loop === null) {
-      throw new TypeError('loop must be a ClosedLoop');
-    }
-    if (
-      typeof loop.propose !== 'function' ||
-      typeof loop.confirm !== 'function' ||
-      typeof loop.discard !== 'function' ||
-      typeof loop.state !== 'function'
-    ) {
-      throw new TypeError('loop must be a ClosedLoop');
-    }
+    this.ops = snapshotLoop(loop);
     this.loop = loop;
-    this.snapshot = this.mapState(loop.state());
+    this.snapshot = this.mapState(this.ops.state());
   }
 
   /** 被桥接的闭环（DemoApp 渲染体经此读 metrics） */
@@ -62,7 +123,7 @@ export class LoopBridge implements SurfaceController {
   /** 提议一帧（goal 确定性：同 goal 恒同一帧） */
   propose(goal: ProposerGoal): ClosedLoopState {
     try {
-      return this.loop.propose(goal);
+      return this.ops.propose(goal);
     } finally {
       this.sync();
     }
@@ -70,7 +131,7 @@ export class LoopBridge implements SurfaceController {
 
   confirm(): CommitResult {
     try {
-      return this.loop.confirm();
+      return this.ops.confirm();
     } finally {
       this.sync();
     }
@@ -78,7 +139,7 @@ export class LoopBridge implements SurfaceController {
 
   abortPreview(): AbortResult {
     try {
-      return this.loop.discard();
+      return this.ops.discard();
     } finally {
       this.sync();
     }
@@ -86,7 +147,7 @@ export class LoopBridge implements SurfaceController {
 
   revert(steps = 1): RevertResult {
     try {
-      return this.loop.revert(steps);
+      return this.ops.revert(steps);
     } finally {
       this.sync();
     }
@@ -94,7 +155,7 @@ export class LoopBridge implements SurfaceController {
 
   lock(): void {
     try {
-      this.loop.lock();
+      this.ops.lock();
     } finally {
       this.sync();
     }
@@ -102,7 +163,7 @@ export class LoopBridge implements SurfaceController {
 
   unlock(): void {
     try {
-      this.loop.unlock();
+      this.ops.unlock();
     } finally {
       this.sync();
     }
@@ -121,7 +182,7 @@ export class LoopBridge implements SurfaceController {
   }
 
   private sync(): void {
-    const next = this.mapState(this.loop.state());
+    const next = this.mapState(this.ops.state());
     if (sameSurfaceState(this.snapshot, next)) return;
     this.snapshot = next;
     for (const listener of this.listeners) {
