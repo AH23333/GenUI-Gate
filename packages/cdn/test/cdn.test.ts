@@ -228,4 +228,27 @@ describe('cdn preset (source level)', () => {
       );
     }
   });
+
+  it('does not coerce non-string unknown presets when formatting the error', () => {
+    let reads = 0;
+    const hostile: Record<PropertyKey, unknown> = {};
+    Object.defineProperty(hostile, 'toString', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    Object.defineProperty(hostile, Symbol.toPrimitive, {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('coerced');
+      },
+    });
+    expect(() =>
+      auditWithPreset(PASS_SPEC, hostile as unknown as Parameters<typeof auditWithPreset>[1]),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });

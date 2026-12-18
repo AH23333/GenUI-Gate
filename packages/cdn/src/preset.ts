@@ -34,7 +34,15 @@ export function auditWithPreset(rawInput: string, preset: CdnPresetId): AuditRep
   // prototype-chain name such as '__proto__' must be rejected, not compile Object.prototype
   // into an empty policy and silently audit without the requested pack.
   if (typeof preset !== 'string' || !Object.hasOwn(BUILTIN_POLICIES, preset)) {
-    throw new RangeError(`unknown policy preset "${String(preset)}"`);
+    const shown =
+      typeof preset === 'string'
+        ? `"${preset}"`
+        : preset === null
+          ? 'null'
+          : preset === undefined
+            ? 'undefined'
+            : `<${typeof preset}>`;
+    throw new RangeError(`unknown policy preset ${shown}`);
   }
   const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
   return audit(rawInput, {
