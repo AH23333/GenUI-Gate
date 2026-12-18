@@ -463,3 +463,40 @@ describe('community sidecar discipline (fail-loud provenance)', () => {
     expect(entry?.parseError).toBe(true);
   });
 });
+
+describe('corpus loader descriptor boundaries', () => {
+  it('reads roots and io methods via own data descriptors without running getters', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
+    let reads = 0;
+    for (const field of ['read', 'list', 'exists'] as const) {
+      const hostileIo = { ...io };
+      Object.defineProperty(hostileIo, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return io[field];
+        },
+      });
+      expect(() => loadCorpus(hostileIo, FAKE_ROOTS)).toThrow(RangeError);
+    }
+    for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
+      const hostileRoots = { ...FAKE_ROOTS };
+      Object.defineProperty(hostileRoots, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return FAKE_ROOTS[field];
+        },
+      });
+      expect(() => loadCorpus(io, hostileRoots)).toThrow(RangeError);
+    }
+    const { proxy: revokedIo, revoke: revokeIo } = Proxy.revocable(io, {});
+    revokeIo();
+    expect(() => loadCorpus(revokedIo, FAKE_ROOTS)).toThrow(RangeError);
+    const { proxy: revokedRoots, revoke: revokeRoots } = Proxy.revocable(FAKE_ROOTS, {});
+    revokeRoots();
+    expect(() => loadCorpus(io, revokedRoots)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
+  });
+});

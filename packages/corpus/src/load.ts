@@ -68,7 +68,54 @@ function titleOf(relPath: string): string {
  * a missing/malformed sidecar or an id collision throws. Specimens are
  * returned sorted by id (deterministic).
  */
+function readOwnDataField(target: unknown, key: string, label: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function snapshotLoaderIo(io: CorpusIo): CorpusIo {
+  const readFn = readOwnDataField(io, 'read', 'corpus io');
+  const listFn = readOwnDataField(io, 'list', 'corpus io');
+  const existsFn = readOwnDataField(io, 'exists', 'corpus io');
+  if (typeof readFn !== 'function' || typeof listFn !== 'function' || typeof existsFn !== 'function') {
+    throw new RangeError('corpus io methods must be own data functions');
+  }
+  return {
+    read: (path: string) => (readFn as (this: CorpusIo, path: string) => string).call(io, path),
+    list: (dir: string) => (listFn as (this: CorpusIo, dir: string) => string[]).call(io, dir),
+    exists: (path: string) => (existsFn as (this: CorpusIo, path: string) => boolean).call(io, path),
+  };
+}
+
+function snapshotLoaderRoots(roots: CorpusRoots): CorpusRoots {
+  const officialRoot = readOwnDataField(roots, 'officialRoot', 'corpus roots');
+  const communityRoot = readOwnDataField(roots, 'communityRoot', 'corpus roots');
+  const officialDisplay = readOwnDataField(roots, 'officialDisplay', 'corpus roots');
+  const communityDisplay = readOwnDataField(roots, 'communityDisplay', 'corpus roots');
+  if (
+    typeof officialRoot !== 'string' ||
+    typeof communityRoot !== 'string' ||
+    typeof officialDisplay !== 'string' ||
+    typeof communityDisplay !== 'string'
+  ) {
+    throw new RangeError('corpus roots fields must be own data strings');
+  }
+  return { officialRoot, communityRoot, officialDisplay, communityDisplay };
+}
+
 export function loadCorpus(io: CorpusIo, roots: CorpusRoots): CorpusSpecimen[] {
+  const safeIo = snapshotLoaderIo(io);
+  const safeRoots = snapshotLoaderRoots(roots);
+  io = safeIo;
+  roots = safeRoots;
   const specimens: CorpusSpecimen[] = [];
   const ids = new Set<string>();
 
