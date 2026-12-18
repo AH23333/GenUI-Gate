@@ -423,7 +423,8 @@ export class A2UISession {
     }
     let messageKeys: string[];
     try {
-      messageKeys = Object.keys(message);
+      // Match parseA2UISpec: every own key counts, including hidden/non-enumerable ones.
+      messageKeys = Object.getOwnPropertyNames(message);
     } catch {
       this.issues.push({
         code: 'invalid-message-payload',

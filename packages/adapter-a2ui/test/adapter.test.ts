@@ -748,6 +748,21 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(session.snapshot().surfaces.map((surface) => surface.surfaceId)).toEqual(['ok']);
   });
 
+  it('flags non-enumerable unexpected own envelope keys in session.apply', () => {
+    const session = new A2UISession();
+    const message: Record<string, unknown> = {
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+    };
+    Object.defineProperty(message, 'extra', { value: 1, enumerable: false });
+    expect(() => session.apply(message as unknown as A2UIMessage)).not.toThrow();
+    const snapshot = session.snapshot();
+    expect(snapshot.surfaces).toEqual([]);
+    expect(snapshot.issues).toEqual([
+      { code: 'unexpected-envelope-key', message: 'message carries unexpected key "extra"' },
+    ]);
+  });
+
   it('reports revoked proxy createSurface dataModel as invalid-data-model without throwing', () => {
     const revocable = Proxy.revocable({ user: 'Ada' }, {});
     revocable.revoke();
