@@ -150,7 +150,7 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   if (!isObjectRecord(value)) throw new RangeError('options.arbitration must be an object');
   let arbitrationKeys: string[];
   try {
-    arbitrationKeys = Object.keys(value);
+    arbitrationKeys = Object.getOwnPropertyNames(value);
   } catch {
     throw new RangeError('options.arbitration keys are not readable');
   }
@@ -226,7 +226,7 @@ export class ClosedLoop {
     }
     let optionKeys: string[];
     try {
-      optionKeys = Object.keys(options);
+      optionKeys = Object.getOwnPropertyNames(options);
     } catch {
       throw new RangeError('options keys are not readable');
     }

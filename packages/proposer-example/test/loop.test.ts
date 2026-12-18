@@ -215,6 +215,17 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects non-enumerable unknown option and arbitration keys', () => {
+    const hiddenOptions: Record<string, unknown> = { rules: [], surfaceId: 'x' };
+    Object.defineProperty(hiddenOptions, 'gateOption', { value: {}, enumerable: false });
+    expect(() => new ClosedLoop(hiddenOptions as never)).toThrow(/unknown key "gateOption"/);
+    const hiddenArbitration: Record<string, unknown> = { platformPolicy: 'auto' };
+    Object.defineProperty(hiddenArbitration, 'userPrefernce', { value: 'never', enumerable: false });
+    expect(() =>
+      new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: hiddenArbitration as never }),
+    ).toThrow(/unknown key "userPrefernce"/);
+  });
+
   it('snapshots arbitration request at construction so later mutation cannot alter staging', () => {
     const arbitration: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
     const loop = createLoop({ arbitration });
