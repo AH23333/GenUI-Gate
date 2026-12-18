@@ -391,6 +391,10 @@ describe('signing options descriptors', () => {
       privateKeyPem: KEY.privateKeyPem,
     });
     expect(() => signVerdict(gateResult(), arrayOptions as never)).toThrow(RangeError);
+    const arrayGateResult: unknown = Object.assign([], { verdict: 'pass', ir: IR });
+    expect(() =>
+      signVerdict(arrayGateResult as GateResult, { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem }),
+    ).toThrow(/gateResult must be an object/);
     expect(() =>
       signLedgerAnchor('', 0, {
         gateVersion: 'v',

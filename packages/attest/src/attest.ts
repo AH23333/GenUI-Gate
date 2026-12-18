@@ -91,8 +91,15 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
     throw new RangeError('gateVersion must be a non-empty string');
   }
   if (gateResult === null || typeof gateResult !== 'object') {
-    throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');
+    throw new RangeError('gateResult must be an object');
   }
+  let gateResultIsArray: boolean;
+  try {
+    gateResultIsArray = Array.isArray(gateResult);
+  } catch {
+    throw new RangeError('gateResult must be an object');
+  }
+  if (gateResultIsArray) throw new RangeError('gateResult must be an object');
   const verdict = readOwnOption(gateResult, 'verdict', 'gateResult').value;
   if (!VERDICT_ACTIONS.includes(verdict as VerdictAction)) {
     throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');
