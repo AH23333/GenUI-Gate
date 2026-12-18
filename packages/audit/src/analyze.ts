@@ -9,9 +9,11 @@ import type {
   AuditOptions,
   AuditReport,
   IssueGroup,
+  PolicyMeta,
   RuleHit,
   SurfaceAudit,
 } from './types';
+import type { PolicyEvaluator } from '@genui/gate';
 
 const SAMPLES_MAX = 3;
 
@@ -32,6 +34,61 @@ function isPlainObject(value: JsonValue | undefined): value is JsonObject {
 
 function isNonEmptyString(value: JsonValue | undefined): boolean {
   return typeof value === 'string' && value.length > 0;
+}
+
+type OwnRead = { kind: 'data'; value: unknown } | { kind: 'missing' } | { kind: 'unreadable' };
+
+function readOwnField(record: object, key: string): OwnRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
+function snapshotAuditOptions(options: AuditOptions): {
+  policy?: PolicyEvaluator;
+  policyMeta?: PolicyMeta;
+} {
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('audit options must be an object');
+  }
+  const policyRead = readOwnField(options, 'policy');
+  if (policyRead.kind === 'unreadable') {
+    throw new RangeError('audit options.policy must be an own data property');
+  }
+  const policy =
+    policyRead.kind === 'data' ? (policyRead.value as PolicyEvaluator | undefined) : undefined;
+  const metaRead = readOwnField(options, 'policyMeta');
+  if (metaRead.kind === 'unreadable') {
+    throw new RangeError('audit options.policyMeta must be an own data property');
+  }
+  let policyMeta: PolicyMeta | undefined;
+  if (metaRead.kind === 'data' && metaRead.value !== undefined) {
+    const rawMeta = metaRead.value;
+    if (rawMeta === null || typeof rawMeta !== 'object') {
+      throw new RangeError('audit options.policyMeta must be an object');
+    }
+    const hashRead = readOwnField(rawMeta, 'policyHash');
+    if (hashRead.kind !== 'data') {
+      throw new RangeError('audit options.policyMeta.policyHash must be an own data property');
+    }
+    const countRead = readOwnField(rawMeta, 'ruleCount');
+    if (countRead.kind !== 'data') {
+      throw new RangeError('audit options.policyMeta.ruleCount must be an own data property');
+    }
+    policyMeta = {
+      policyHash: hashRead.value as string,
+      ruleCount: countRead.value as number,
+    };
+  }
+  return {
+    ...(policy !== undefined ? { policy } : {}),
+    ...(policyMeta !== undefined ? { policyMeta } : {}),
+  };
 }
 
 interface WalkStats {
@@ -132,6 +189,7 @@ export interface AuditRun {
  * semantics unchanged — v2 §7.3).
  */
 export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun {
+  const safeOptions = snapshotAuditOptions(options);
   const text = rawInput.startsWith('\uFEFF') ? rawInput.slice(1) : rawInput;
   const inputSha256 = sha256Hex(text);
   const inputBytes = new TextEncoder().encode(text).length;
@@ -162,7 +220,7 @@ export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun
       irHash = specHash(surface.ir);
       const gateResult = gate(
         surface.ir,
-        options.policy !== undefined ? { policy: options.policy } : {},
+        safeOptions.policy !== undefined ? { policy: safeOptions.policy } : {},
       );
       surfaceGateResult = gateResult;
       verdict = gateResult.verdict;
@@ -192,7 +250,7 @@ export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun
   const report: AuditReport = {
     inputSha256,
     inputBytes,
-    ...(options.policyMeta !== undefined ? { policy: options.policyMeta } : {}),
+    ...(safeOptions.policyMeta !== undefined ? { policy: safeOptions.policyMeta } : {}),
     surfaceCount: surfaces.length,
     liveSurfaceCount,
     blockedSurfaceCount,

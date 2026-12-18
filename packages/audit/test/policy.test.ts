@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BASELINE_A11Y, BASELINE_SECURITY, compilePolicy, evaluatePolicy } from '@genui/policy';
 import { describe, expect, it } from 'vitest';
-import { audit, auditExitCode } from '../src/analyze';
+import { audit, auditExitCode, runAudit } from '../src/analyze';
+import type { AuditOptions, PolicyMeta } from '../src/types';
 import { runCli } from '../src/cli';
 import type { CliIo } from '../src/cli';
 import { renderJson, renderText } from '../src/report';
@@ -215,5 +216,67 @@ describe('runCli --policy', () => {
     expect(runCli(['--policy', 'custom.json', 'spec.json'], io, 'v-test')).toBe(0);
     expect(io.out[0]).toContain('custom-rule');
     expect(io.out[0]).toContain('Policy: 1 rules');
+  });
+});
+
+describe('audit options hostile descriptors', () => {
+  it('reads policy and policyMeta via own data descriptors without running getters', () => {
+    let reads = 0;
+    const policyGetter: Record<string, unknown> = {};
+    Object.defineProperty(policyGetter, 'policy', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return undefined;
+      },
+    });
+    expect(() => runAudit(HOSTILE_SPEC, policyGetter as AuditOptions)).toThrow(RangeError);
+
+    const metaGetter: Record<string, unknown> = {};
+    Object.defineProperty(metaGetter, 'policyMeta', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { policyHash: 'x', ruleCount: 0 };
+      },
+    });
+    expect(() => runAudit(HOSTILE_SPEC, metaGetter as AuditOptions)).toThrow(RangeError);
+
+    const hashGetter: Record<string, unknown> = { ruleCount: 0 };
+    Object.defineProperty(hashGetter, 'policyHash', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    expect(() =>
+      runAudit(HOSTILE_SPEC, { policyMeta: hashGetter as unknown as PolicyMeta }),
+    ).toThrow(RangeError);
+
+    const countGetter: Record<string, unknown> = { policyHash: 'x' };
+    Object.defineProperty(countGetter, 'ruleCount', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 0;
+      },
+    });
+    expect(() =>
+      runAudit(HOSTILE_SPEC, { policyMeta: countGetter as unknown as PolicyMeta }),
+    ).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => runAudit(HOSTILE_SPEC, revoked as AuditOptions)).toThrow(RangeError);
+    const { proxy: revokedMeta, revoke: revokeMeta } = Proxy.revocable({}, {});
+    revokeMeta();
+    expect(() =>
+      runAudit(HOSTILE_SPEC, { policyMeta: revokedMeta as unknown as PolicyMeta }),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const result = runAudit(HOSTILE_SPEC, { policyMeta: { policyHash: 'abc', ruleCount: 2 } });
+    expect(result.report.policy).toEqual({ policyHash: 'abc', ruleCount: 2 });
   });
 });
