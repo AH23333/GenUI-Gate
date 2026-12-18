@@ -130,6 +130,35 @@ describe('checkBudget', () => {
     expect(reads).toBe(0);
   });
 
+  it('checks non-enumerable prop and slot names against budgets', () => {
+    const props: Record<string, unknown> = {};
+    Object.defineProperty(props, 'hiddenText', {
+      value: 'x'.repeat(DEFAULT_BUDGETS.maxTextLength + 1),
+      enumerable: false,
+    });
+    const propViolations = checkBudget(node('n1', props as never), DEFAULT_BUDGETS);
+    expect(
+      propViolations.some(
+        (v) => v.ruleId === 'budget.text-length' && v.nodePath === '<root>.props.hiddenText',
+      ),
+    ).toBe(true);
+
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: [node('deep', { content: 'c'.repeat(DEFAULT_BUDGETS.maxTextLength * 2) })],
+      enumerable: false,
+    });
+    const slotIr = { id: 'root', type: 'Row', props: {}, slots } as IRNode;
+    const slotViolations = checkBudget(slotIr, DEFAULT_BUDGETS);
+    expect(
+      slotViolations.some(
+        (v) =>
+          v.ruleId === 'budget.text-length' &&
+          v.nodePath === '<root>/slots.hidden[0].props.content',
+      ),
+    ).toBe(true);
+  });
+
   it('rejects unknown keys and array budgets instead of silently ignoring typos', () => {
     const ir = node('n1', { text: 'ok' });
     expect(() => checkBudget(ir, { ...DEFAULT_BUDGETS, maxTextLenght: 1 } as never)).toThrow(

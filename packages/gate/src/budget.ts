@@ -254,7 +254,7 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     const props = propsRead.value;
     let propKeys: string[];
     try {
-      propKeys = Object.keys(props);
+      propKeys = Object.getOwnPropertyNames(props);
     } catch {
       violations.push(unreadableNode(path, 'unreadable prop keys'));
       continue;
@@ -313,7 +313,7 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     const slots = slotsRead.value;
     let slotNames: string[];
     try {
-      slotNames = Object.keys(slots);
+      slotNames = Object.getOwnPropertyNames(slots);
     } catch {
       violations.push(unreadableNode(path, 'unreadable slot names'));
       continue;
