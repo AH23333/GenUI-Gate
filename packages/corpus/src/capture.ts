@@ -218,6 +218,13 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
  * bad input fails loud here instead of producing a specimen the loader
  * would later reject (or worse, silently accept with lost provenance).
  */
+function describeCaptureValue(value: unknown): string {
+  if (typeof value === 'string') return `"${value}"`;
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  return `<${typeof value}>`;
+}
+
 function validateCaptureRequest(request: CaptureRequest): void {
   if (request === null || typeof request !== 'object') {
     throw new Error('capture: request must be an object');
@@ -233,7 +240,7 @@ function validateCaptureRequest(request: CaptureRequest): void {
   }
   if (typeof request.file !== 'string' || !FILE_RE.test(request.file)) {
     throw new Error(
-      `capture: file name "${request.file}" must match [a-z0-9][a-z0-9._-]*.(json|jsonl) ` +
+      `capture: file name ${describeCaptureValue(request.file)} must match [a-z0-9][a-z0-9._-]*.(json|jsonl) ` +
         '(lowercase, no path separators; pick a safe name or pass --out)',
     );
   }
@@ -242,7 +249,7 @@ function validateCaptureRequest(request: CaptureRequest): void {
   }
   if (request.group !== undefined && (typeof request.group !== 'string' || !GROUP_RE.test(request.group))) {
     throw new Error(
-      `capture: group "${request.group}" must match [a-z0-9][a-z0-9-]* (single lowercase directory segment)`,
+      `capture: group ${describeCaptureValue(request.group)} must match [a-z0-9][a-z0-9-]* (single lowercase directory segment)`,
     );
   }
   if (typeof request.name !== 'string' || request.name === '') {
@@ -258,7 +265,7 @@ function validateCaptureRequest(request: CaptureRequest): void {
     request.capturedAt !== undefined &&
     (typeof request.capturedAt !== 'string' || !isValidIsoDate(request.capturedAt))
   ) {
-    throw new Error(`capture: --captured-at "${request.capturedAt}" must be an ISO 8601 date (YYYY-MM-DD)`);
+    throw new Error(`capture: --captured-at ${describeCaptureValue(request.capturedAt)} must be an ISO 8601 date (YYYY-MM-DD)`);
   }
 }
 

@@ -191,6 +191,36 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     }
   });
 
+  it('rejects hostile non-string request values without coercing them in error messages', () => {
+    let reads = 0;
+    const hostile = {
+      toString() {
+        reads += 1;
+        return 'agent-run.json';
+      },
+      valueOf() {
+        reads += 1;
+        return 'agent-run.json';
+      },
+      [Symbol.toPrimitive]() {
+        reads += 1;
+        return 'agent-run.json';
+      },
+    };
+    const cases: Array<[keyof CaptureRequest, RegExp]> = [
+      ['file', /file name <object>/],
+      ['group', /group <object>/],
+      ['capturedAt', /--captured-at <object>/],
+    ];
+    for (const [field, pattern] of cases) {
+      const { io, files } = makeIo();
+      const request = { ...makeRequest(), [field]: hostile } as unknown as CaptureRequest;
+      expect(() => captureSpecimen(io, ROOTS, request), field).toThrow(pattern);
+      expect(Object.keys(files), field).toEqual([]);
+    }
+    expect(reads).toBe(0);
+  });
+
   it('rejects format-valid but impossible calendar dates and accepts leap day', () => {
     for (const capturedAt of ['2026-02-30', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '0000-01-01']) {
       const { io, files } = makeIo();
