@@ -505,6 +505,21 @@ describe('applyFixes', () => {
     }
   });
 
+  it('treats non-enumerable unknown fix request keys as unreadable', () => {
+    const valid = request({ nodePath: '<root>' });
+    const hidden = { ...valid } as unknown as Record<string, unknown>;
+    Object.defineProperty(hidden, 'fixr', { value: valid.fixer, enumerable: false });
+    const result = applyFixes(root, [hidden as unknown as FixRequest], FIXERS);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(root);
+    expect(result.trace).toHaveLength(1);
+    expect(result.trace[0]).toMatchObject({
+      ruleId: 'fix.unreadable-request',
+      severity: 'error',
+      action: 'block',
+    });
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};

@@ -293,7 +293,7 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
     if (valueIsArray) return null;
     let valueKeys: string[];
     try {
-      valueKeys = Object.keys(value);
+      valueKeys = Object.getOwnPropertyNames(value);
     } catch {
       return null;
     }
