@@ -19,9 +19,9 @@ td.fail { color: #cf222e; font-weight: 600; }
   td.fail { color: #f85149; }
 }`;
 
-/** Strips all C0 control characters and DEL from input-derived strings (PIT-008 discipline). */
+/** Strips all C0/C1 control characters and DEL from input-derived strings (PIT-008 discipline). */
 function safeText(value: string): string {
-  return value.replace(/[\x00-\x1F\x7F]/g, '');
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
 /** Full HTML entity escaping for text-node content: & < > " '. */

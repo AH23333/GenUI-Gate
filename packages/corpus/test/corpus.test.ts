@@ -449,6 +449,23 @@ describe('community sidecar discipline (fail-loud provenance)', () => {
     expect(indexPage).toContain('&lt;script&gt;');
   });
 
+  it('strips C0/C1 control characters from generated HTML pages (PIT-008 parity)', () => {
+    const io = fakeIo(
+      communityFiles(
+        VALID_SPEC,
+        '{"name":"evil\\u001b[31m\\u009b2J\\u009d0;pwned","license":"MIT\\u009cforged"}',
+      ),
+    );
+    const loaded = loadCorpus(io, FAKE_ROOTS);
+    const files = buildSite(loaded);
+    let seen = 0;
+    for (const file of files) {
+      if (!file.path.endsWith('.html')) continue;
+      seen += 1;
+      expect(file.content).not.toMatch(/[\u001b\u009b\u009c\u009d]/u);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
   it('renders a BLOCK row for a specimen that fails the structural gate', () => {
     const io = fakeIo(communityFiles('garbage', '{"name":"broken capture","license":"MIT"}'));
     const loaded = loadCorpus(io, FAKE_ROOTS);
