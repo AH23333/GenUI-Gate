@@ -384,6 +384,16 @@ describe('corpus task model', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects unknown bench task keys and array task records instead of silently dropping them', () => {
+    const original = CORPUS[0]!;
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+    expect(() =>
+      scoreCorpus([{ ...original, expectedRuleId: original.expectedRuleIds } as unknown as BenchTask], rounds),
+    ).toThrow(/unknown key "expectedRuleId"/);
+    const arrayTask = Object.assign([], original) as unknown as BenchTask;
+    expect(() => scoreCorpus([arrayTask], rounds)).toThrow(/bench task must be an object/);
+  });
+
   it('scoring trusts labels: a clean submission vacuously fixes tampered labels (self-test guards corpus integrity)', () => {
     const original: BenchTask = CORPUS[0]!;
     const tampered: BenchTask = { ...original, expectedRuleIds: ['not-a-real-rule'] };

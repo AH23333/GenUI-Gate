@@ -197,7 +197,44 @@ function snapshotRounds(value: unknown): string[] {
   });
 }
 
+const BENCH_TASK_KEYS = [
+  'id',
+  'category',
+  'prompt',
+  'seedSpec',
+  'expectedRuleIds',
+  'expectedVerdict',
+  'referenceRepair',
+] as const;
+
+function assertKnownTaskKeys(task: unknown): void {
+  if (task === null || typeof task !== 'object') {
+    throw new RangeError('bench task must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(task);
+  } catch {
+    throw new RangeError('bench task must be an object');
+  }
+  if (isArray) throw new RangeError('bench task must be an object');
+  let keys: string[];
+  try {
+    keys = Object.keys(task);
+  } catch {
+    throw new RangeError('bench task must be a readable object');
+  }
+  for (const key of keys) {
+    // A misspelled key (expectedRuleId vs expectedRuleIds) must not be silently
+    // dropped from a benchmark task description.
+    if (!(BENCH_TASK_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`bench task has unknown key "${key}" (known: ${BENCH_TASK_KEYS.join(', ')})`);
+    }
+  }
+}
+
 function snapshotBenchTask(task: unknown): BenchTask {
+  assertKnownTaskKeys(task);
   const category = readTaskString(task, 'category');
   if (!(CATEGORY_ORDER as readonly string[]).includes(category)) {
     throw new RangeError('bench task.category must be a valid BenchCategory');
