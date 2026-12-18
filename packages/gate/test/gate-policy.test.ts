@@ -227,3 +227,122 @@ describe('gate idempotency with policy + fix (v2 15.0)', () => {
     fc.assert(property, { numRuns: 100 });
   }, 20000);
 });
+
+describe('hostile policy evaluation results', () => {
+  it('fails closed on hostile evaluation descriptors without running getters', () => {
+    let reads = 0;
+    const entriesGetter: Record<string, unknown> = { fixRequests: [] };
+    Object.defineProperty(entriesGetter, 'entries', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const entriesResult = gate(tree(), { policy: () => entriesGetter as unknown as PolicyEvaluation });
+    expect(entriesResult.verdict).toBe('block');
+    expect(
+      entriesResult.trace.some(
+        (entry) =>
+          entry.ruleId === 'policy.unreadable-result' &&
+          entry.severity === 'critical' &&
+          entry.action === 'block',
+      ),
+    ).toBe(true);
+
+    const fixRequestsGetter: Record<string, unknown> = { entries: [] };
+    Object.defineProperty(fixRequestsGetter, 'fixRequests', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const fixRequestsResult = gate(tree(), { policy: () => fixRequestsGetter as unknown as PolicyEvaluation });
+    expect(fixRequestsResult.verdict).toBe('block');
+    expect(
+      fixRequestsResult.trace.some(
+        (entry) => entry.ruleId === 'policy.unreadable-result' && entry.action === 'block',
+      ),
+    ).toBe(true);
+
+    const hostileEntry: Record<string, unknown> = {
+      ruleId: 'policy.test',
+      severity: 'warn',
+      nodePath: '<root>',
+      message: 'hostile entry',
+    };
+    Object.defineProperty(hostileEntry, 'action', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'pass';
+      },
+    });
+    const entryResult = gate(tree(), {
+      policy: () => ({ entries: [hostileEntry as never], fixRequests: [] }),
+    });
+    expect(entryResult.verdict).toBe('block');
+    expect(
+      entryResult.trace.some(
+        (entry) => entry.ruleId === 'policy.unreadable-result' && entry.action === 'block',
+      ),
+    ).toBe(true);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedResult = gate(tree(), { policy: () => revoked as unknown as PolicyEvaluation });
+    expect(revokedResult.verdict).toBe('block');
+    expect(
+      revokedResult.trace.some(
+        (entry) => entry.ruleId === 'policy.unreadable-result' && entry.action === 'block',
+      ),
+    ).toBe(true);
+    expect(reads).toBe(0);
+  });
+
+  it('fails closed when the completeness recheck evaluation is hostile', () => {
+    let reads = 0;
+    let calls = 0;
+    const firstEvaluation: PolicyEvaluation = {
+      entries: [],
+      fixRequests: [
+        {
+          ruleId: 'button-needs-label',
+          severity: 'warn',
+          nodePath: '<root>',
+          fixer: 'ensureLabel',
+          message: 'button has no label',
+        },
+      ],
+    };
+    const hostileRecheck: Record<string, unknown> = { fixRequests: [] };
+    Object.defineProperty(hostileRecheck, 'entries', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    const ir = tree();
+    const result = gate(ir, {
+      policy: () => {
+        calls += 1;
+        return calls === 1 ? firstEvaluation : (hostileRecheck as unknown as PolicyEvaluation);
+      },
+      fixers: FIXERS,
+    });
+    expect(calls).toBe(2);
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(
+      result.trace.some(
+        (entry) =>
+          entry.ruleId === 'policy.unreadable-result' &&
+          entry.severity === 'critical' &&
+          entry.action === 'block',
+      ),
+    ).toBe(true);
+    expect(reads).toBe(0);
+  });
+});

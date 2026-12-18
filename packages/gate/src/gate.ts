@@ -146,6 +146,119 @@ function readOwnField(record: object, key: string): OwnField {
   }
 }
 
+type SnapshotResult<T> = { ok: true; value: T } | { ok: false; detail: string };
+
+function snapshotOwnArray(raw: unknown, label: string): SnapshotResult<unknown[]> {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) return { ok: false, detail: `${label} must be an array` };
+  const lengthRead = readOwnField(raw as object, 'length');
+  if (
+    !lengthRead.ok ||
+    !lengthRead.present ||
+    typeof lengthRead.value !== 'number' ||
+    !Number.isSafeInteger(lengthRead.value) ||
+    lengthRead.value < 0
+  ) {
+    return { ok: false, detail: `${label} must have a valid array length descriptor` };
+  }
+  const values: unknown[] = [];
+  for (let i = 0; i < lengthRead.value; i += 1) {
+    const read = readOwnField(raw as object, String(i));
+    if (!read.ok || !read.present) {
+      return { ok: false, detail: `${label}[${i}] must be an own data property` };
+    }
+    values.push(read.value);
+  }
+  return { ok: true, value: values };
+}
+
+function cloneOwnRecord(
+  raw: unknown,
+  label: string,
+  requiredKeys: readonly string[],
+  optionalKeys: readonly string[],
+): SnapshotResult<Record<string, unknown>> {
+  if (raw === null || typeof raw !== 'object') {
+    return { ok: false, detail: `${label} must be an object` };
+  }
+  const copy: Record<string, unknown> = {};
+  for (const key of requiredKeys) {
+    const read = readOwnField(raw, key);
+    if (!read.ok || !read.present) {
+      return { ok: false, detail: `${label}.${key} must be an own data property` };
+    }
+    copy[key] = read.value;
+  }
+  for (const key of optionalKeys) {
+    const read = readOwnField(raw, key);
+    if (!read.ok) {
+      return { ok: false, detail: `${label}.${key} must be an own data property` };
+    }
+    if (read.present) copy[key] = read.value;
+  }
+  return { ok: true, value: copy };
+}
+
+const TRACE_REQUIRED_KEYS = ['ruleId', 'severity', 'action', 'nodePath', 'message'] as const;
+const TRACE_OPTIONAL_KEYS = ['before', 'after', 'shadowAction'] as const;
+const FIX_REQUEST_KEYS = ['ruleId', 'severity', 'nodePath', 'fixer', 'message'] as const;
+
+function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation> {
+  if (raw === null || typeof raw !== 'object') {
+    return { ok: false, detail: 'evaluation must be an object' };
+  }
+  const entriesField = readOwnField(raw, 'entries');
+  if (!entriesField.ok || !entriesField.present) {
+    return { ok: false, detail: 'evaluation.entries must be an own data property' };
+  }
+  const fixRequestsField = readOwnField(raw, 'fixRequests');
+  if (!fixRequestsField.ok || !fixRequestsField.present) {
+    return { ok: false, detail: 'evaluation.fixRequests must be an own data property' };
+  }
+  const entriesArray = snapshotOwnArray(entriesField.value, 'evaluation.entries');
+  if (!entriesArray.ok) return entriesArray;
+  const fixRequestsArray = snapshotOwnArray(fixRequestsField.value, 'evaluation.fixRequests');
+  if (!fixRequestsArray.ok) return fixRequestsArray;
+  const entries: TraceEntry[] = [];
+  for (let i = 0; i < entriesArray.value.length; i += 1) {
+    const cloned = cloneOwnRecord(
+      entriesArray.value[i],
+      `evaluation.entries[${i}]`,
+      TRACE_REQUIRED_KEYS,
+      TRACE_OPTIONAL_KEYS,
+    );
+    if (!cloned.ok) return cloned;
+    entries.push(cloned.value as unknown as TraceEntry);
+  }
+  const fixRequests: FixRequest[] = [];
+  for (let i = 0; i < fixRequestsArray.value.length; i += 1) {
+    const cloned = cloneOwnRecord(
+      fixRequestsArray.value[i],
+      `evaluation.fixRequests[${i}]`,
+      FIX_REQUEST_KEYS,
+      [],
+    );
+    if (!cloned.ok) return cloned;
+    fixRequests.push(cloned.value as unknown as FixRequest);
+  }
+  return { ok: true, value: { entries, fixRequests } };
+}
+
+function unreadablePolicyTrace(detail: string): TraceEntry {
+  return {
+    ruleId: 'policy.unreadable-result',
+    severity: 'critical',
+    action: 'block',
+    nodePath: '<root>',
+    message: `policy evaluation result is unreadable (${detail})`,
+  };
+}
+
 interface SlotCycleResult {
   cyclePath: string | null;
   unreadable: { path: string; message: string } | null;
@@ -301,7 +414,12 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   let workingIr = ir;
   if (options.policy !== undefined) {
     const evaluate = options.policy;
-    const evaluation = evaluate(ir);
+    const evaluationSnapshot = snapshotPolicyEvaluation(evaluate(ir));
+    if (!evaluationSnapshot.ok) {
+      trace.push(unreadablePolicyTrace(evaluationSnapshot.detail));
+      return { ir: workingIr, verdict: 'block', trace };
+    }
+    const evaluation = evaluationSnapshot.value;
     trace.push(...evaluation.entries);
     trace.push(...checkBudget(ir, budgets));
     if (evaluation.fixRequests.length > 0) {
@@ -312,7 +430,12 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       // 不完备修复的效果不得进入返回 IR（否则下一遍 gate 的规则判定漂移，违反 §15.0），
       // 故剔除后以剩余请求重跑 applyFixes；保留请求的完备性已由本次复检验证
       // （fixer 为节点级纯函数，剔除其他修复不影响保留节点的规则判定），不再二次复检。
-      const recheck = evaluate(fixResult.ir);
+      const recheckSnapshot = snapshotPolicyEvaluation(evaluate(fixResult.ir));
+      if (!recheckSnapshot.ok) {
+        trace.push(unreadablePolicyTrace(`recheck: ${recheckSnapshot.detail}`));
+        return { ir: workingIr, verdict: 'block', trace };
+      }
+      const recheck = recheckSnapshot.value;
       const stillFiring = new Set<string>();
       for (const entry of recheck.entries) {
         if (entry.shadowAction === undefined) {
