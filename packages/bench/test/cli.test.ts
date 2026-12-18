@@ -270,4 +270,96 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(captured.out).toContain('PASS (r2/2)');
     expect(captured.out).toContain('first-round pass 0/1');
   });
+  it('reads argv, io, and tasks via own descriptors without running getters', () => {
+    let reads = 0;
+    const { io } = makeIo();
+    for (const method of ['read', 'stdout', 'stderr'] as const) {
+      const hostile: Record<string, unknown> = { ...io };
+      Object.defineProperty(hostile, method, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return io[method];
+        },
+      });
+      expect(() => runBenchCli(['--help'], hostile as unknown as CliIo, VERSION), method).toThrow(/own data/);
+    }
+    const revokedIo = Proxy.revocable(io, {});
+    revokedIo.revoke();
+    expect(() => runBenchCli(['--help'], revokedIo.proxy, VERSION)).toThrow(/own data/);
+    expect(() => runBenchCli(['--help'], { ...io, stdout: 'nope' } as unknown as CliIo, VERSION)).toThrow(/own data/);
+    expect(() => runBenchCli(['--help'], null as unknown as CliIo, VERSION)).toThrow(/own data/);
+    expect(() => runBenchCli(['--help'], io, 123 as unknown as string)).toThrow(/own data/);
+
+    const hostileArgv: unknown[] = ['--help'];
+    Object.defineProperty(hostileArgv, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '--help';
+      },
+    });
+    expect(() => runBenchCli(hostileArgv as string[], io, VERSION)).toThrow(/own data/);
+    expect(() => runBenchCli(['--help', 1 as unknown as string], io, VERSION)).toThrow(/own data/);
+    expect(() => runBenchCli(new Array(1) as string[], io, VERSION)).toThrow(/own data/);
+    const revokedArgv = Proxy.revocable(['--help'], {});
+    revokedArgv.revoke();
+    expect(() => runBenchCli(revokedArgv.proxy, io, VERSION)).toThrow(/own data/);
+
+    const hostileTasks: BenchTask[] = [CORPUS[0]!];
+    Object.defineProperty(hostileTasks, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return CORPUS[0]!;
+      },
+    });
+    expect(() => runBenchCli(['--list'], io, VERSION, hostileTasks)).toThrow(/own data/);
+    const revokedTasks = Proxy.revocable([CORPUS[0]!], {});
+    revokedTasks.revoke();
+    expect(() => runBenchCli(['--list'], io, VERSION, revokedTasks.proxy)).toThrow(/own data/);
+    expect(() => runBenchCli(['--list'], io, VERSION, [null] as unknown as BenchTask[])).toThrow(/own data/);
+    const taskWithGetter: Record<string, unknown> = { ...CORPUS[0]! };
+    Object.defineProperty(taskWithGetter, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return CORPUS[0]!.id;
+      },
+    });
+    expect(() => runBenchCli(['--list'], io, VERSION, [taskWithGetter] as unknown as BenchTask[])).toThrow(/own data/);
+    const rulesWithGetter: unknown[] = [...CORPUS[0]!.expectedRuleIds];
+    Object.defineProperty(rulesWithGetter, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return CORPUS[0]!.expectedRuleIds[0];
+      },
+    });
+    expect(
+      () => runBenchCli(['--list'], io, VERSION, [{ ...CORPUS[0]!, expectedRuleIds: rulesWithGetter }] as unknown as BenchTask[]),
+    ).toThrow(/own data/);
+    expect(
+      () => runBenchCli(['--list'], io, VERSION, [{ ...CORPUS[0]!, id: 123 }] as unknown as BenchTask[]),
+    ).toThrow(/own data/);
+    expect(
+      () => runBenchCli(['--list'], io, VERSION, [{ ...CORPUS[0]!, expectedRuleIds: [1] }] as unknown as BenchTask[]),
+    ).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const out: string[] = [];
+    const boundIo: CliIo & { sink?: string[] } = {
+      read() {
+        return '';
+      },
+      stdout(this: { sink?: string[] }, text: string) {
+        (this.sink ??= []).push(text);
+        out.push(...this.sink);
+      },
+      stderr() {},
+    };
+    boundIo.sink = [];
+    expect(runBenchCli(['--help'], boundIo, VERSION)).toBe(0);
+    expect(out.join('')).toContain('Usage: pnpm genui-bench');
+  });
 });

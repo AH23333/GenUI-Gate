@@ -223,6 +223,199 @@ function runDir(io: CliIo, tasks: readonly BenchTask[], dir: string, json: boole
   return 0;
 }
 
+function readOwnDataField(target: unknown, key: string, label: string): unknown {
+  if (target === null || typeof target !== 'object') {
+    throw new RangeError(`${label} must be an own data object`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function snapshotBenchArgv(argv: string[]): string[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(argv);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) throw new RangeError('bench: argv must be an array of own data strings');
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(argv as object, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isSafeInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      throw new RangeError('bench: argv must be an array of own data strings');
+    }
+    length = descriptor.value;
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('bench: argv must be an array of own data strings');
+  }
+  const snapshot: string[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(argv as object, String(i));
+    } catch {
+      throw new RangeError('bench: argv entries must be own data strings');
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+      throw new RangeError('bench: argv entries must be own data strings');
+    }
+    snapshot.push(descriptor.value);
+  }
+  return snapshot;
+}
+
+function snapshotBenchIo(io: CliIo): CliIo {
+  if (io === null || typeof io !== 'object') {
+    throw new RangeError('bench: io must be an object with own data methods');
+  }
+  const readMethod = (key: 'read' | 'stdout' | 'stderr'): ((...args: unknown[]) => unknown) => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(io as object, key);
+    } catch {
+      throw new RangeError(`bench: io.${key} must be an own data function`);
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'function') {
+      throw new RangeError(`bench: io.${key} must be an own data function`);
+    }
+    return descriptor.value as (...args: unknown[]) => unknown;
+  };
+  const read = readMethod('read');
+  const stdout = readMethod('stdout');
+  const stderr = readMethod('stderr');
+  return {
+    read: (path: string) => read.call(io, path) as string,
+    stdout: (text: string) => {
+      stdout.call(io, text);
+    },
+    stderr: (text: string) => {
+      stderr.call(io, text);
+    },
+  };
+}
+
+function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(tasks);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) throw new RangeError('bench: tasks must be an array of own data objects');
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(tasks as object, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isSafeInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      throw new RangeError('bench: tasks must be an array of own data objects');
+    }
+    length = descriptor.value;
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('bench: tasks must be an array of own data objects');
+  }
+  const snapshot: BenchTask[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(tasks as object, String(i));
+    } catch {
+      throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    }
+    const raw = descriptor.value;
+    if (raw === null || typeof raw !== 'object') {
+      throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    }
+    let rawIsArray = false;
+    try {
+      rawIsArray = Array.isArray(raw);
+    } catch {
+      throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    }
+    if (rawIsArray) throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    const stringField = (key: string): string => {
+      const value = readOwnDataField(raw, key, `bench: tasks[${i}]`);
+      if (typeof value !== 'string') {
+        throw new RangeError(`bench: tasks[${i}].${key} must be an own data string`);
+      }
+      return value;
+    };
+    const rulesRead = readOwnDataField(raw, 'expectedRuleIds', `bench: tasks[${i}]`);
+    let rulesIsArray = false;
+    try {
+      rulesIsArray = Array.isArray(rulesRead);
+    } catch {
+      rulesIsArray = false;
+    }
+    if (!rulesIsArray) {
+      throw new RangeError(`bench: tasks[${i}].expectedRuleIds must be an array of own data strings`);
+    }
+    let rulesLength: number;
+    try {
+      const rulesLengthDescriptor = Object.getOwnPropertyDescriptor(rulesRead as object, 'length');
+      if (
+        rulesLengthDescriptor === undefined ||
+        !('value' in rulesLengthDescriptor) ||
+        typeof rulesLengthDescriptor.value !== 'number' ||
+        !Number.isSafeInteger(rulesLengthDescriptor.value) ||
+        rulesLengthDescriptor.value < 0
+      ) {
+        throw new RangeError(`bench: tasks[${i}].expectedRuleIds must be an array of own data strings`);
+      }
+      rulesLength = rulesLengthDescriptor.value;
+    } catch (error) {
+      if (error instanceof RangeError) throw error;
+      throw new RangeError(`bench: tasks[${i}].expectedRuleIds must be an array of own data strings`);
+    }
+    const expectedRuleIds: string[] = [];
+    for (let j = 0; j < rulesLength; j++) {
+      let rulesDescriptor: PropertyDescriptor | undefined;
+      try {
+        rulesDescriptor = Object.getOwnPropertyDescriptor(rulesRead as object, String(j));
+      } catch {
+        throw new RangeError(`bench: tasks[${i}].expectedRuleIds entries must be own data strings`);
+      }
+      if (rulesDescriptor === undefined || !('value' in rulesDescriptor) || typeof rulesDescriptor.value !== 'string') {
+        throw new RangeError(`bench: tasks[${i}].expectedRuleIds entries must be own data strings`);
+      }
+      expectedRuleIds.push(rulesDescriptor.value);
+    }
+    snapshot.push({
+      id: stringField('id'),
+      category: stringField('category') as BenchTask['category'],
+      prompt: stringField('prompt'),
+      seedSpec: stringField('seedSpec'),
+      expectedRuleIds,
+      expectedVerdict: stringField('expectedVerdict') as BenchTask['expectedVerdict'],
+      referenceRepair: stringField('referenceRepair'),
+    });
+  }
+  return snapshot;
+}
 /** Pure CLI core: parses argv, runs the requested mode, returns the process exit code. */
 export function runBenchCli(
   argv: string[],
@@ -230,33 +423,39 @@ export function runBenchCli(
   version: string,
   tasks: readonly BenchTask[] = CORPUS,
 ): number {
+  const safeArgv = snapshotBenchArgv(argv);
+  const safeIo = snapshotBenchIo(io);
+  if (typeof version !== 'string') {
+    throw new RangeError('bench: version must be an own data string');
+  }
+  const safeTasks = snapshotBenchTasks(tasks);
   let mode: Mode | undefined;
   let dir = '';
   let json = false;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
+  for (let i = 0; i < safeArgv.length; i++) {
+    const arg = safeArgv[i]!;
     if (arg === '--help' || arg === '-h') {
-      io.stdout(USAGE);
+      safeIo.stdout(USAGE);
       return 0;
     }
     if (arg === '--version') {
-      io.stdout(`${version}\n`);
+      safeIo.stdout(`${version}\n`);
       return 0;
     }
     if (arg === '--list' || arg === '--self-test') {
       if (mode !== undefined) {
-        io.stderr(`genui-bench: only one mode flag is allowed (already saw "--${mode}")\n`);
+        safeIo.stderr(`genui-bench: only one mode flag is allowed (already saw "--${mode}")\n`);
         return 1;
       }
       mode = arg === '--list' ? 'list' : 'self-test';
     } else if (arg === '--dir') {
       if (mode !== undefined) {
-        io.stderr(`genui-bench: only one mode flag is allowed (already saw "--${mode}")\n`);
+        safeIo.stderr(`genui-bench: only one mode flag is allowed (already saw "--${mode}")\n`);
         return 1;
       }
-      const value = argv[i + 1];
+      const value = safeArgv[i + 1];
       if (value === undefined || value === '' || value.startsWith('-')) {
-        io.stderr('genui-bench: --dir requires a directory path\n');
+        safeIo.stderr('genui-bench: --dir requires a directory path\n');
         return 1;
       }
       mode = 'dir';
@@ -265,16 +464,16 @@ export function runBenchCli(
     } else if (arg === '--json') {
       json = true;
     } else {
-      io.stderr(`genui-bench: unknown option "${arg}"\n\n${USAGE}`);
+      safeIo.stderr(`genui-bench: unknown option "${arg}"\n\n${USAGE}`);
       return 1;
     }
   }
   if (json && mode !== 'dir') {
-    io.stderr('genui-bench: --json is only valid together with --dir\n');
+    safeIo.stderr('genui-bench: --json is only valid together with --dir\n');
     return 1;
   }
   if (mode === undefined) {
-    io.stderr(USAGE);
+    safeIo.stderr(USAGE);
     return 1;
   }
   if (mode === 'list') {
