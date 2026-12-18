@@ -208,13 +208,33 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
   const label = 'audit report';
   const policyRaw = ownOptional(report, 'policy', label);
   const policy = policyRaw === undefined ? undefined : snapshotPolicy(policyRaw, 'audit report.policy');
+  const surfaceCount = numberField(report, 'surfaceCount', label);
+  const liveSurfaceCount = numberField(report, 'liveSurfaceCount', label);
+  const blockedSurfaceCount = numberField(report, 'blockedSurfaceCount', label);
+  const surfaces = arrayField(report, 'surfaces', label).map((surface, index) =>
+    snapshotSurface(surface, `audit report.surfaces[${index}]`),
+  );
+  // analyze() derives surfaceCount from surfaces.length; a report whose totals
+  // disagree with its own surface list renders "Surfaces: 0" beside a list of
+  // surfaces (and can mislead exit codes), so it fails closed here.
+  if (surfaceCount !== surfaces.length) {
+    throw new RangeError(
+      `audit report.surfaceCount (${surfaceCount}) must equal report.surfaces.length (${surfaces.length})`,
+    );
+  }
+  if (liveSurfaceCount > surfaceCount) {
+    throw new RangeError('audit report.liveSurfaceCount cannot exceed surfaceCount');
+  }
+  if (blockedSurfaceCount > liveSurfaceCount) {
+    throw new RangeError('audit report.blockedSurfaceCount cannot exceed liveSurfaceCount');
+  }
   return {
     inputSha256: stringField(report, 'inputSha256', label),
     inputBytes: numberField(report, 'inputBytes', label),
     ...(policy !== undefined ? { policy } : {}),
-    surfaceCount: numberField(report, 'surfaceCount', label),
-    liveSurfaceCount: numberField(report, 'liveSurfaceCount', label),
-    blockedSurfaceCount: numberField(report, 'blockedSurfaceCount', label),
+    surfaceCount,
+    liveSurfaceCount,
+    blockedSurfaceCount,
     totalComponents: numberField(report, 'totalComponents', label),
     totalNodes: numberField(report, 'totalNodes', label),
     parseError: booleanField(report, 'parseError', label),
@@ -222,9 +242,7 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
     adapterIssues: arrayField(report, 'adapterIssues', label).map((group, index) =>
       snapshotIssueGroup(group, `audit report.adapterIssues[${index}]`),
     ),
-    surfaces: arrayField(report, 'surfaces', label).map((surface, index) =>
-      snapshotSurface(surface, `audit report.surfaces[${index}]`),
-    ),
+    surfaces,
   };
 }
 

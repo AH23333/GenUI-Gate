@@ -246,4 +246,22 @@ describe('audit report numeric validation', () => {
       expect(() => renderHtml(a11y)).toThrow(RangeError);
     }
   });
+
+  it('rejects reports whose aggregate counts contradict the surfaces array', () => {
+    // analyze() derives surfaceCount from surfaces.length; a hand-built report that
+    // disagrees renders "Surfaces: 0" beside a surface list (and misleads exit codes).
+    const base = passingReport();
+    expect(base.surfaces.length).toBe(base.surfaceCount);
+    expect(() => renderJson({ ...base, surfaceCount: base.surfaceCount + 1 })).toThrow(RangeError);
+    expect(() => renderText({ ...base, surfaceCount: 0 })).toThrow(RangeError);
+    expect(() => renderHtml({ ...base, surfaceCount: base.surfaceCount + 1 })).toThrow(RangeError);
+    expect(() => renderGithub({ ...base, surfaceCount: base.surfaceCount + 1 }, 'spec.json')).toThrow(RangeError);
+    // blocked is a subset of live, which is a subset of all surfaces.
+    expect(() =>
+      renderJson({ ...base, blockedSurfaceCount: base.liveSurfaceCount + 1 }),
+    ).toThrow(RangeError);
+    expect(() => renderJson({ ...base, liveSurfaceCount: base.surfaceCount + 1 })).toThrow(RangeError);
+    // consistent reports still render
+    expect(renderJson(base)).toContain('"surfaceCount"');
+  });
 });
