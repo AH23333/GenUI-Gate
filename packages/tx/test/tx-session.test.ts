@@ -1492,6 +1492,25 @@ describe('TxSession JSON snapshots', () => {
     expect(() => session.stageBatch([hiddenAction])).toThrow(/unknown key "requiresConiration"/);
     expect(session.getLedger().length).toBe(0);
   });
+
+  it('stage rejects non-boolean requiresConfirmation instead of coercing to false', () => {
+    const { action } = makeAction({ kind: 'deploy' });
+    (action as unknown as Record<string, unknown>)['requiresConfirmation'] = 'yes';
+    const session = new TxSession();
+    expect(() => session.stage(action)).toThrow(/requiresConfirmation must be a boolean/);
+    expect(() => session.stageBatch([action])).toThrow(/requiresConfirmation must be a boolean/);
+    expect(session.getLedger().length).toBe(0);
+
+    const { action: hiddenAction } = makeAction({ kind: 'deploy' });
+    Object.defineProperty(hiddenAction, 'requiresConfirmation', {
+      value: 'yes',
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    expect(() => session.stage(hiddenAction)).toThrow(/requiresConfirmation must be a boolean/);
+    expect(session.getLedger().length).toBe(0);
+  });
 });
 
 describe('TxSession exposed staged units are immutable snapshots', () => {

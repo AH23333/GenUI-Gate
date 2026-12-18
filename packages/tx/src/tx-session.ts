@@ -268,6 +268,13 @@ function snapshotAction(action: unknown): TxAction {
     'requiresConfirmation',
     'action.requiresConfirmation must be a data property',
   );
+  if (
+    requiresConfirmationField.present &&
+    requiresConfirmationField.value !== undefined &&
+    typeof requiresConfirmationField.value !== 'boolean'
+  ) {
+    throw new RangeError('action.requiresConfirmation must be a boolean');
+  }
   const validateField = readActionField(action, 'validate', 'action.validate must be a data property');
   const applyField = readActionField(action, 'apply', 'action.apply must be a data property');
   const rollbackField = readActionField(action, 'rollback', 'action.rollback must be a data property');
