@@ -392,6 +392,12 @@ describe('genui-bench CLI multi-round submissions', () => {
     ).toThrow(/expectedVerdict must be a valid VerdictAction/);
   });
 
+  it('rejects array-backed CLI io instead of accepting named methods', () => {
+    const { io } = makeIo();
+    const arrayIo = Object.assign([], io) as unknown as CliIo;
+    expect(() => runBenchCli(['--help'], arrayIo, VERSION)).toThrow(/io must be an object/);
+  });
+
   it('rejects duplicate task ids in CLI tasks before listing or self-testing them', () => {
     const { io } = makeIo();
     const original = CORPUS[0]!;

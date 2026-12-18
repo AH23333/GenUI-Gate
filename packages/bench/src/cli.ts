@@ -284,6 +284,15 @@ function snapshotBenchIo(io: CliIo): CliIo {
   if (io === null || typeof io !== 'object') {
     throw new RangeError('bench: io must be an object with own data methods');
   }
+  let isArrayIo = false;
+  try {
+    isArrayIo = Array.isArray(io);
+  } catch {
+    throw new RangeError('bench: io must be an object with own data methods');
+  }
+  if (isArrayIo) {
+    throw new RangeError('bench: io must be an object with own data methods');
+  }
   const readMethod = (key: 'read' | 'stdout' | 'stderr'): ((...args: unknown[]) => unknown) => {
     let descriptor: PropertyDescriptor | undefined;
     try {
