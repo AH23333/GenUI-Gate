@@ -118,6 +118,14 @@ describe('playground core: audit over builtin examples', () => {
     }
   });
 
+  it('rejects unknown presets even when the input is over the size ceiling', () => {
+    const over = `${'x'.repeat(MAX_INPUT_BYTES)}x`;
+    for (const preset of ['bogus', '__proto__', 'constructor', undefined, 42]) {
+      expect(() => runPlaygroundAudit(over, preset as never, 'text')).toThrow(/unknown policy preset/);
+      expect(() => playgroundHtmlReport(over, preset as never)).toThrow(/unknown policy preset/);
+    }
+  });
+
   it('rejects unknown output formats instead of silently falling back to text', () => {
     for (const format of ['html', 'JSON', '', undefined, null, 42]) {
       expect(() => runPlaygroundAudit(byId('pass'), 'none', format as never)).toThrow(RangeError);

@@ -67,9 +67,19 @@ const BUILTIN_POLICIES: Record<Exclude<PolicyPresetId, 'none'>, PolicyDocument> 
  * policy package tests) - no fail-closed path is needed here.
  */
 function auditWithPreset(rawInput: string, preset: PolicyPresetId): AuditReport {
+  assertPreset(preset);
   if (preset === 'none') {
     return audit(rawInput);
   }
+  const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
+  return audit(rawInput, {
+    policy: (ir) => evaluatePolicy(compiled, ir),
+    policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+  });
+}
+
+function assertPreset(preset: unknown): asserts preset is PolicyPresetId {
+  if (preset === 'none') return;
   // Own-property guard: 'constructor'/'toString' fail inside compilePolicy, but
   // '__proto__' resolves to Object.prototype and would silently compile an empty policy
   // (ruleCount 0) instead of rejecting the unknown preset.
@@ -77,11 +87,6 @@ function auditWithPreset(rawInput: string, preset: PolicyPresetId): AuditReport 
     const label = typeof preset === 'string' ? `"${preset}"` : typeof preset;
     throw new RangeError(`unknown policy preset ${label}`);
   }
-  const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
-  return audit(rawInput, {
-    policy: (ir) => evaluatePolicy(compiled, ir),
-    policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
-  });
 }
 
 export interface PlaygroundResult {
@@ -114,6 +119,7 @@ export function runPlaygroundAudit(
 ): PlaygroundResult {
   assertRawInput(rawInput);
   assertFormat(format);
+  assertPreset(preset);
   const inputBytes = new TextEncoder().encode(rawInput).length;
   if (inputBytes > MAX_INPUT_BYTES) {
     return {
@@ -146,6 +152,7 @@ export interface PlaygroundHtmlResult {
  */
 export function playgroundHtmlReport(rawInput: string, preset: PolicyPresetId): PlaygroundHtmlResult {
   assertRawInput(rawInput);
+  assertPreset(preset);
   const inputBytes = new TextEncoder().encode(rawInput).length;
   if (inputBytes > MAX_INPUT_BYTES) {
     return { html: null, exitCode: 1 };
