@@ -86,6 +86,31 @@ describe('verifyChain', () => {
     expect(verifyChain(badSeq).firstBrokenIndex).toBe(3);
   });
 
+  it('rejects array-backed entries and non-string/empty kind even when the hash is self-consistent', () => {
+    const payload = null;
+    for (const kind of [123, '', null, ['op'], { kind: 'op' }]) {
+      const entry = {
+        seq: 1,
+        kind,
+        payload,
+        prevHash: '',
+        hash: canonicalHash({ seq: 1, kind, payload, prevHash: '' } as unknown as JsonObject),
+      } as unknown as TxLedgerEntry;
+      expect(verifyChain([entry]), JSON.stringify(kind)).toEqual({ ok: false, firstBrokenIndex: 0 });
+    }
+    const arrayEntry = Object.assign([], {
+      seq: 1,
+      kind: 'op',
+      payload,
+      prevHash: '',
+      hash: canonicalHash({ seq: 1, kind: 'op', payload, prevHash: '' }),
+    });
+    expect(verifyChain([arrayEntry] as unknown as TxLedgerEntry[])).toEqual({
+      ok: false,
+      firstBrokenIndex: 0,
+    });
+  });
+
   it('截断链（后缀）从创世口径判 broken——取证语义：无头链不可全信', () => {
     const ledger = new TxLedger();
     for (let i = 0; i < 4; i++) ledger.append('op', { i });

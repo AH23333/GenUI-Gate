@@ -182,6 +182,13 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
       return { ok: false, firstBrokenIndex: i };
     }
     if (raw === null || typeof raw !== 'object') return { ok: false, firstBrokenIndex: i };
+    let rawIsArray = false;
+    try {
+      rawIsArray = Array.isArray(raw);
+    } catch {
+      return { ok: false, firstBrokenIndex: i };
+    }
+    if (rawIsArray) return { ok: false, firstBrokenIndex: i };
     let seq: unknown;
     let kind: unknown;
     let payload: unknown;
@@ -212,6 +219,9 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
       return { ok: false, firstBrokenIndex: i };
     }
     if (seq !== i + 1 || entryPrevHash !== prevHash) {
+      return { ok: false, firstBrokenIndex: i };
+    }
+    if (typeof kind !== 'string' || kind === '') {
       return { ok: false, firstBrokenIndex: i };
     }
     let expectedHash: string;
