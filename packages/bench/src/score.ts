@@ -42,6 +42,113 @@ export const BENCH_POLICY: CompiledPolicy = compilePolicy({
   ],
 });
 
+function readOwnData(target: unknown, key: string, label: string): unknown {
+  if (target === null || typeof target !== 'object') {
+    throw new RangeError(`${label} must be an object`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError(`${label}.${key} is not readable`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function readTaskString(task: unknown, key: string): string {
+  const value = readOwnData(task, key, 'bench task');
+  if (typeof value !== 'string') throw new RangeError(`bench task.${key} must be a string`);
+  return value;
+}
+
+function readTaskExpectedRuleIds(task: unknown): string[] {
+  const value = readOwnData(task, 'expectedRuleIds', 'bench task');
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('bench task.expectedRuleIds is not readable');
+  }
+  if (!isArray) throw new RangeError('bench task.expectedRuleIds must be an array');
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(value as object, 'length');
+  } catch {
+    throw new RangeError('bench task.expectedRuleIds.length is not readable');
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== 'number' ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value < 0
+  ) {
+    throw new RangeError('bench task.expectedRuleIds.length must be an own data property');
+  }
+  const ids: string[] = [];
+  for (let i = 0; i < lengthDescriptor.value; i += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value as object, String(i));
+    } catch {
+      throw new RangeError(`bench task.expectedRuleIds[${i}] is not readable`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`bench task.expectedRuleIds[${i}] must be an own data property`);
+    }
+    if (typeof descriptor.value !== 'string') {
+      throw new RangeError(`bench task.expectedRuleIds[${i}] must be a string`);
+    }
+    ids.push(descriptor.value);
+  }
+  return ids;
+}
+
+function readSubmissions(submissions: unknown): string[] {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(submissions);
+  } catch {
+    throw new RangeError('bench submissions is not readable');
+  }
+  if (!isArray) throw new RangeError('bench submissions must be an array');
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(submissions as object, 'length');
+  } catch {
+    throw new RangeError('bench submissions.length is not readable');
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== 'number' ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value < 0
+  ) {
+    throw new RangeError('bench submissions.length must be an own data property');
+  }
+  const rounds: string[] = [];
+  for (let i = 0; i < lengthDescriptor.value; i += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(submissions as object, String(i));
+    } catch {
+      throw new RangeError(`bench submissions[${i}] is not readable`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`bench submissions[${i}] must be an own data property`);
+    }
+    if (typeof descriptor.value !== 'string') {
+      throw new RangeError(`bench submissions[${i}] must be a string`);
+    }
+    rounds.push(descriptor.value);
+  }
+  return rounds;
+}
+
 function reportRuleIds(report: AuditReport): string[] {
   const ids = new Set<string>();
   for (const surfaceAudit of report.surfaces) {
@@ -94,9 +201,13 @@ export function profileOf(raw: string): SpecProfile {
  * introduced = 提交后新出现的（回归）。
  * passed = 无残留 + 无回归 + 裁决 pass + 无 parse 错误 + 至少一个 surface。
  */
-export function scoreRepair(task: BenchTask, submission: string): RepairScore {
+function scoreRepairResolved(
+  taskId: string,
+  expectedRuleIds: readonly string[],
+  submission: string,
+): RepairScore {
   const profile = profileOf(submission);
-  const expected = [...task.expectedRuleIds].sort();
+  const expected = [...expectedRuleIds].sort();
   const submissionRuleIds = [...profile.ruleIds];
   const remaining = expected.filter((id) => submissionRuleIds.includes(id));
   const fixed = expected.filter((id) => !submissionRuleIds.includes(id));
@@ -108,7 +219,7 @@ export function scoreRepair(task: BenchTask, submission: string): RepairScore {
     remaining.length === 0 &&
     introduced.length === 0;
   return {
-    taskId: task.id,
+    taskId,
     passed,
     parseError: profile.parseError,
     verdictAfter: profile.verdict,
@@ -120,6 +231,12 @@ export function scoreRepair(task: BenchTask, submission: string): RepairScore {
   };
 }
 
+export function scoreRepair(task: BenchTask, submission: string): RepairScore {
+  const taskId = readTaskString(task, 'id');
+  const expectedRuleIds = readTaskExpectedRuleIds(task);
+  return scoreRepairResolved(taskId, expectedRuleIds, submission);
+}
+
 /**
  * 多轮修复评测：agent 在 gate 报告反馈下逐轮重试。
  * 每轮先按 scoreRepair 计分，另记相对上一轮的轨迹增量
@@ -127,12 +244,16 @@ export function scoreRepair(task: BenchTask, submission: string): RepairScore {
  * 终轮评分即该任务的最终评分；roundsToPass = 首次通过的轮次。
  */
 export function scoreRepairSeries(task: BenchTask, submissions: readonly string[]): RepairSeries {
+  const taskId = readTaskString(task, 'id');
+  const expectedRuleIds = readTaskExpectedRuleIds(task);
+  const seedSpec = readTaskString(task, 'seedSpec');
+  const submissionRounds = readSubmissions(submissions);
   const rounds: RoundScore[] = [];
-  let previousRuleIds: readonly string[] = [...profileOf(task.seedSpec).ruleIds].sort();
+  let previousRuleIds: readonly string[] = [...profileOf(seedSpec).ruleIds].sort();
   let roundsToPass: number | null = null;
   let finalScore: RepairScore | null = null;
-  for (let index = 0; index < submissions.length; index++) {
-    const score = scoreRepair(task, submissions[index]!);
+  for (let index = 0; index < submissionRounds.length; index++) {
+    const score = scoreRepairResolved(taskId, expectedRuleIds, submissionRounds[index]!);
     const fixedSincePrevious = previousRuleIds.filter((id) => !score.submissionRuleIds.includes(id));
     const introducedSincePrevious = score.submissionRuleIds.filter((id) => !previousRuleIds.includes(id));
     rounds.push({
@@ -148,7 +269,7 @@ export function scoreRepairSeries(task: BenchTask, submissions: readonly string[
     finalScore = score;
   }
   return {
-    taskId: task.id,
+    taskId,
     rounds,
     roundsToPass,
     firstRoundPassed: rounds.length > 0 && rounds[0]!.score.passed,

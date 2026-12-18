@@ -383,3 +383,45 @@ describe('corpus task model', () => {
     expect(score.introducedRuleIds).toEqual([]);
   });
 });
+
+describe('bench scoring hostile descriptors', () => {
+  it('rejects accessor-backed task and submissions fields without invoking getters', () => {
+    let reads = 0;
+    const original = CORPUS[0]!;
+    const task: Record<string, unknown> = { ...original };
+    Object.defineProperty(task, 'expectedRuleIds', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return original.expectedRuleIds;
+      },
+    });
+    expect(() => scoreRepair(task as unknown as BenchTask, original.referenceRepair)).toThrow(RangeError);
+
+    const seriesTask: Record<string, unknown> = { ...original };
+    Object.defineProperty(seriesTask, 'seedSpec', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return original.seedSpec;
+      },
+    });
+    expect(() => scoreRepairSeries(seriesTask as unknown as BenchTask, [original.referenceRepair])).toThrow(RangeError);
+
+    const submissions: unknown[] = [original.referenceRepair];
+    Object.defineProperty(submissions, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return original.referenceRepair;
+      },
+    });
+    expect(() => scoreRepairSeries(original, submissions as unknown as readonly string[])).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable([], {});
+    revoke();
+    expect(() => scoreRepairSeries(original, revoked as unknown as readonly string[])).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(scoreRepair(original, original.referenceRepair).passed).toBe(true);
+  });
+});
