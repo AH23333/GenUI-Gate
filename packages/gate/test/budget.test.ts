@@ -137,6 +137,13 @@ describe('checkBudget', () => {
     );
     expect(() => checkBudget(ir, Object.assign([], DEFAULT_BUDGETS) as never)).toThrow(RangeError);
   });
+
+  it('rejects non-enumerable unknown budget keys', () => {
+    const ir = node('n1', { text: 'ok' });
+    const budgets: Record<string, unknown> = { ...DEFAULT_BUDGETS };
+    Object.defineProperty(budgets, 'maxTextLenght', { value: 1, enumerable: false });
+    expect(() => checkBudget(ir, budgets as never)).toThrow(/unknown key "maxTextLenght"/);
+  });
 });
 
 describe('aggregate (verdict projection, all four actions)', () => {

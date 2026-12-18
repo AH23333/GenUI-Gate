@@ -187,7 +187,7 @@ function snapshotBudgets(budgets: Budgets): Budgets {
   if (isArray) throw new RangeError('budgets must be an object');
   let keys: string[];
   try {
-    keys = Object.keys(budgets);
+    keys = Object.getOwnPropertyNames(budgets);
   } catch {
     throw new RangeError('budgets must be a readable object');
   }
