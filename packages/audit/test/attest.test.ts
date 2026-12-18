@@ -663,6 +663,16 @@ describe('audit attestation bundles', () => {
     });
   });
 
+  it('rejects entries whose attestation IR hash disagrees with the unsigned entry mirror', () => {
+    const run = runAudit(PASSING_SPEC);
+    const tampered = JSON.parse(JSON.stringify(signRun(run))) as AuditAttestationBundle;
+    tampered.attestations[0]!.attestation.irHash = '0'.repeat(64);
+    expect(verifyBundleAgainstReport(tampered, run.report)).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+  });
+
   it('rejects a spec other than the signed one with input-mismatch', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     const check = verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: MULTI_SURFACE_SPEC });

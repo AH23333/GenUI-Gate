@@ -351,6 +351,21 @@ function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: Aud
       message: `bundle is bound to input sha256 ${bundle.inputSha256.slice(0, 12)}…, the spec hashes to ${report.inputSha256.slice(0, 12)}…`,
     };
   }
+  for (const entry of bundle.attestations) {
+    if (entry.irHash !== entry.attestation.irHash) {
+      return {
+        ok: false,
+        reason: 'bad-format',
+        message: `entry for surface "${entry.surfaceId}" carries ir ${entry.irHash.slice(0, 12)}… but its attestation is bound to ${entry.attestation.irHash.slice(0, 12)}…`,
+      };
+    }
+    if (entry.attestation.gateVersion !== bundle.gateVersion) {
+      return { ok: false, reason: 'bad-format', message: `attestation gate version does not match the bundle` };
+    }
+    if (entry.attestation.policyHash !== bundle.policyHash) {
+      return { ok: false, reason: 'bad-format', message: `attestation policy hash does not match the bundle` };
+    }
+  }
   // Multiset per irHash: two surfaces with identical trees share an irHash, and
 // the bundle carries one attestation per live surface. A plain Map<string, entry>
 // collapsed those duplicates and falsely reported missing-surface on verify.
