@@ -1,7 +1,7 @@
 import { adaptA2UI } from '@genui/adapter-a2ui';
 import type { AdapterIssue, AdapterIssueCode } from '@genui/adapter-a2ui';
 import { gate } from '@genui/gate';
-import type { GateResult, TraceEntry, VerdictAction } from '@genui/gate';
+import type { GateResult, Severity, TraceEntry, VerdictAction } from '@genui/gate';
 import { sha256Hex, specHash } from '@genui/ir';
 import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
 import type {
@@ -142,6 +142,20 @@ function walkTree(root: IRNode): WalkStats {
   return { nodeCount, maxDepth, a11y };
 }
 
+const SEVERITY_RANK: Record<Severity, number> = { info: 0, warn: 1, error: 2, critical: 3 };
+const ACTION_RANK: Record<VerdictAction, number> = {
+  pass: 0,
+  transform: 1,
+  requireApproval: 2,
+  block: 3,
+};
+
+/**
+ * Grouping keeps the WORST severity/action seen for a rule id, not the first:
+ * the gate fix re-check can emit the policy entry (transform) plus a degraded
+ * entry (requireApproval) for the same rule, and a first-wins group would then
+ * contradict the surface verdict in the same report.
+ */
 function groupTrace(trace: TraceEntry[]): RuleHit[] {
   const hits: RuleHit[] = [];
   const byRuleId = new Map<string, RuleHit>();
@@ -159,6 +173,17 @@ function groupTrace(trace: TraceEntry[]): RuleHit[] {
       };
       byRuleId.set(entry.ruleId, hit);
       hits.push(hit);
+    } else {
+      if (SEVERITY_RANK[entry.severity] > SEVERITY_RANK[hit.severity]) hit.severity = entry.severity;
+      if (ACTION_RANK[entry.action] > ACTION_RANK[hit.action]) hit.action = entry.action;
+      if (entry.shadowAction !== undefined) {
+        const worstShadow =
+          hit.shadow && hit.shadowAction !== undefined && ACTION_RANK[hit.shadowAction] >= ACTION_RANK[entry.shadowAction]
+            ? hit.shadowAction
+            : entry.shadowAction;
+        hit.shadow = true;
+        hit.shadowAction = worstShadow;
+      }
     }
     hit.count += 1;
     if (hit.samples.length < SAMPLES_MAX) {

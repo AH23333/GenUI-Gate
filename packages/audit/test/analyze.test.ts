@@ -313,4 +313,39 @@ describe('audit: report totals', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);
   });
+
+  it('keeps the worst severity and action when one rule id repeats in a trace', () => {
+    // gate 的 fix 复检降级路径会在同一 trace 里留两条同 ruleId 记录
+    // （policy 条目 action=transform + 降级条目 action=requireApproval）。
+    // 分组若取首条，报告的 ruleHits[].action 会与 surface verdict 相互矛盾。
+    const spec = createSurface('s', [{ id: 'root', component: 'Text' }]);
+    const report = audit(spec, {
+      policy: () => ({
+        entries: [
+          {
+            ruleId: 'policy.degraded',
+            severity: 'warn',
+            action: 'transform',
+            nodePath: '<root>',
+            message: 'transform',
+          },
+          {
+            ruleId: 'policy.degraded',
+            severity: 'error',
+            action: 'requireApproval',
+            nodePath: '<root>',
+            message: 'degraded',
+          },
+        ],
+        fixRequests: [],
+      }),
+    });
+    const surface = report.surfaces[0]!;
+    const hit = surface.ruleHits.find((entry) => entry.ruleId === 'policy.degraded')!;
+    expect(hit.count).toBe(2);
+    expect(hit.action).toBe('requireApproval');
+    expect(hit.severity).toBe('error');
+    expect(hit.samples.map((sample) => sample.message)).toEqual(['transform', 'degraded']);
+    expect(surface.verdict).toBe('requireApproval');
+  });
 });
