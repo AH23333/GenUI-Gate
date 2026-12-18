@@ -292,45 +292,191 @@ function canonicalEqual(a: JsonValue, b: JsonValue): boolean {
   return canonicalize(a) === canonicalize(b);
 }
 
+function readSchemaKeyword(schema: unknown, key: string): { present: boolean; value: unknown } {
+  if (typeof schema !== 'object' || schema === null || isArrayValue(schema)) {
+    throw new Error('schema must be an object');
+  }
+  const read = readOwnDataField(schema, key);
+  if (read.kind === 'unreadable') {
+    throw new Error(`schema.${key} must be an own data property`);
+  }
+  return read.kind === 'data' ? { present: true, value: read.value } : { present: false, value: undefined };
+}
+
+function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonValue {
+  if (depth > 64) throw new Error(`${label} nesting exceeds limit`);
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    typeof value === 'number'
+  ) {
+    return value as JsonValue;
+  }
+  if (isArrayValue(value)) {
+    const lengthRead = readOwnDataField(value as object, 'length');
+    if (
+      lengthRead.kind !== 'data' ||
+      typeof lengthRead.value !== 'number' ||
+      !Number.isSafeInteger(lengthRead.value) ||
+      lengthRead.value < 0
+    ) {
+      throw new Error(`${label} has an unreadable length descriptor`);
+    }
+    const items: JsonValue[] = [];
+    for (let i = 0; i < lengthRead.value; i++) {
+      const read = readOwnDataField(value as object, String(i));
+      if (read.kind !== 'data') {
+        throw new Error(`${label}[${i}] must be an own data property`);
+      }
+      items.push(cloneSchemaJsonValue(read.value, `${label}[${i}]`, depth + 1));
+    }
+    return items;
+  }
+  if (typeof value === 'object') {
+    if (!isPlainObject(value)) throw new Error(`${label} must be a JSON value`);
+    let keys: string[];
+    try {
+      keys = Object.keys(value);
+    } catch {
+      throw new Error(`${label} keys are not readable`);
+    }
+    const out: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      const read = readOwnDataField(value, key);
+      if (read.kind !== 'data') {
+        throw new Error(`${label}.${key} must be an own data property`);
+      }
+      Object.defineProperty(out, key, {
+        value: cloneSchemaJsonValue(read.value, `${label}.${key}`, depth + 1),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  }
+  throw new Error(`${label} must be a JSON value`);
+}
+
+function schemaPropertiesMap(schema: unknown): Record<string, unknown> {
+  const { value } = readSchemaKeyword(schema, 'properties');
+  if (value === undefined || value === null) return {};
+  if (!isPlainObject(value)) throw new Error('schema.properties must be an object');
+  return value;
+}
+
+function schemaChildSchema(properties: Record<string, unknown>, key: string): JsonSchemaSubset | undefined {
+  const read = readOwnDataField(properties, key);
+  if (read.kind === 'unreadable') {
+    throw new Error(`schema.properties.${key} must be an own data property`);
+  }
+  if (read.kind === 'missing' || read.value === undefined) return undefined;
+  return read.value as JsonSchemaSubset;
+}
+
+function schemaRequired(schema: unknown): string[] {
+  const { value } = readSchemaKeyword(schema, 'required');
+  if (value === undefined || value === null) return [];
+  if (!isArrayValue(value)) throw new Error('schema.required must be an array');
+  const lengthRead = readOwnDataField(value as object, 'length');
+  if (
+    lengthRead.kind !== 'data' ||
+    typeof lengthRead.value !== 'number' ||
+    !Number.isSafeInteger(lengthRead.value) ||
+    lengthRead.value < 0
+  ) {
+    throw new Error('schema.required has an unreadable length descriptor');
+  }
+  const required: string[] = [];
+  for (let i = 0; i < lengthRead.value; i++) {
+    const read = readOwnDataField(value as object, String(i));
+    if (read.kind !== 'data' || typeof read.value !== 'string') {
+      throw new Error(`schema.required[${i}] must be an own data string`);
+    }
+    required.push(read.value);
+  }
+  return required;
+}
+
+function schemaNumberKeyword(schema: unknown, key: string): number | undefined {
+  const { value } = readSchemaKeyword(schema, key);
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number') throw new Error(`schema.${key} must be a number`);
+  return value;
+}
+
+function schemaAdditionalPropertiesFalse(schema: unknown): boolean {
+  return readSchemaKeyword(schema, 'additionalProperties').value === false;
+}
+
 function validateEqualityKeywords(schema: JsonSchemaSubset, value: JsonValue, path: string, issues: SchemaIssue[]): void {
-  if (schema.const !== undefined && !canonicalEqual(value, schema.const)) {
+  const constValue = readSchemaKeyword(schema, 'const').value;
+  if (constValue !== undefined && !canonicalEqual(value, cloneSchemaJsonValue(constValue, 'schema.const'))) {
     issues.push({ path, keyword: 'const', message: 'value does not match const' });
   }
-  if (schema.enum !== undefined && !schema.enum.some((candidate) => canonicalEqual(value, candidate))) {
-    issues.push({ path, keyword: 'enum', message: 'value does not match any enum entry' });
+  const enumRead = readSchemaKeyword(schema, 'enum');
+  if (enumRead.value !== undefined) {
+    if (!isArrayValue(enumRead.value)) throw new Error('schema.enum must be an array');
+    const lengthRead = readOwnDataField(enumRead.value as object, 'length');
+    if (
+      lengthRead.kind !== 'data' ||
+      typeof lengthRead.value !== 'number' ||
+      !Number.isSafeInteger(lengthRead.value) ||
+      lengthRead.value < 0
+    ) {
+      throw new Error('schema.enum has an unreadable length descriptor');
+    }
+    let matched = false;
+    for (let i = 0; i < lengthRead.value && !matched; i++) {
+      const read = readOwnDataField(enumRead.value as object, String(i));
+      if (read.kind !== 'data') {
+        throw new Error(`schema.enum[${i}] must be an own data property`);
+      }
+      if (canonicalEqual(value, cloneSchemaJsonValue(read.value, `schema.enum[${i}]`))) {
+        matched = true;
+      }
+    }
+    if (!matched) {
+      issues.push({ path, keyword: 'enum', message: 'value does not match any enum entry' });
+    }
   }
 }
 
 function validateNumberBounds(schema: JsonSchemaSubset, value: number, path: string, issues: SchemaIssue[]): void {
-  if (schema.minimum !== undefined && value < schema.minimum) {
-    issues.push({ path, keyword: 'minimum', message: `value ${value} is below minimum ${schema.minimum}` });
+  const minimum = schemaNumberKeyword(schema, 'minimum');
+  if (minimum !== undefined && value < minimum) {
+    issues.push({ path, keyword: 'minimum', message: `value ${value} is below minimum ${minimum}` });
   }
-  if (schema.maximum !== undefined && value > schema.maximum) {
-    issues.push({ path, keyword: 'maximum', message: `value ${value} is above maximum ${schema.maximum}` });
+  const maximum = schemaNumberKeyword(schema, 'maximum');
+  if (maximum !== undefined && value > maximum) {
+    issues.push({ path, keyword: 'maximum', message: `value ${value} is above maximum ${maximum}` });
   }
 }
 
 function validateStringLengths(schema: JsonSchemaSubset, value: string, path: string, issues: SchemaIssue[]): void {
   const length = codePointLength(value);
-  if (schema.minLength !== undefined && length < schema.minLength) {
-    issues.push({ path, keyword: 'minLength', message: `string length ${length} is below minLength ${schema.minLength}` });
+  const minLength = schemaNumberKeyword(schema, 'minLength');
+  if (minLength !== undefined && length < minLength) {
+    issues.push({ path, keyword: 'minLength', message: `string length ${length} is below minLength ${minLength}` });
   }
-  if (schema.maxLength !== undefined && length > schema.maxLength) {
-    issues.push({ path, keyword: 'maxLength', message: `string length ${length} is above maxLength ${schema.maxLength}` });
+  const maxLength = schemaNumberKeyword(schema, 'maxLength');
+  if (maxLength !== undefined && length > maxLength) {
+    issues.push({ path, keyword: 'maxLength', message: `string length ${length} is above maxLength ${maxLength}` });
   }
 }
 
 function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string, unknown>, path: string, issues: SchemaIssue[], depth: number): void {
-  const properties = schema.properties ?? {};
-  for (const key of schema.required ?? []) {
+  const properties = schemaPropertiesMap(schema);
+  for (const key of schemaRequired(schema)) {
     if (!Object.hasOwn(value, key)) {
       issues.push({ path, keyword: 'required', message: `missing required property "${key}"` });
     }
   }
   for (const key of Object.keys(value)) {
-    const childSchema = Object.hasOwn(properties, key) ? properties[key] : undefined;
+    const childSchema = schemaChildSchema(properties, key);
     if (childSchema === undefined) {
-      if (schema.additionalProperties === false) {
+      if (schemaAdditionalPropertiesFalse(schema)) {
         issues.push({ path: `${path}.${key}`, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
       }
       continue;
@@ -348,10 +494,12 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
     issues.push({ path, keyword: 'type', message: 'value is not a JSON value' });
     return;
   }
-  if (schema.type !== undefined) {
+  const typeRead = readSchemaKeyword(schema, 'type');
+  if (typeRead.value !== undefined) {
+    if (typeof typeRead.value !== 'string') throw new Error('schema.type must be a string');
     const actual = jsonTypeOf(value);
-    if (actual !== schema.type) {
-      issues.push({ path, keyword: 'type', message: `expected ${schema.type}, got ${actual}` });
+    if (actual !== typeRead.value) {
+      issues.push({ path, keyword: 'type', message: `expected ${typeRead.value}, got ${actual}` });
       return;
     }
   }
@@ -362,12 +510,15 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
   if (typeof value === 'string') {
     validateStringLengths(schema, value, path, issues);
   }
-  if (Array.isArray(value) && schema.maxItems !== undefined && value.length > schema.maxItems) {
-    issues.push({ path, keyword: 'maxItems', message: `array has ${value.length} items, maxItems ${schema.maxItems}` });
+  const maxItems = schemaNumberKeyword(schema, 'maxItems');
+  if (Array.isArray(value) && maxItems !== undefined && value.length > maxItems) {
+    issues.push({ path, keyword: 'maxItems', message: `array has ${value.length} items, maxItems ${maxItems}` });
   }
   if (
     isPlainObject(value) &&
-    (schema.properties !== undefined || schema.required !== undefined || schema.additionalProperties === false)
+    (readSchemaKeyword(schema, 'properties').value !== undefined ||
+      readSchemaKeyword(schema, 'required').value !== undefined ||
+      schemaAdditionalPropertiesFalse(schema))
   ) {
     validateObjectProperties(schema, value, path, issues, depth);
   }
@@ -387,22 +538,23 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       issues.push({ path: '', keyword: 'type', message: 'props keys are not readable' });
       return issues;
     }
+    const properties = schemaPropertiesMap(schema);
     for (const key of propKeys) {
       const read = readOwnDataField(props, key);
       if (read.kind !== 'data') {
         issues.push({ path: key, keyword: 'type', message: 'value is not an own data property' });
         continue;
       }
-      const childSchema = Object.hasOwn(schema.properties ?? {}, key) ? schema.properties![key]! : undefined;
+      const childSchema = schemaChildSchema(properties, key);
       if (childSchema === undefined) {
-        if (schema.additionalProperties === false) {
+        if (schemaAdditionalPropertiesFalse(schema)) {
           issues.push({ path: key, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
         }
         continue;
       }
       validateValue(childSchema, read.value as JsonValue, key, issues, 1);
     }
-    for (const key of schema.required ?? []) {
+    for (const key of schemaRequired(schema)) {
       if (!Object.hasOwn(props, key)) {
         issues.push({ path: key, keyword: 'required', message: `missing required property "${key}"` });
       }

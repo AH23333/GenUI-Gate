@@ -358,6 +358,74 @@ describe('validateProps (JSON Schema subset)', () => {
       { path: 'style.bold', keyword: 'additionalProperties', message: 'property "bold" is not allowed' },
     ]);
   });
+
+  it('fails closed on hostile schema descriptors without running getters', () => {
+    let reads = 0;
+    const propertiesGetter: Record<string, unknown> = { type: 'object' };
+    Object.defineProperty(propertiesGetter, 'properties', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { a: { type: 'string' } };
+      },
+    });
+    const first = validateProps(propertiesGetter as unknown as JsonSchemaSubset, { a: 'x' });
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ path: '', keyword: 'type' });
+    expect(first[0]!.message).toContain('schema is not readable');
+
+    const propertiesObject: Record<string, unknown> = {};
+    Object.defineProperty(propertiesObject, 'a', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { type: 'string' };
+      },
+    });
+    const second = validateProps(
+      { type: 'object', properties: propertiesObject } as unknown as JsonSchemaSubset,
+      { a: 'x' },
+    );
+    expect(second).toHaveLength(1);
+    expect(second[0]!.message).toContain('schema is not readable');
+
+    const required: unknown[] = ['a'];
+    Object.defineProperty(required, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'a';
+      },
+    });
+    const third = validateProps(
+      { type: 'object', required } as unknown as JsonSchemaSubset,
+      {},
+    );
+    expect(third).toHaveLength(1);
+    expect(third[0]!.message).toContain('schema is not readable');
+
+    const enumValues: unknown[] = ['x'];
+    Object.defineProperty(enumValues, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    const fourth = validateProps(
+      { type: 'object', properties: { a: { enum: enumValues } } } as unknown as JsonSchemaSubset,
+      { a: 'x' },
+    );
+    expect(fourth).toHaveLength(1);
+    expect(fourth[0]!.message).toContain('schema is not readable');
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const fifth = validateProps(revoked as unknown as JsonSchemaSubset, { a: 'x' });
+    expect(fifth).toHaveLength(1);
+    expect(fifth[0]!.message).toContain('schema is not readable');
+    expect(reads).toBe(0);
+  });
 });
 
 describe('checkSchema (IR walk)', () => {
