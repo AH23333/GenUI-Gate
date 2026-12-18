@@ -396,6 +396,12 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const catalogOption = readOption('catalog');
   const policyOption = readOption('policy');
   const fixersOption = readOption('fixers');
+  if (policyOption !== undefined && typeof policyOption !== 'function') {
+    throw new RangeError('gate options.policy must be a function');
+  }
+  if (fixersOption !== undefined && (fixersOption === null || typeof fixersOption !== 'object')) {
+    throw new RangeError('gate options.fixers must be an object');
+  }
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, limitsOption as Partial<Limits> | undefined, 'limits');
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, budgetOption as Partial<Budgets> | undefined, 'budget');
   assertLimitsAndBudgets(limits, budgets);

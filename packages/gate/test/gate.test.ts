@@ -154,6 +154,21 @@ describe('gate', () => {
     expect(gate(sampleTree(), { limits: { maxDepth: 32 }, budget: { maxTextLength: 100 } }).verdict).toBe('pass');
   });
 
+  it('validates policy and fixers option types before running stages', () => {
+    for (const policy of [null, 123, 'policy', {}]) {
+      expect(() => gate(sampleTree(), { policy: policy as never })).toThrow(RangeError);
+    }
+    for (const fixers of [null, 123, 'fixers', true]) {
+      expect(() => gate(sampleTree(), { fixers: fixers as never })).toThrow(RangeError);
+    }
+    expect(
+      gate(sampleTree(), {
+        policy: () => ({ entries: [], fixRequests: [] }),
+        fixers: {},
+      }).verdict,
+    ).toBe('pass');
+  });
+
   it('is deterministic for identical input', () => {
     const ir = sampleTree();
     const first = gate(ir);
