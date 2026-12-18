@@ -130,10 +130,14 @@ function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecim
   return snapshots;
 }
 
+function manifestFromSnapshots(specimens: readonly SnapshotSpecimen[]): CorpusManifest {
+  const entries = specimens.map(toEntry);
+  return { version: 1, specimenCount: entries.length, specimens: entries };
+}
+
 /** Builds the corpus manifest (the committed, drift-checked index). */
 export function buildManifest(specimens: readonly CorpusSpecimen[]): CorpusManifest {
-  const entries = snapshotSpecimens(specimens).map(toEntry);
-  return { version: 1, specimenCount: entries.length, specimens: entries };
+  return manifestFromSnapshots(snapshotSpecimens(specimens));
 }
 
 function toEntry(specimen: SnapshotSpecimen): CorpusManifestEntry {
@@ -168,16 +172,17 @@ export function renderManifestJson(manifest: CorpusManifest): string {
  * timestamps, no random ids, no scripts, no external resources.
  */
 export function buildSite(specimens: readonly CorpusSpecimen[]): SiteFile[] {
+  const snapshots = snapshotSpecimens(specimens);
   const files: SiteFile[] = [];
-  files.push({ path: 'manifest.json', content: renderManifestJson(buildManifest(specimens)) });
-  files.push({ path: 'index.html', content: renderIndexHtml(specimens) });
-  for (const specimen of specimens) {
+  files.push({ path: 'manifest.json', content: renderManifestJson(manifestFromSnapshots(snapshots)) });
+  files.push({ path: 'index.html', content: renderIndexHtml(snapshots) });
+  for (const specimen of snapshots) {
     files.push({ path: `specimens/${specimen.id}.html`, content: renderSpecimenHtml(specimen) });
   }
   return files;
 }
 
-function renderIndexHtml(specimens: readonly CorpusSpecimen[]): string {
+function renderIndexHtml(specimens: readonly SnapshotSpecimen[]): string {
   let surfaces = 0;
   let live = 0;
   let blocked = 0;
@@ -249,7 +254,7 @@ function renderIndexHtml(specimens: readonly CorpusSpecimen[]): string {
   return `${parts.join('\n')}\n`;
 }
 
-function renderSpecimenHtml(specimen: CorpusSpecimen): string {
+function renderSpecimenHtml(specimen: SnapshotSpecimen): string {
   const parts: string[] = [];
   parts.push('<!DOCTYPE html>');
   parts.push('<html lang="en">');

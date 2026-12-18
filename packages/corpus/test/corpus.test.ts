@@ -226,6 +226,18 @@ describe('corpus site', () => {
     }
   });
 
+  it('builds the site from one descriptor snapshot without invoking proxy get traps', () => {
+    const base = structuredClone(specimens[0]!);
+    let gets = 0;
+    const proxied = new Proxy(base, {
+      get(target, property, receiver) {
+        gets += 1;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    expect(buildSite([proxied])).toEqual(buildSite([base]));
+    expect(gets).toBe(0);
+  });
   it('is deterministic and script-free: byte-reproducible, zero <script>', () => {
     expect(buildSite(specimens)).toEqual(files);
     for (const file of files) {
