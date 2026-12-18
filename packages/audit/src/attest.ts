@@ -522,8 +522,25 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
     const policyHash = readOptionField(rawMeta, 'policyHash', 'verify options.policyMeta');
     const ruleCount = readOptionField(rawMeta, 'ruleCount', 'verify options.policyMeta');
     const copy: Record<string, unknown> = {};
-    if (policyHash.present) copy['policyHash'] = policyHash.value;
-    if (ruleCount.present) copy['ruleCount'] = ruleCount.value;
+    if (policyHash.present) {
+      // Missing fields remain a policy-mismatch, but a present field with the
+      // wrong type is a caller-side bug and must fail loud instead of being
+      // ignored (no rawSpec) or masked as a policy mismatch.
+      if (typeof policyHash.value !== 'string') {
+        throw new RangeError('verify options.policyMeta.policyHash must be a string');
+      }
+      copy['policyHash'] = policyHash.value;
+    }
+    if (ruleCount.present) {
+      if (
+        typeof ruleCount.value !== 'number' ||
+        !Number.isSafeInteger(ruleCount.value) ||
+        ruleCount.value < 0
+      ) {
+        throw new RangeError('verify options.policyMeta.ruleCount must be a non-negative integer');
+      }
+      copy['ruleCount'] = ruleCount.value;
+    }
     safeMeta = copy as unknown as PolicyMeta;
   }
   return {

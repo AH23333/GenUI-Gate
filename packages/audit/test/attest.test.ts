@@ -466,6 +466,26 @@ describe('audit attestation bundles', () => {
       } as never),
     ).toThrow(RangeError);
   });
+
+  it('rejects wrongly typed verify policyMeta fields even when no rawSpec is supplied', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    for (const badMeta of [
+      { policyHash: 42, ruleCount: 1 },
+      { policyHash: null, ruleCount: 0 },
+      { policyHash: 'a'.repeat(64), ruleCount: -1 },
+      { policyHash: 'a'.repeat(64), ruleCount: 1.5 },
+      { policyHash: 'a'.repeat(64), ruleCount: '1' },
+      { ruleCount: Number.POSITIVE_INFINITY },
+      { policyHash: undefined },
+    ]) {
+      expect(() =>
+        verifyAuditBundle(bundle, {
+          publicKeyPem: pair.publicKeyPem,
+          policyMeta: badMeta as never,
+        }),
+      ).toThrow(RangeError);
+    }
+  });
   it('rejects non-enumerable unknown build/verify options and policyMeta keys', () => {
     const run = runAudit(PASSING_SPEC);
     const hiddenBuild: Record<string, unknown> = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
