@@ -170,7 +170,31 @@ function unreadableNode(path: string, detail: string): TraceEntry {
   };
 }
 
+const BUDGET_KEYS: readonly (keyof Budgets)[] = ['maxTextLength', 'maxListLength'];
+
+function snapshotBudgets(budgets: Budgets): Budgets {
+  if (budgets === null || typeof budgets !== 'object') {
+    throw new RangeError('budgets must be an object');
+  }
+  const copy: Partial<Record<keyof Budgets, number>> = {};
+  for (const key of BUDGET_KEYS) {
+    const read = readOwnField(budgets, key);
+    if (!read.ok || !read.present) {
+      throw new RangeError(`budgets.${key} must be an own data property`);
+    }
+    const value = read.value;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new RangeError(`budgets.${key} must be a finite non-negative number`);
+    }
+    copy[key] = value;
+  }
+  return copy as Budgets;
+}
+
 export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
+  // Snapshot and validate before traversal: NaN/Infinity silently disable every
+  // comparison (`size > NaN` is false), and direct property reads could run getters.
+  const resolved = snapshotBudgets(budgets);
   const violations: TraceEntry[] = [];
   const onPath = new Set<IRNode>();
   const stack: Frame[] = [{ kind: 'enter', node: root, path: '<root>' }];
@@ -239,21 +263,21 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
         });
       }
       for (const finding of findings) {
-        if (finding.kind === 'text' && finding.size > budgets.maxTextLength) {
+        if (finding.kind === 'text' && finding.size > resolved.maxTextLength) {
           violations.push({
             ruleId: 'budget.text-length',
             severity: 'error',
             action: 'block',
             nodePath: `${path}.props.${finding.path}`,
-            message: `text prop "${key}" has ${finding.size} code points, exceeds budget ${budgets.maxTextLength}`,
+            message: `text prop "${key}" has ${finding.size} code points, exceeds budget ${resolved.maxTextLength}`,
           });
-        } else if (finding.kind === 'list' && finding.size > budgets.maxListLength) {
+        } else if (finding.kind === 'list' && finding.size > resolved.maxListLength) {
           violations.push({
             ruleId: 'budget.list-length',
             severity: 'error',
             action: 'block',
             nodePath: `${path}.props.${finding.path}`,
-            message: `list prop "${key}" has ${finding.size} items, exceeds budget ${budgets.maxListLength}`,
+            message: `list prop "${key}" has ${finding.size} items, exceeds budget ${resolved.maxListLength}`,
           });
         }
       }

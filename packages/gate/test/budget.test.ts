@@ -107,6 +107,28 @@ describe('checkBudget', () => {
     expect(limitViolations.some((v) => v.ruleId === 'limits.prop-size')).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('rejects invalid or accessor budget values before traversing nodes', () => {
+    const ir = node('n1', { content: 'x'.repeat(200), tags: Array.from({ length: 200 }, () => 'tag') });
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '10', undefined]) {
+      expect(() => checkBudget(ir, { ...DEFAULT_BUDGETS, maxTextLength: bad } as never)).toThrow(RangeError);
+      expect(() => checkBudget(ir, { ...DEFAULT_BUDGETS, maxListLength: bad } as never)).toThrow(RangeError);
+    }
+    expect(() => checkBudget(ir, null as never)).toThrow(RangeError);
+    expect(() => checkBudget(ir, { maxTextLength: 10 } as never)).toThrow(RangeError);
+
+    let reads = 0;
+    const hostile: Record<string, unknown> = { ...DEFAULT_BUDGETS };
+    Object.defineProperty(hostile, 'maxTextLength', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 5;
+      },
+    });
+    expect(() => checkBudget(ir, hostile as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('aggregate (verdict projection, all four actions)', () => {
