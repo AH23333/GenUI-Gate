@@ -431,4 +431,28 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     ).toThrow(/unknown key/);
     expect(files).toEqual({});
   });
+
+  it('rejects unknown keys in captureSpecimenId instead of silently dropping a misspelled group', () => {
+    // "grop" used to be ignored: callers comparing ids saw an ungrouped slug
+    // while the request carried a group name.
+    expect(() =>
+      captureSpecimenId({ file: 'agent-run.json', grop: 'my-group' } as unknown as Pick<CaptureRequest, 'file' | 'group'>),
+    ).toThrow(/unknown key "grop"/);
+    expect(() =>
+      captureSpecimenId({ ...makeRequest(), capturedat: '2026-12-16' } as unknown as Pick<CaptureRequest, 'file' | 'group'>),
+    ).toThrow(/unknown key "capturedat"/);
+    let reads = 0;
+    const hostile: Record<string, unknown> = { file: 'agent-run.json' };
+    Object.defineProperty(hostile, 'grop', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'my-group';
+      },
+    });
+    expect(() =>
+      captureSpecimenId(hostile as unknown as Pick<CaptureRequest, 'file' | 'group'>),
+    ).toThrow(/unknown key "grop"/);
+    expect(reads).toBe(0);
+  });
 });

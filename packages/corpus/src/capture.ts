@@ -45,6 +45,7 @@ export interface CaptureIo extends CorpusIo {
 const FILE_RE = /^[a-z0-9][a-z0-9._-]*\.(json|jsonl)$/;
 const GROUP_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CAPTURE_REQUEST_KEYS = ['raw', 'file', 'group', 'name', 'license', 'url', 'capturedAt'] as const;
 
 /** True only for a real calendar date in YYYY-MM-DD form (rejects 2026-02-30, 2026-13-01, ...). */
 export function isValidIsoDate(value: string): boolean {
@@ -80,6 +81,19 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   const group = readOwnDataField(request, 'group', true);
   if (group !== undefined && typeof group !== 'string') {
     throw new Error('capture: group must be a string');
+  }
+  // Checked after the descriptor reads so a revoked proxy still reports the
+  // own-data-property error the request contract promises.
+  let requestKeys: string[];
+  try {
+    requestKeys = Object.keys(request);
+  } catch {
+    throw new Error('capture: request must be an object');
+  }
+  for (const key of requestKeys) {
+    if (!(CAPTURE_REQUEST_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`capture: request has unknown key "${key}" (known: ${CAPTURE_REQUEST_KEYS.join(', ')})`);
+    }
   }
   if (!FILE_RE.test(file)) {
     throw new Error('capture: file must be a safe lowercase .json or .jsonl name');
@@ -247,11 +261,11 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
   } catch {
     throw new Error('capture: request must be an object');
   }
-  const knownRequestKeys = ['raw', 'file', 'group', 'name', 'license', 'url', 'capturedAt'];
+  const knownRequestKeys = CAPTURE_REQUEST_KEYS;
   for (const key of requestKeys) {
     // A misspelled request key ("capturedat", "licence") used to be ignored:
     // the specimen was written without provenance the host believed it passed.
-    if (!knownRequestKeys.includes(key)) {
+    if (!knownRequestKeys.includes(key as (typeof CAPTURE_REQUEST_KEYS)[number])) {
       throw new Error(`capture: request has unknown key "${key}" (known: ${knownRequestKeys.join(', ')})`);
     }
   }
