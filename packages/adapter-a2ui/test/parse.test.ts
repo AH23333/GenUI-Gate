@@ -52,6 +52,15 @@ describe('extractMessage', () => {
     expect(outcome.issue?.code).toBe('unexpected-envelope-key');
   });
 
+  it('flags non-enumerable unexpected own envelope keys instead of silently ignoring them', () => {
+    const envelope: Record<string, unknown> = { version: '1.0', createSurface: { surfaceId: 's1' } };
+    Object.defineProperty(envelope, 'extra', { value: 1, enumerable: false });
+    const outcome = extractMessage(envelope, 0);
+    expect(outcome.message).toBeUndefined();
+    expect(outcome.issue?.code).toBe('unexpected-envelope-key');
+    expect(outcome.issue?.message).toContain('extra');
+  });
+
   it('ignores message keys and version inherited from the prototype chain', () => {
     const inheritedKey = Object.create({ createSurface: { surfaceId: 's' } }) as unknown;
     expect(extractMessage(inheritedKey, 0).issue?.code).toBe('unknown-message-kind');

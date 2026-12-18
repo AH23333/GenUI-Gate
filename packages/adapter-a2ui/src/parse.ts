@@ -30,7 +30,6 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
   }
   const envelope = value as Record<string, unknown>;
   const ownData = new Map<string, unknown>();
-  const enumerableKeys: string[] = [];
   let names: string[];
   try {
     names = Object.getOwnPropertyNames(envelope);
@@ -51,7 +50,6 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
       return parseError(index, 'stream entry contains an accessor property');
     }
     ownData.set(name, descriptor.value);
-    if (descriptor.enumerable) enumerableKeys.push(name);
   }
   const present: A2UIMessageKind[] = [];
   for (const key of MESSAGE_KEYS) {
@@ -99,7 +97,9 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
     };
   }
   const allowed = new Set<string>(['version', kind]);
-  for (const key of enumerableKeys) {
+  for (const key of names) {
+    // Check every own name, not only enumerable ones: a non-enumerable extra
+    // key was silently dropped even though message/version read own names.
     if (!allowed.has(key)) {
       return {
         issue: {
