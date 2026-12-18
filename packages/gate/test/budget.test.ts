@@ -342,4 +342,35 @@ describe('gate pipeline with budget stage', () => {
     ).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('fails closed on non-plain props and slots records', () => {
+    const dateProps = node('n1', {});
+    dateProps.props = new Date() as unknown as JsonObject;
+    expect(
+      checkBudget(dateProps, DEFAULT_BUDGETS).some(
+        (v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block' && v.nodePath === '<root>',
+      ),
+    ).toBe(true);
+
+    const mapSlots = node('n2', {});
+    mapSlots.slots = new Map() as unknown as Record<string, IRNode[]>;
+    expect(
+      checkBudget(mapSlots, DEFAULT_BUDGETS).some(
+        (v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block' && v.nodePath === '<root>',
+      ),
+    ).toBe(true);
+
+    const customProps = Object.create({ inherited: 'x' }) as JsonObject;
+    const customNode = node('n3', {});
+    customNode.props = customProps;
+    expect(
+      checkBudget(customNode, DEFAULT_BUDGETS).some(
+        (v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block' && v.nodePath === '<root>',
+      ),
+    ).toBe(true);
+
+    const nullProtoProps = Object.create(null) as JsonObject;
+    nullProtoProps.content = 'ok';
+    expect(checkBudget(node('n4', nullProtoProps), DEFAULT_BUDGETS)).toEqual([]);
+  });
 });
