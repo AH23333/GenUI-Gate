@@ -206,6 +206,33 @@ describe('IrView（IR′ → React 渲染）', () => {
     }
   });
 
+  it('hostile catalog lookup descriptors → catalog-missing skip 且 getter 不执行', () => {
+    let reads = 0;
+    const hostileCatalog: Record<string, unknown> = { Panel: catalog['Panel'] };
+    Object.defineProperty(hostileCatalog, 'Label', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return catalog['Label'];
+      },
+    });
+    const node = n('h1', 'Label', { text: 'x' });
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const first = render(<IrView node={node} catalog={hostileCatalog as unknown as ComponentCatalog} onSkip={onSkip} />);
+    expect(first.container.textContent).toBe('');
+    expect(onSkip).toHaveBeenCalledWith('catalog-missing', node);
+    expect(reads).toBe(0);
+    cleanup();
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const onSkip2 = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const second = render(<IrView node={node} catalog={revoked as unknown as ComponentCatalog} onSkip={onSkip2} />);
+    expect(second.container.textContent).toBe('');
+    expect(onSkip2).toHaveBeenCalledWith('catalog-missing', node);
+    expect(reads).toBe(0);
+  });
+
   it('IrNodesView 脱离 provider 渲染为空（不崩溃）', () => {
     const nodes: IRNode[] = [n('l1', 'Label', { text: 'x' })];
     const { container } = render(<IrNodesView nodes={nodes} />);

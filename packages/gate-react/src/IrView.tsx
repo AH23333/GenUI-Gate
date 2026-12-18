@@ -68,6 +68,16 @@ function readOwnData(record: object, key: string): { readonly ok: boolean; reado
   }
 }
 
+function readCatalogComponent(
+  catalog: unknown,
+  type: string,
+): ComponentType<CatalogComponentProps> | undefined {
+  if (typeof catalog !== 'object' || catalog === null) return undefined;
+  const read = readOwnData(catalog, type);
+  if (!read.ok) return undefined;
+  return read.value as ComponentType<CatalogComponentProps> | undefined;
+}
+
 function readRenderableShape(node: unknown): IrNodeShape | null {
   if (!isPlainObject(node)) return null;
   const id = readOwnData(node, 'id');
@@ -204,8 +214,7 @@ function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
   // KAN-069：自有属性查找——原型链类型名（'__proto__'/'constructor'/'toString'）必须落入
   // catalog-missing 跳过，不得把 Object.prototype 成员当组件渲染（崩溃或垃圾输出）。
   const catalog = ctx?.catalog;
-  const Component =
-    catalog !== undefined && Object.hasOwn(catalog, shape.type) ? catalog[shape.type] : undefined;
+  const Component = readCatalogComponent(catalog, shape.type);
   // fail-closed（catalog 行）：gate whitelist 是组件合法性权威；catalog 缺失 = 宿主配置缺口 → 跳过子树不崩溃（v2 §14）
   if (Component === undefined) {
     ctx?.onSkip?.('catalog-missing', node);
