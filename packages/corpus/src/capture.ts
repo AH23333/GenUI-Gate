@@ -74,6 +74,15 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   if (group !== undefined && typeof group !== 'string') {
     throw new Error('capture: group must be a string');
   }
+  if (!FILE_RE.test(file)) {
+    throw new Error('capture: file must be a safe lowercase .json or .jsonl name');
+  }
+  if (file.endsWith('.meta.json')) {
+    throw new Error('capture: file name must not end with .meta.json');
+  }
+  if (group !== undefined && !GROUP_RE.test(group)) {
+    throw new Error('capture: group must be a safe lowercase directory segment');
+  }
   const base = file.replace(/\.(json|jsonl)$/, '');
   return group === undefined ? base : `${group}-${base}`;
 }

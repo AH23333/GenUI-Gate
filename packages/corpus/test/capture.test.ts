@@ -320,6 +320,14 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(calls).toBe(0);
     expect(captureSpecimenId({ file: 'agent-run.json', group: 'my-group' })).toBe('my-group-agent-run');
   });
+  it('captureSpecimenId rejects unsafe file and group names before slugging', () => {
+    for (const file of ['../escape.json', 'Agent.json', 'agent.txt', 'x.meta.json', '']) {
+      expect(() => captureSpecimenId({ file }), file).toThrow(/capture:/);
+    }
+    for (const group of ['', '../x', 'My-Group', 'a/b', '-x']) {
+      expect(() => captureSpecimenId({ file: 'agent-run.json', group }), group).toThrow(/capture:/);
+    }
+  });
   it('leaves the corpus loadable when the specimen write fails after the sidecar', () => {
     const { io, files } = makeIo();
     const failing: CaptureIo = {
