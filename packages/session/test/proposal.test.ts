@@ -525,6 +525,59 @@ describe('revert (v2 §10 回滚)', () => {
     expect(() => session.registerInflight('z', 42 as unknown as AbortToken)).toThrow(RangeError);
   });
 
+  it('reads inflight token.abort via descriptor-safe lookup without running getters', () => {
+    let reads = 0;
+    const { session } = newSession();
+    const accessorToken: Record<string, unknown> = {};
+    Object.defineProperty(accessorToken, 'abort', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => {};
+      },
+    });
+    expect(() => session.registerInflight('z', accessorToken as unknown as AbortToken)).toThrow(RangeError);
+
+    const proto: Record<string, unknown> = {};
+    Object.defineProperty(proto, 'abort', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => {};
+      },
+    });
+    const inheritedAccessor = Object.create(proto) as unknown as AbortToken;
+    expect(() => session.registerInflight('z', inheritedAccessor)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => session.registerInflight('z', revoked as unknown as AbortToken)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const calls: string[] = [];
+    class ProtoToken {
+      aborted = 0;
+      abort(): void {
+        this.aborted += 1;
+        calls.push('proto');
+      }
+    }
+    const protoToken = new ProtoToken();
+    const controller = new AbortController();
+    session.registerInflight('z', protoToken);
+    session.registerInflight('z', controller as unknown as AbortToken);
+    session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    session.commit('z', {});
+    session.stage('z', mkGate(T2, 'pass'), { agentRequest: 'auto' });
+    session.commit('z', {});
+    const result = session.revert('z');
+    expect(result.status).toBe('reverted');
+    expect(result.cancelledInflight).toBe(2);
+    expect(protoToken.aborted).toBe(1);
+    expect(calls).toEqual(['proto']);
+    expect(controller.signal.aborted).toBe(true);
+  });
+
   it('observers throwing on snapshot-evicted cannot leave a half-committed staged proposal', () => {
     const events: SessionEvent[] = [];
     let throwOnce = true;

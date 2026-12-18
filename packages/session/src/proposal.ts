@@ -46,6 +46,41 @@ function readOwnField(record: object, key: string): OwnRead {
   }
 }
 
+function readAbortMethod(token: unknown): ((this: AbortToken) => unknown) | null {
+  if (token === null || typeof token !== 'object') return null;
+  const own = readOwnField(token as object, 'abort');
+  if (own.kind === 'unreadable') return null;
+  if (own.kind === 'data') {
+    return typeof own.value === 'function' ? (own.value as (this: AbortToken) => unknown) : null;
+  }
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(token);
+  } catch {
+    return null;
+  }
+  for (let depth = 0; proto !== null && depth < 64; depth++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(proto, 'abort');
+    } catch {
+      return null;
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) return null;
+      return typeof descriptor.value === 'function'
+        ? (descriptor.value as (this: AbortToken) => unknown)
+        : null;
+    }
+    try {
+      proto = Object.getPrototypeOf(proto);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function snapshotArbitrationRequest(request: ArbitrationRequest): ArbitrationRequest {
   if (request === null || typeof request !== 'object') return {};
   const snapshot: {
@@ -418,10 +453,15 @@ export class ProposalSession {
   /** 注册进行中请求（v2 §10）：回滚即取消；未注册的存量请求不承诺取消 */
   registerInflight(zone: string, token: AbortToken): void {
     assertZone(zone);
-    if (token === null || typeof token !== 'object' || typeof token.abort !== 'function') {
+    const abort = readAbortMethod(token);
+    if (abort === null) {
       throw new RangeError('inflight token must expose an abort() function');
     }
-    this.zoneState(zone).inflight.push(token);
+    this.zoneState(zone).inflight.push({
+      abort: () => {
+        abort.call(token);
+      },
+    });
   }
 
   getStaged(zone: string): StagedProposal | null {
