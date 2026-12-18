@@ -373,6 +373,17 @@ describe('multi-round repair scoring', () => {
 });
 
 describe('corpus task model', () => {
+  it('rejects unknown category and expectedVerdict labels instead of silently dropping tasks', () => {
+    const original = CORPUS[0]!;
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+    expect(() =>
+      scoreCorpus([{ ...original, category: 'bogus' } as unknown as BenchTask], rounds),
+    ).toThrow(RangeError);
+    expect(() =>
+      scoreCorpus([{ ...original, expectedVerdict: 'bogus' } as unknown as BenchTask], rounds),
+    ).toThrow(RangeError);
+  });
+
   it('scoring trusts labels: a clean submission vacuously fixes tampered labels (self-test guards corpus integrity)', () => {
     const original: BenchTask = CORPUS[0]!;
     const tampered: BenchTask = { ...original, expectedRuleIds: ['not-a-real-rule'] };

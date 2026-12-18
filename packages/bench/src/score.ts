@@ -198,13 +198,21 @@ function snapshotRounds(value: unknown): string[] {
 }
 
 function snapshotBenchTask(task: unknown): BenchTask {
+  const category = readTaskString(task, 'category');
+  if (!(CATEGORY_ORDER as readonly string[]).includes(category)) {
+    throw new RangeError('bench task.category must be a valid BenchCategory');
+  }
+  const expectedVerdict = readTaskString(task, 'expectedVerdict');
+  if (!Object.hasOwn(VERDICT_RANK, expectedVerdict)) {
+    throw new RangeError('bench task.expectedVerdict must be a valid VerdictAction');
+  }
   return {
     id: readTaskString(task, 'id'),
-    category: readTaskString(task, 'category') as BenchCategory,
+    category: category as BenchCategory,
     prompt: readTaskString(task, 'prompt'),
     seedSpec: readTaskString(task, 'seedSpec'),
     expectedRuleIds: readTaskExpectedRuleIds(task),
-    expectedVerdict: readTaskString(task, 'expectedVerdict') as BenchTask['expectedVerdict'],
+    expectedVerdict: expectedVerdict as BenchTask['expectedVerdict'],
     referenceRepair: readTaskString(task, 'referenceRepair'),
   };
 }
