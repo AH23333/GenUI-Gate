@@ -339,6 +339,24 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
       `audit report.totalNodes (${totalNodes}) must equal the sum of surface nodeCount (${summedNodes})`,
     );
   }
+  const parseError = booleanField(report, 'parseError', label);
+  const adapterIssues = arrayField(report, 'adapterIssues', label).map((group, index) =>
+    snapshotIssueGroup(group, `audit report.adapterIssues[${index}]`),
+  );
+  // A report that would otherwise render PASS (surfaces present, none blocked,
+  // parseError false) cannot carry a parse-error issue group: that is the
+  // fail-open combination (exit code 0 beside logged parse errors). Reports
+  // already blocked by a surface may still list the historical issue group.
+  if (
+    adapterIssues.some((group) => group.code === 'parse-error') &&
+    !parseError &&
+    surfaceCount > 0 &&
+    blockedSurfaces === 0
+  ) {
+    throw new RangeError(
+      'audit report.parseError must be true when a passing report contains a parse-error group',
+    );
+  }
   return {
     inputSha256: stringField(report, 'inputSha256', label),
     inputBytes: numberField(report, 'inputBytes', label),
@@ -348,11 +366,9 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
     blockedSurfaceCount,
     totalComponents,
     totalNodes,
-    parseError: booleanField(report, 'parseError', label),
+    parseError,
     adapterIssueCount: numberField(report, 'adapterIssueCount', label),
-    adapterIssues: arrayField(report, 'adapterIssues', label).map((group, index) =>
-      snapshotIssueGroup(group, `audit report.adapterIssues[${index}]`),
-    ),
+    adapterIssues,
     surfaces,
   };
 }

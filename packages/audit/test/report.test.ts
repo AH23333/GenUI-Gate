@@ -292,6 +292,20 @@ describe('audit report numeric validation', () => {
     expect(() => renderJson({ ...base, totalComponents: base.totalComponents + 1 })).toThrow(RangeError);
     expect(() => renderJson({ ...base, totalNodes: base.totalNodes + 1 })).toThrow(RangeError);
   });
+
+  it('rejects passing reports with a parse-error adapter group when parseError is false', () => {
+    const base = passingReport();
+    expect(base.parseError).toBe(false);
+    const forged = {
+      ...base,
+      adapterIssues: [{ code: 'parse-error', count: 1, samples: ['bad line'] }],
+    } as AuditReport;
+    expect(() => renderJson(forged)).toThrow(/parseError/);
+    expect(() => renderText(forged)).toThrow(/parseError/);
+    expect(() => renderHtml(forged)).toThrow(/parseError/);
+    expect(() => renderGithub(forged, 'spec.json')).toThrow(/parseError/);
+    expect(renderJson(parseErrorReport())).toContain('"parseError": true');
+  });
 });
 
 describe('audit report key validation', () => {
