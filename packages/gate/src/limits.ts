@@ -131,7 +131,31 @@ function pushUnreadable(violations: TraceEntry[], path: string, message: string)
   });
 }
 
+const LIMIT_KEYS: readonly (keyof Limits)[] = ['maxDepth', 'maxNodes', 'maxChildrenPerNode', 'maxPropBytes'];
+
+function snapshotLimits(limits: Limits): Limits {
+  if (limits === null || typeof limits !== 'object') {
+    throw new RangeError('limits must be an object');
+  }
+  const copy: Partial<Record<keyof Limits, number>> = {};
+  for (const key of LIMIT_KEYS) {
+    const read = readOwnDataField(limits, key);
+    if (read.kind !== 'data') {
+      throw new RangeError(`limits.${key} must be an own data property`);
+    }
+    const value = read.value;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new RangeError(`limits.${key} must be a finite non-negative number`);
+    }
+    copy[key] = value;
+  }
+  return copy as Limits;
+}
+
 export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
+  // Snapshot and validate before traversal: NaN/Infinity silently disable every
+  // comparison (`size > NaN` is false), and direct property reads could run getters.
+  const resolved = snapshotLimits(limits);
   const violations: TraceEntry[] = [];
   let nodeCount = 0;
   let aborted = false;
@@ -161,13 +185,13 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
     }
     nodeCount += 1;
 
-    if (nodeCount > limits.maxNodes) {
+    if (nodeCount > resolved.maxNodes) {
       violations.push({
         ruleId: 'limits.node-count',
         severity: 'critical',
         action: 'block',
         nodePath: path,
-        message: `node count ${nodeCount} exceeds limit ${limits.maxNodes}`,
+        message: `node count ${nodeCount} exceeds limit ${resolved.maxNodes}`,
       });
       aborted = true;
       continue;
@@ -176,13 +200,13 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
     onPath.add(node);
     stack.push({ kind: 'exit', node, path, depth });
 
-    if (depth > limits.maxDepth) {
+    if (depth > resolved.maxDepth) {
       violations.push({
         ruleId: 'limits.tree-depth',
         severity: 'critical',
         action: 'block',
         nodePath: path,
-        message: `depth ${depth} exceeds limit ${limits.maxDepth}`,
+        message: `depth ${depth} exceeds limit ${resolved.maxDepth}`,
       });
     }
 
@@ -214,18 +238,18 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
           severity: 'critical',
           action: 'block',
           nodePath: `${path}.props.${key}`,
-          message: `prop "${key}" is over scan budget, exceeds limit ${limits.maxPropBytes}`,
+          message: `prop "${key}" is over scan budget, exceeds limit ${resolved.maxPropBytes}`,
         });
         continue;
       }
       const size = propByteSize(read.value as JsonValue);
-      if (size > limits.maxPropBytes) {
+      if (size > resolved.maxPropBytes) {
         violations.push({
           ruleId: 'limits.prop-size',
           severity: 'critical',
           action: 'block',
           nodePath: `${path}.props.${key}`,
-          message: `prop "${key}" is ${size === Number.POSITIVE_INFINITY ? 'over scan budget' : `${size} bytes`}, exceeds limit ${limits.maxPropBytes}`,
+          message: `prop "${key}" is ${size === Number.POSITIVE_INFINITY ? 'over scan budget' : `${size} bytes`}, exceeds limit ${resolved.maxPropBytes}`,
         });
       }
     }
@@ -270,13 +294,13 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       childCount += lengthRead.value;
       resolvedSlots.push({ name: slotName, children, length: lengthRead.value });
     }
-    if (childCount > limits.maxChildrenPerNode) {
+    if (childCount > resolved.maxChildrenPerNode) {
       violations.push({
         ruleId: 'limits.children-count',
         severity: 'critical',
         action: 'block',
         nodePath: path,
-        message: `node has ${childCount} children, exceeds limit ${limits.maxChildrenPerNode}`,
+        message: `node has ${childCount} children, exceeds limit ${resolved.maxChildrenPerNode}`,
       });
     }
 

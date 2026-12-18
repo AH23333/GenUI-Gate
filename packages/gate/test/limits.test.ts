@@ -259,4 +259,28 @@ describe('checkLimits', () => {
     const revokedViolations = checkLimits(revoked.proxy, DEFAULT_LIMITS);
     expect(revokedViolations.some((v) => v.action === 'block')).toBe(true);
   });
+
+  it('rejects invalid or accessor limit values before traversing nodes', () => {
+    const ir = wide(65);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '10', undefined]) {
+      expect(() => checkLimits(ir, { ...DEFAULT_LIMITS, maxNodes: bad } as never)).toThrow(RangeError);
+      expect(() => checkLimits(ir, { ...DEFAULT_LIMITS, maxDepth: bad } as never)).toThrow(RangeError);
+      expect(() => checkLimits(ir, { ...DEFAULT_LIMITS, maxPropBytes: bad } as never)).toThrow(RangeError);
+      expect(() => checkLimits(ir, { ...DEFAULT_LIMITS, maxChildrenPerNode: bad } as never)).toThrow(RangeError);
+    }
+    expect(() => checkLimits(ir, null as never)).toThrow(RangeError);
+    expect(() => checkLimits(ir, { maxDepth: 32, maxNodes: 10, maxChildrenPerNode: 64 } as never)).toThrow(RangeError);
+
+    let reads = 0;
+    const hostile: Record<string, unknown> = { ...DEFAULT_LIMITS };
+    Object.defineProperty(hostile, 'maxNodes', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 10;
+      },
+    });
+    expect(() => checkLimits(ir, hostile as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });
