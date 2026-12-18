@@ -412,7 +412,15 @@ export class TxSession {
   private mutating = false;
 
   constructor(options: TxSessionOptions = {}) {
-    this.ledger = options.ledger ?? new TxLedger();
+    if (options === null || typeof options !== 'object') {
+      throw new RangeError('TxSession options must be an object');
+    }
+    const ledgerRead = readOwnField(options, 'ledger');
+    if (ledgerRead.kind === 'unreadable') {
+      throw new RangeError('options.ledger must be an own data property');
+    }
+    const ledger = ledgerRead.kind === 'data' ? (ledgerRead.value as TxLedger | undefined) : undefined;
+    this.ledger = ledger ?? new TxLedger();
   }
 
   getLedger(): TxLedger {

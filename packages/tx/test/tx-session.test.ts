@@ -1545,3 +1545,24 @@ describe('TxSession exposed staged units are immutable snapshots', () => {
     expect(verifyChain(session.getLedger().getEntries())).toEqual({ ok: true, firstBrokenIndex: null });
   });
 });
+
+describe('TxSession constructor hostile descriptors', () => {
+  it('reads options.ledger via own data descriptor without running getters', () => {
+    let reads = 0;
+    const ledgerGetter: Record<string, unknown> = {};
+    Object.defineProperty(ledgerGetter, 'ledger', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return new TxLedger();
+      },
+    });
+    expect(() => new TxSession(ledgerGetter as unknown as { ledger?: TxLedger })).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => new TxSession(revoked as unknown as { ledger?: TxLedger })).toThrow(RangeError);
+    expect(reads).toBe(0);
+    const ledger = new TxLedger();
+    expect(new TxSession({ ledger }).getLedger()).toBe(ledger);
+  });
+});
