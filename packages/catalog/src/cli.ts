@@ -23,22 +23,98 @@ Options:
   --help, -h         print this help
 `;
 
+function snapshotCatalogArgv(argv: string[]): string[] {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(argv);
+  } catch {
+    isArray = false;
+  }
+  if (!isArray) {
+    throw new RangeError('catalog: argv must be an array of own data strings');
+  }
+  let length: number;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(argv as object, 'length');
+    if (
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isSafeInteger(descriptor.value) ||
+      descriptor.value < 0
+    ) {
+      throw new RangeError('catalog: argv must be an array of own data strings');
+    }
+    length = descriptor.value;
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('catalog: argv must be an array of own data strings');
+  }
+  const snapshot: string[] = [];
+  for (let i = 0; i < length; i++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(argv as object, String(i));
+    } catch {
+      throw new RangeError('catalog: argv entries must be own data strings');
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+      throw new RangeError('catalog: argv entries must be own data strings');
+    }
+    snapshot.push(descriptor.value);
+  }
+  return snapshot;
+}
+
+function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
+  if (io === null || typeof io !== 'object') {
+    throw new RangeError('catalog: io must be an object with own data methods');
+  }
+  const readMethod = (key: 'stdout' | 'stderr' | 'write'): ((...args: unknown[]) => unknown) => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(io as object, key);
+    } catch {
+      throw new RangeError(`catalog: io.${key} must be an own data function`);
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'function') {
+      throw new RangeError(`catalog: io.${key} must be an own data function`);
+    }
+    return descriptor.value as (...args: unknown[]) => unknown;
+  };
+  const stdout = readMethod('stdout');
+  const stderr = readMethod('stderr');
+  const write = readMethod('write');
+  return {
+    stdout: (text: string) => {
+      stdout.call(io, text);
+    },
+    stderr: (text: string) => {
+      stderr.call(io, text);
+    },
+    write: (path: string, text: string) => {
+      write.call(io, path, text);
+    },
+  };
+}
 export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string): number {
+  const safeArgv = snapshotCatalogArgv(argv);
+  const safeIo = snapshotCatalogIo(io);
   let entry: string | undefined;
   let mapName = DEFAULT_MAP_NAME;
   let out: string | undefined;
   let json = false;
   let strict = true;
   let tsconfigPath: string | undefined;
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
+  for (let i = 0; i < safeArgv.length; i += 1) {
+    const arg = safeArgv[i]!;
     switch (arg) {
       case '--help':
       case '-h':
-        io.stdout(USAGE);
+        safeIo.stdout(USAGE);
         return 0;
       case '--version':
-        io.stdout(`${version}\n`);
+        safeIo.stdout(`${version}\n`);
         return 0;
       case '--json':
         json = true;
@@ -49,9 +125,9 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       case '--map':
       case '--out':
       case '--tsconfig': {
-        const value = argv[i + 1];
+        const value = safeArgv[i + 1];
         if (value === undefined || value === '' || value.startsWith('-')) {
-          io.stderr(`error: ${arg} requires a value\n${USAGE}`);
+          safeIo.stderr(`error: ${arg} requires a value\n${USAGE}`);
           return 1;
         }
         i += 1;
@@ -62,18 +138,18 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       }
       default:
         if (arg.startsWith('-')) {
-          io.stderr(`error: unknown flag "${arg}"\n${USAGE}`);
+          safeIo.stderr(`error: unknown flag "${arg}"\n${USAGE}`);
           return 1;
         }
         if (entry !== undefined) {
-          io.stderr(`error: unexpected extra argument "${arg}"\n${USAGE}`);
+          safeIo.stderr(`error: unexpected extra argument "${arg}"\n${USAGE}`);
           return 1;
         }
         entry = arg;
     }
   }
   if (entry === undefined) {
-    io.stderr(`error: missing entry file\n${USAGE}`);
+    safeIo.stderr(`error: missing entry file\n${USAGE}`);
     return 1;
   }
   try {
@@ -83,23 +159,23 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       : renderCatalogModule(result.catalog, { sourceLabel: entry, mapName });
     if (out !== undefined) {
       try {
-        io.write(out, text);
+        safeIo.write(out, text);
       } catch (error) {
         const detail = error instanceof Error ? `: ${error.message}` : '';
-        io.stderr(`error: cannot write output file "${out}"${detail}\n`);
+        safeIo.stderr(`error: cannot write output file "${out}"${detail}\n`);
         return 1;
       }
     } else {
-      io.stdout(text);
+      safeIo.stdout(text);
     }
     for (const warning of result.warnings) {
-      io.stderr(`warning: ${warning}\n`);
+      safeIo.stderr(`warning: ${warning}\n`);
     }
-    io.stderr(`generated ${result.componentCount} component catalog entries from "${entry}" (map: ${mapName})\n`);
+    safeIo.stderr(`generated ${result.componentCount} component catalog entries from "${entry}" (map: ${mapName})\n`);
     return 0;
   } catch (error) {
     if (error instanceof CatalogGenerateError || error instanceof SchemaManifestError) {
-      io.stderr(`error: ${error.message}\n`);
+      safeIo.stderr(`error: ${error.message}\n`);
       return 1;
     }
     throw error;

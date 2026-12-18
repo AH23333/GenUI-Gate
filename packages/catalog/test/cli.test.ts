@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateCatalog, type Catalog } from '@genui/gate';
-import { runCatalogCli } from '../src';
+import { runCatalogCli, type CatalogCliIo } from '../src';
 import { CORE, cleanupTempDirs, makeIo, makeTempDir } from './helpers';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -126,5 +126,54 @@ describe('catalog CLI', () => {
     const version = makeIo();
     expect(runCatalogCli(['--version'], version.io, '0.1.0')).toBe(0);
     expect(version.captured.stdoutText).toBe('0.1.0\n');
+  });
+  it('reads argv and io via own descriptors without running getters', () => {
+    let reads = 0;
+    const { io } = makeIo();
+    for (const method of ['stdout', 'stderr', 'write'] as const) {
+      const hostile: Record<string, unknown> = { ...io };
+      Object.defineProperty(hostile, method, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return io[method];
+        },
+      });
+      expect(() => runCatalogCli(['--help'], hostile as unknown as CatalogCliIo, '0.1.0'), method).toThrow(/own data/);
+    }
+    const revokedIo = Proxy.revocable(io, {});
+    revokedIo.revoke();
+    expect(() => runCatalogCli(['--help'], revokedIo.proxy, '0.1.0')).toThrow(/own data/);
+    expect(() => runCatalogCli(['--help'], { ...io, stdout: 'nope' } as unknown as CatalogCliIo, '0.1.0')).toThrow(/own data/);
+    expect(() => runCatalogCli(['--help'], null as unknown as CatalogCliIo, '0.1.0')).toThrow(/own data/);
+
+    const hostileArgv: unknown[] = ['--help'];
+    Object.defineProperty(hostileArgv, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '--help';
+      },
+    });
+    expect(() => runCatalogCli(hostileArgv as string[], io, '0.1.0')).toThrow(/own data/);
+    expect(() => runCatalogCli(['--help', 123 as unknown as string], io, '0.1.0')).toThrow(/own data/);
+    expect(() => runCatalogCli(new Array(1) as string[], io, '0.1.0')).toThrow(/own data/);
+    const revokedArgv = Proxy.revocable(['--help'], {});
+    revokedArgv.revoke();
+    expect(() => runCatalogCli(revokedArgv.proxy, io, '0.1.0')).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const out: string[] = [];
+    const boundIo: CatalogCliIo & { sink?: string[] } = {
+      stdout(this: { sink?: string[] }, text: string) {
+        (this.sink ??= []).push(text);
+        out.push(...this.sink);
+      },
+      stderr() {},
+      write() {},
+    };
+    boundIo.sink = [];
+    expect(runCatalogCli(['--help'], boundIo, '0.1.0')).toBe(0);
+    expect(out.join('')).toContain('Usage: genui-catalog');
   });
 });
