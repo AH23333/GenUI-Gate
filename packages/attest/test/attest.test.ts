@@ -375,6 +375,35 @@ describe('signing options descriptors', () => {
     expect(() => signLedgerAnchor('', 0, revoked as never)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('rejects unknown or array signing options instead of dropping policy bindings', () => {
+    // A misspelled optional policyHash ("policyhash") used to be ignored,
+    // signing the verdict without the policy binding the host believed it passed.
+    expect(() =>
+      signVerdict(gateResult(), {
+        gateVersion: '1.2.3',
+        privateKeyPem: KEY.privateKeyPem,
+        policyhash: 'a'.repeat(64),
+      } as never),
+    ).toThrow(/unknown key "policyhash"/);
+    const arrayOptions: unknown = Object.assign([], {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+    });
+    expect(() => signVerdict(gateResult(), arrayOptions as never)).toThrow(RangeError);
+    expect(() =>
+      signLedgerAnchor('', 0, {
+        gateVersion: 'v',
+        privateKeyPem: KEY.privateKeyPem,
+        extra: true,
+      } as never),
+    ).toThrow(/unknown key "extra"/);
+    const arrayAnchorOptions: unknown = Object.assign([], {
+      gateVersion: 'v',
+      privateKeyPem: KEY.privateKeyPem,
+    });
+    expect(() => signLedgerAnchor('', 0, arrayAnchorOptions as never)).toThrow(RangeError);
+  });
 });
 
 describe('verify expectation descriptors', () => {

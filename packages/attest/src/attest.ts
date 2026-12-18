@@ -58,10 +58,34 @@ export function attestationSigningPayload(attestation: Omit<VerdictAttestation, 
  * the verdict is the commitment, the trace is diagnostic material.
  * Deterministic: the same key and inputs always produce the same signature.
  */
-export function signVerdict(gateResult: GateResult, options: SignVerdictOptions): VerdictAttestation {
+function assertSigningOptions(options: unknown, knownKeys: readonly string[]): asserts options is Record<string, unknown> {
   if (options === null || typeof options !== 'object') {
     throw new RangeError('options must be an object');
   }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(options);
+  } catch {
+    throw new RangeError('options must be an object');
+  }
+  if (isArray) throw new RangeError('options must be an object');
+  let keys: string[];
+  try {
+    keys = Object.keys(options);
+  } catch {
+    throw new RangeError('options keys are not readable');
+  }
+  for (const key of keys) {
+    // A misspelled optional key (policyhash) must not silently drop the
+    // policy binding while the host believes the verdict is policy-pinned.
+    if (!knownKeys.includes(key)) {
+      throw new RangeError(`options has unknown key "${key}" (known: ${knownKeys.join(', ')})`);
+    }
+  }
+}
+
+export function signVerdict(gateResult: GateResult, options: SignVerdictOptions): VerdictAttestation {
+  assertSigningOptions(options, ['gateVersion', 'privateKeyPem', 'policyHash']);
   const gateVersion = readOwnOption(options, 'gateVersion', 'options').value;
   if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
@@ -346,9 +370,7 @@ export function signLedgerAnchor(
   entryCount: number,
   options: SignLedgerAnchorOptions,
 ): LedgerAnchor {
-  if (options === null || typeof options !== 'object') {
-    throw new RangeError('options must be an object');
-  }
+  assertSigningOptions(options, ['gateVersion', 'privateKeyPem']);
   if (typeof tipHash !== 'string' || !TIP_HASH_PATTERN.test(tipHash)) {
     throw new RangeError("tipHash must be a 64-hex sha256 string or '' for an empty ledger");
   }
