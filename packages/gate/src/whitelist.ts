@@ -35,6 +35,29 @@ function unreadableNodeTrace(path: string, detail: string): TraceEntry {
   };
 }
 
+/**
+ * A present catalog entry must satisfy the CatalogEntry contract (plain object
+ * with an own data propsSchema object); otherwise `"Text" in catalog` or an
+ * own `undefined`/primitive entry would silently whitelist a component.
+ */
+function isCatalogEntry(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+  } catch {
+    return false;
+  }
+  const schemaRead = readOwnField(value as object, 'propsSchema');
+  if (!schemaRead.ok || !schemaRead.present) return false;
+  const schema = schemaRead.value;
+  if (typeof schema !== 'object' || schema === null) return false;
+  try {
+    return !Array.isArray(schema);
+  } catch {
+    return false;
+  }
+}
+
 export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
   const violations: TraceEntry[] = [];
   const onPath = new Set<IRNode>();
@@ -95,6 +118,14 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
         action: 'block',
         nodePath: path,
         message: `component type "${componentType}" is not in the catalog whitelist`,
+      });
+    } else if (!isCatalogEntry(entryRead.value)) {
+      violations.push({
+        ruleId: 'whitelist.unreadable-catalog',
+        severity: 'critical',
+        action: 'block',
+        nodePath: path,
+        message: `catalog entry "${componentType}" is unreadable (invalid entry: expected an object with own propsSchema)`,
       });
     }
 

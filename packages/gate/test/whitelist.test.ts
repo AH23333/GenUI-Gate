@@ -175,6 +175,41 @@ describe('checkWhitelist', () => {
     ).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('fails closed on present but structurally invalid catalog entries', () => {
+    let reads = 0;
+    const accessorEntry: Record<string, unknown> = {};
+    Object.defineProperty(accessorEntry, 'propsSchema', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { type: 'object' };
+      },
+    });
+    const invalidEntries: unknown[] = [
+      undefined,
+      null,
+      42,
+      'Text',
+      [],
+      {},
+      { propsSchema: undefined },
+      { propsSchema: null },
+      { propsSchema: [] },
+      accessorEntry,
+    ];
+    for (const entry of invalidEntries) {
+      const violations = checkWhitelist(leaf('x', 'Text'), { Text: entry } as unknown as Catalog);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toMatchObject({
+        ruleId: 'whitelist.unreadable-catalog',
+        severity: 'critical',
+        action: 'block',
+        nodePath: '<root>',
+      });
+    }
+    expect(reads).toBe(0);
+  });
 });
 
 describe('gate integration (whitelist stage)', () => {
