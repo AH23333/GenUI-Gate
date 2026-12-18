@@ -70,6 +70,15 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
   if (io === null || typeof io !== 'object') {
     throw new RangeError('catalog: io must be an object with own data methods');
   }
+  let isArrayIo = false;
+  try {
+    isArrayIo = Array.isArray(io);
+  } catch {
+    throw new RangeError('catalog: io must be an object with own data methods');
+  }
+  if (isArrayIo) {
+    throw new RangeError('catalog: io must be an object with own data methods');
+  }
   const readMethod = (key: 'stdout' | 'stderr' | 'write'): ((...args: unknown[]) => unknown) => {
     let descriptor: PropertyDescriptor | undefined;
     try {

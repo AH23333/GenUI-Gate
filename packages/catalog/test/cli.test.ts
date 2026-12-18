@@ -146,6 +146,8 @@ describe('catalog CLI', () => {
     expect(() => runCatalogCli(['--help'], revokedIo.proxy, '0.1.0')).toThrow(/own data/);
     expect(() => runCatalogCli(['--help'], { ...io, stdout: 'nope' } as unknown as CatalogCliIo, '0.1.0')).toThrow(/own data/);
     expect(() => runCatalogCli(['--help'], null as unknown as CatalogCliIo, '0.1.0')).toThrow(/own data/);
+    const arrayIo = Object.assign([], io) as unknown as CatalogCliIo;
+    expect(() => runCatalogCli(['--help'], arrayIo, '0.1.0')).toThrow(/own data/);
 
     const hostileArgv: unknown[] = ['--help'];
     Object.defineProperty(hostileArgv, '0', {
