@@ -446,6 +446,31 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
     collector.add(null, null, 'compile options must be an object');
     return checks as CheckRegistry;
   }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(options);
+  } catch {
+    collector.add(null, null, 'compile options could not be read safely');
+    return checks as CheckRegistry;
+  }
+  if (isArray) {
+    collector.add(null, null, 'compile options must be an object');
+    return checks as CheckRegistry;
+  }
+  let optionKeys: string[];
+  try {
+    optionKeys = Object.keys(options);
+  } catch {
+    collector.add(null, null, 'compile options could not be read safely');
+    return checks as CheckRegistry;
+  }
+  for (const key of optionKeys) {
+    // A misspelled option key ("check" vs "checks") must not be dropped:
+    // the host would believe custom predicates were registered when they were not.
+    if (key !== 'checks') {
+      collector.add(null, null, `compile options has unknown key "${key}" (known: checks)`);
+    }
+  }
   let optionsDescriptor: PropertyDescriptor | undefined;
   try {
     optionsDescriptor = Object.getOwnPropertyDescriptor(options, 'checks');

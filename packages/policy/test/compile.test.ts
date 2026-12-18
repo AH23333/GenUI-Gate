@@ -461,4 +461,19 @@ describe('compilePolicy hostile options descriptors', () => {
     const valid = compilePolicy(doc, { checks: { customCheck: () => true } });
     expect(valid.rules[0]!.checkFn).toBeTypeOf('function');
   });
+
+  it('rejects unknown option keys and array options instead of ignoring them', () => {
+    expect(() =>
+      compilePolicy(
+        { baseline: [] },
+        { check: { customCheck: () => true } } as unknown as CompilePolicyOptions,
+      ),
+    ).toThrow(/unknown key "check"/);
+    expect(() =>
+      compilePolicy(
+        { baseline: [] },
+        Object.assign([], { checks: { customCheck: () => true } }) as unknown as CompilePolicyOptions,
+      ),
+    ).toThrow(/compile options must be an object/);
+  });
 });
