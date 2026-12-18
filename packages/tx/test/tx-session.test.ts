@@ -1576,4 +1576,13 @@ describe('TxSession constructor hostile descriptors', () => {
     const defaulted = new TxSession({ ledger: undefined });
     expect(defaulted.getLedger()).toBeInstanceOf(TxLedger);
   });
+
+  it('rejects unknown constructor options and array options', () => {
+    // "ledgr" (typo) used to be ignored: the session silently created a private
+    // ledger instead of writing into the injected shared forensic ledger.
+    const ledger = new TxLedger();
+    expect(() => new TxSession({ ledgr: ledger } as unknown as { ledger?: TxLedger })).toThrow(RangeError);
+    expect(() => new TxSession({ ledger, extra: true } as unknown as { ledger?: TxLedger })).toThrow(RangeError);
+    expect(() => new TxSession([] as unknown as { ledger?: TxLedger })).toThrow(RangeError);
+  });
 });
