@@ -200,7 +200,7 @@ const RUN_OPTION_KEYS = ['seed', 'iterations', 'timeBudgetMs', 'corpusTexts', 'a
 function assertKnownRunOptionKeys(options: unknown): void {
   let keys: string[];
   try {
-    keys = Object.keys(options as object);
+    keys = Object.getOwnPropertyNames(options as object);
   } catch {
     throw new RangeError('fuzz options keys are not readable');
   }

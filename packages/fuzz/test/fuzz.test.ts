@@ -561,6 +561,24 @@ describe('fuzz harness descriptor boundaries', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects non-enumerable unknown run option keys', () => {
+    const passive: FuzzTarget = {
+      name: 'hidden-keys-canary',
+      description: 'accepts everything',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const hiddenOptions: Record<string, unknown> = { seed: 'keys', iterations: 1, timeBudgetMs: 60_000 };
+    Object.defineProperty(hiddenOptions, 'corpusText', { value: ['seed'], enumerable: false });
+    expect(() => runFuzzTarget(passive, hiddenOptions as unknown as RunOptions)).toThrow(
+      /unknown key "corpusText"/,
+    );
+    expect(() => makeIterationInput(passive, hiddenOptions as unknown as RunOptions, 0)).toThrow(
+      /unknown key "corpusText"/,
+    );
+  });
+
   it('rejects target names that could escape artifactDir before writing artifacts', () => {
     const baseTarget: FuzzTarget = {
       name: 'safe-target',
