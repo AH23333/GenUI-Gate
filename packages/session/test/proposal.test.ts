@@ -215,6 +215,16 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects unknown arbitration request keys instead of silently dropping host intent', () => {
+    const { session, events } = newSession();
+    const hostile = { agentRequest: 'auto', userPrefernce: 'never' } as unknown as ArbitrationRequest;
+    expect(() => session.stage('z', mkGate(T1, 'pass'), hostile)).toThrow(/unknown key "userPrefernce"/);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+    // userLock stays tolerated-but-ignored: session lock state is authoritative.
+    expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
+  });
+
   it('rejects null, primitive, and array arbitration requests instead of defaulting', () => {
     const { session, events } = newSession();
     for (const request of [null, 0, 42, 'auto', true, [], Symbol('request')]) {

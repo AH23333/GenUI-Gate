@@ -101,6 +101,24 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
     throw new RangeError('arbitration request must be an object');
   }
   if (isArray) throw new RangeError('arbitration request must be an object');
+  let requestKeys: string[];
+  try {
+    requestKeys = Object.keys(request);
+  } catch {
+    throw new RangeError('arbitration request must be a readable object');
+  }
+  for (const key of requestKeys) {
+    // userLock is tolerated-but-ignored because session lock state is authoritative;
+    // any other unknown key (userPrefernce) must not silently fall back to defaults.
+    if (
+      key !== 'userPreference' &&
+      key !== 'platformPolicy' &&
+      key !== 'agentRequest' &&
+      key !== 'userLock'
+    ) {
+      throw new RangeError(`arbitration request has unknown key "${key}" (known: userPreference, platformPolicy, agentRequest)`);
+    }
+  }
   const snapshot: {
     userPreference?: ConfirmationPolicy;
     platformPolicy?: ConfirmationPolicy;
