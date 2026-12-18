@@ -152,6 +152,17 @@ describe('catalog rendering', () => {
     expect(text).not.toContain('\u2028');
   });
 
+  it('strips C1 control characters from the module header comment', () => {
+    const { catalog } = generateFromSource(CORE);
+    const text = renderCatalogModule(catalog, {
+      sourceLabel: 'src/\u009bprops.ts',
+      mapName: 'Props\u0085Map',
+    });
+    expect(text).not.toContain('\u009b');
+    expect(text).not.toContain('\u0085');
+    expect(text.split('\n')[1]).toBe('// Source: src/ props.ts (map: Props Map)');
+  });
+
   it('rejects non-string header metadata with a RangeError', () => {
     const { catalog } = generateFromSource(CORE);
     const cases: Array<Record<string, unknown>> = [

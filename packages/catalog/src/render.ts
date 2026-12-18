@@ -6,7 +6,7 @@ export interface CatalogModuleMeta {
 }
 
 function commentText(value: string): string {
-  return value.replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, ' ');
+  return value.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, ' ');
 }
 
 function readOwnDataDescriptor(value: unknown, key: string, label: string): { value: unknown } {
