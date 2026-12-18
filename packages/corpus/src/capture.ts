@@ -66,10 +66,16 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   if (request === null || typeof request !== 'object') {
     throw new Error('capture: request must be an object');
   }
-  const file = readOwnDataField(request, 'file', false) as string;
+  const file = readOwnDataField(request, 'file', false);
+  if (typeof file !== 'string') {
+    throw new Error('capture: file must be a string');
+  }
   const group = readOwnDataField(request, 'group', true);
+  if (group !== undefined && typeof group !== 'string') {
+    throw new Error('capture: group must be a string');
+  }
   const base = file.replace(/\.(json|jsonl)$/, '');
-  return group === undefined ? base : `${group as string}-${base}`;
+  return group === undefined ? base : `${group}-${base}`;
 }
 
 /**

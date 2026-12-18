@@ -256,6 +256,40 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(captureSpecimenId({ file: 'agent-run.json' })).toBe('agent-run');
     expect(captureSpecimenId(request as unknown as Pick<CaptureRequest, 'file' | 'group'>)).toBe('my-group-agent-run');
   });
+  it('validates captureSpecimenId field types before reading or coercing them', () => {
+    let calls = 0;
+    const fileHostile: Record<string, unknown> = {};
+    Object.defineProperty(fileHostile, 'replace', {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return () => 'x';
+      },
+    });
+    expect(() =>
+      captureSpecimenId({ file: fileHostile as unknown as string }),
+    ).toThrow(/file must be a string/);
+    expect(() => captureSpecimenId({} as unknown as Pick<CaptureRequest, 'file' | 'group'>)).toThrow(
+      /file must be a string/,
+    );
+    expect(() => captureSpecimenId({ file: 123 as unknown as string })).toThrow(/file must be a string/);
+
+    const groupHostile = {
+      toString() {
+        calls += 1;
+        return 'g';
+      },
+      valueOf() {
+        calls += 1;
+        return 'g';
+      },
+    };
+    expect(() =>
+      captureSpecimenId({ file: 'agent-run.json', group: groupHostile as unknown as string }),
+    ).toThrow(/group must be a string/);
+    expect(calls).toBe(0);
+    expect(captureSpecimenId({ file: 'agent-run.json', group: 'my-group' })).toBe('my-group-agent-run');
+  });
   it('leaves the corpus loadable when the specimen write fails after the sidecar', () => {
     const { io, files } = makeIo();
     const failing: CaptureIo = {
