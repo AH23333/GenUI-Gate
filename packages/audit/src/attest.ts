@@ -316,6 +316,11 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
       privateKeyPem: safeOptions.privateKeyPem,
       ...(safeOptions.policyHash !== undefined ? { policyHash: safeOptions.policyHash } : {}),
     });
+    if (attestation.irHash !== surface.irHash || attestation.verdict !== surface.verdict) {
+      throw new RangeError(
+        `build run.gateResults[${index}] does not match live surface "${surface.surfaceId}"`,
+      );
+    }
     entries.push({ surfaceId: surface.surfaceId, irHash: surface.irHash, attestation });
   }
   return {

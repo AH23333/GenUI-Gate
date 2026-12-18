@@ -570,6 +570,21 @@ describe('audit attestation bundles', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects a gateResult whose signed IR or verdict does not match the report surface', () => {
+    const run = runAudit(PASSING_SPEC);
+    const other = runAudit(MULTI_SURFACE_SPEC);
+    const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    expect(run.gateResults[0]).toBeDefined();
+    expect(other.gateResults[0]).toBeDefined();
+    expect(() =>
+      buildAuditBundle({ report: run.report, gateResults: [other.gateResults[0]] }, options),
+    ).toThrow(RangeError);
+    const forged = { ...run.gateResults[0]!, verdict: 'block' as const };
+    expect(() =>
+      buildAuditBundle({ report: run.report, gateResults: [forged] }, options),
+    ).toThrow(RangeError);
+  });
+
   it('snapshots the report in verifyBundleAgainstReport without running getters', () => {
     const run = runAudit(PASSING_SPEC);
     const bundle = signRun(run);
