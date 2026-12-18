@@ -480,6 +480,29 @@ describe('validateProps (JSON Schema subset)', () => {
     );
   });
 
+  it('rejects non-enumerable accessor props on nested objects without invoking them', () => {
+    let reads = 0;
+    const nested: Record<string, unknown> = {};
+    Object.defineProperty(nested, 'danger', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return 'ok';
+      },
+    });
+    const schema: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        nested: { type: 'object', properties: { danger: { type: 'string' } } },
+      },
+    };
+    const issues = validateProps(schema, { nested } as unknown as JsonObject);
+    expect(reads).toBe(0);
+    expect(issues).toEqual([
+      expect.objectContaining({ path: 'nested.danger', keyword: 'type' }),
+    ]);
+  });
+
   it('fails closed on hostile schema descriptors without running getters', () => {
     let reads = 0;
     const propertiesGetter: Record<string, unknown> = { type: 'object' };

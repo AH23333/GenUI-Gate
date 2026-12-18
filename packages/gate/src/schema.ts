@@ -528,6 +528,12 @@ function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string
     }
   }
   for (const key of Object.getOwnPropertyNames(value)) {
+    const read = readOwnDataField(value, key);
+    if (read.kind === 'unreadable') {
+      issues.push({ path: `${path}.${key}`, keyword: 'type', message: 'value is not an own data property' });
+      continue;
+    }
+    if (read.kind === 'missing') continue;
     const childSchema = schemaChildSchema(properties, key);
     if (childSchema === undefined) {
       if (schemaAdditionalPropertiesFalse(schema)) {
@@ -535,7 +541,7 @@ function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string
       }
       continue;
     }
-    validateValue(childSchema, value[key] as JsonValue, `${path}.${key}`, issues, depth + 1);
+    validateValue(childSchema, read.value as JsonValue, `${path}.${key}`, issues, depth + 1);
   }
 }
 
