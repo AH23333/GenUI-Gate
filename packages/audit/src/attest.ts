@@ -3,7 +3,7 @@ import type { VerdictAttestation } from '@genui/attest';
 import { runAudit } from './analyze';
 import { snapshotAuditReport } from './report';
 import type { AuditRun } from './analyze';
-import type { PolicyEvaluator } from '@genui/gate';
+import type { GateResult, PolicyEvaluator } from '@genui/gate';
 import type { AuditReport, PolicyMeta } from './types';
 
 export const AUDIT_BUNDLE_FORMAT_VERSION = 1 as const;
@@ -206,23 +206,59 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
   };
 }
 
+function snapshotBuildRun(run: AuditRun): { report: AuditReport; gateResults: readonly GateResult[] } {
+  const reportField = readOptionField(run, 'report', 'build run');
+  if (!reportField.present) throw new RangeError('build run.report must be an own data property');
+  const gateResultsField = readOptionField(run, 'gateResults', 'build run');
+  if (!gateResultsField.present) throw new RangeError('build run.gateResults must be an own data property');
+  const gateResultsValue = gateResultsField.value;
+  if (gateResultsValue === null || typeof gateResultsValue !== 'object') {
+    throw new RangeError('build run.gateResults must be an array');
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(gateResultsValue);
+  } catch {
+    throw new RangeError('build run.gateResults must be an array');
+  }
+  if (!isArray) throw new RangeError('build run.gateResults must be an array');
+  const lengthField = readOptionField(gateResultsValue, 'length', 'build run.gateResults');
+  if (
+    !lengthField.present ||
+    typeof lengthField.value !== 'number' ||
+    !Number.isSafeInteger(lengthField.value) ||
+    lengthField.value < 0
+  ) {
+    throw new RangeError('build run.gateResults must have a readable length');
+  }
+  const gateResults: GateResult[] = [];
+  for (let index = 0; index < lengthField.value; index += 1) {
+    const item = readOptionField(gateResultsValue, String(index), 'build run.gateResults');
+    if (!item.present) throw new RangeError('build run.gateResults must contain own data items');
+    gateResults.push(item.value as GateResult);
+  }
+  return { report: snapshotAuditReport(reportField.value as AuditReport), gateResults };
+}
+
 export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): AuditAttestationBundle {
   const safeOptions = snapshotBuildOptions(options);
+  const safeRun = snapshotBuildRun(run);
   const entries: SurfaceAttestationEntry[] = [];
-  run.report.surfaces.forEach((surface, index) => {
-    const gateResult = run.gateResults[index];
-    if (surface.deleted || surface.irHash === undefined || gateResult === undefined) return;
+  for (let index = 0; index < safeRun.report.surfaces.length; index += 1) {
+    const surface = safeRun.report.surfaces[index]!;
+    const gateResult = safeRun.gateResults[index];
+    if (surface.deleted || surface.irHash === undefined || gateResult === undefined) continue;
     const attestation = signVerdict(gateResult, {
       gateVersion: safeOptions.gateVersion,
       privateKeyPem: safeOptions.privateKeyPem,
       ...(safeOptions.policyHash !== undefined ? { policyHash: safeOptions.policyHash } : {}),
     });
     entries.push({ surfaceId: surface.surfaceId, irHash: surface.irHash, attestation });
-  });
+  }
   return {
     formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
     gateVersion: safeOptions.gateVersion,
-    inputSha256: run.report.inputSha256,
+    inputSha256: safeRun.report.inputSha256,
     policyHash: safeOptions.policyHash ?? null,
     attestations: entries,
   };

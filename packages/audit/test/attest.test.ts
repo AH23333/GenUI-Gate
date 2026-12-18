@@ -389,7 +389,58 @@ describe('audit attestation bundles', () => {
     expect(reads).toBe(0);
     expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({ ok: true });
   });
-  it('snapshots the report in verifyBundleAgainstReport without running getters', () => {
+  it('snapshots the audit run in buildAuditBundle without running getters', () => {
+    const base = runAudit(PASSING_SPEC);
+    const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    let reads = 0;
+    for (const field of ['report', 'gateResults'] as const) {
+      const hostileRun = { ...base };
+      Object.defineProperty(hostileRun, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return base[field];
+        },
+      });
+      expect(() => buildAuditBundle(hostileRun, options)).toThrow(RangeError);
+    }
+    for (const field of ['inputSha256', 'surfaces'] as const) {
+      const hostileReport = structuredClone(base.report);
+      Object.defineProperty(hostileReport, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return base.report[field];
+        },
+      });
+      expect(() => buildAuditBundle({ ...base, report: hostileReport }, options)).toThrow(RangeError);
+    }
+    const hostileSurfaces = [...base.report.surfaces];
+    Object.defineProperty(hostileSurfaces, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.report.surfaces[0];
+      },
+    });
+    expect(() => buildAuditBundle({ ...base, report: { ...base.report, surfaces: hostileSurfaces } }, options)).toThrow(
+      RangeError,
+    );
+    const hostileGateResults = [...base.gateResults];
+    Object.defineProperty(hostileGateResults, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.gateResults[0];
+      },
+    });
+    expect(() => buildAuditBundle({ ...base, gateResults: hostileGateResults }, options)).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable(base, {});
+    revoke();
+    expect(() => buildAuditBundle(revoked as unknown as AuditRun, options)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(buildAuditBundle(base, options)).toEqual(signRun(base));
+  });  it('snapshots the report in verifyBundleAgainstReport without running getters', () => {
     const run = runAudit(PASSING_SPEC);
     const bundle = signRun(run);
     let reads = 0;
