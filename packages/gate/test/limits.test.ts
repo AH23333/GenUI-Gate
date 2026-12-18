@@ -1,4 +1,4 @@
-import type { IRNode } from '@genui/ir';
+import type { IRNode, JsonValue } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LIMITS, checkLimits } from '../src/limits';
 
@@ -89,6 +89,8 @@ describe('checkLimits', () => {
   });
 
   it('does not flag props at exactly the byte limit', () => {
+    // A prop value is measured on its own JSON size; a plain string contributes
+    // exactly its UTF-8 bytes.
     const node: IRNode = {
       id: 'a',
       type: 'Text',
@@ -96,6 +98,36 @@ describe('checkLimits', () => {
       slots: {},
     };
     expect(checkLimits(node, DEFAULT_LIMITS)).toEqual([]);
+    const over: IRNode = {
+      id: 'a',
+      type: 'Text',
+      props: { content: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes + 1) },
+      slots: {},
+    };
+    expect(checkLimits(over, DEFAULT_LIMITS)).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+  });
+
+  it('counts object keys and numeric arrays, closing the key/digit size bypass', () => {
+    // Long keys carry the payload: counting only string values weighed this as 0.
+    const longKeys: Record<string, JsonValue> = {};
+    for (let i = 0; i < 40; i += 1) longKeys[`k${i}-${'x'.repeat(500)}`] = 1;
+    const keyNode: IRNode = { id: 'a', type: 'Text', props: { blob: longKeys }, slots: {} };
+    expect(checkLimits(keyNode, DEFAULT_LIMITS)).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+
+    // A numeric array under the scan budget but far over the byte limit.
+    const numbers: number[] = [];
+    for (let i = 0; i < 4000; i += 1) numbers.push(123456789);
+    const numberNode: IRNode = { id: 'a', type: 'Text', props: { values: numbers }, slots: {} };
+    expect(checkLimits(numberNode, DEFAULT_LIMITS)).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+
+    // Small payloads are still under the limit after the accounting change.
+    const small: IRNode = {
+      id: 'a',
+      type: 'Text',
+      props: { ok: true, count: 42, nested: [null, { s: 'x' }] },
+      slots: {},
+    };
+    expect(checkLimits(small, DEFAULT_LIMITS)).toEqual([]);
   });
 
   it('measures nested array/object props by total string bytes', () => {

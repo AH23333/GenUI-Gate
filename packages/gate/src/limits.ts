@@ -19,6 +19,13 @@ const PROP_SCAN_BUDGET = 100_000;
 
 const encoder = new TextEncoder();
 
+/**
+ * JSON-serialized size of a prop subtree. Counts string bytes (UTF-8) *and*
+ * object keys and non-string scalars: keys and digit strings are attacker-
+ * controlled JSON too, so counting only string values let a payload like
+ * `{ ["k".repeat(4000)]: 1 }` or a 90k-element numeric array weigh 0 bytes and
+ * slip past maxPropBytes entirely (a silently disabled size limit).
+ */
 function propByteSize(value: JsonValue): number {
   let total = 0;
   let budget = PROP_SCAN_BUDGET;
@@ -30,7 +37,19 @@ function propByteSize(value: JsonValue): number {
       total += encoder.encode(current).length;
       continue;
     }
-    if (current === null || typeof current !== 'object') continue;
+    if (typeof current === 'number') {
+      total += String(current).length;
+      continue;
+    }
+    if (typeof current === 'boolean') {
+      total += current ? 4 : 5;
+      continue;
+    }
+    if (current === null) {
+      total += 4;
+      continue;
+    }
+    if (typeof current !== 'object') continue;
     let isArray: boolean;
     try {
       isArray = Array.isArray(current);
@@ -52,6 +71,8 @@ function propByteSize(value: JsonValue): number {
       // A single array larger than the whole scan budget cannot fit; fail closed
       // before pushing/visiting one stack entry per index (huge sparse arrays OOM).
       if (length > PROP_SCAN_BUDGET) return Number.POSITIVE_INFINITY;
+      // Structural bytes: brackets plus one comma per element separator.
+      total += 2 + Math.max(length - 1, 0);
       for (let i = length - 1; i >= 0; i--) {
         let descriptor: PropertyDescriptor | undefined;
         try {
@@ -70,9 +91,12 @@ function propByteSize(value: JsonValue): number {
     } catch {
       return Number.POSITIVE_INFINITY;
     }
+    // Structural bytes: braces plus each key's UTF-8 bytes, quotes and colon.
+    total += 2;
     for (let i = keys.length - 1; i >= 0; i--) {
       let descriptor: PropertyDescriptor | undefined;
       try {
+        total += encoder.encode(keys[i]!).length + 3;
         descriptor = Object.getOwnPropertyDescriptor(current, keys[i]!);
       } catch {
         return Number.POSITIVE_INFINITY;
