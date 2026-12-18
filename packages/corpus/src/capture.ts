@@ -63,8 +63,13 @@ export function isValidIsoDate(value: string): boolean {
  * filesystem (same slug rule as the loader: path separators become dashes).
  */
 export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'>): string {
-  const base = request.file.replace(/\.(json|jsonl)$/, '');
-  return request.group === undefined ? base : `${request.group}-${base}`;
+  if (request === null || typeof request !== 'object') {
+    throw new Error('capture: request must be an object');
+  }
+  const file = readOwnDataField(request, 'file', false) as string;
+  const group = readOwnDataField(request, 'group', true);
+  const base = file.replace(/\.(json|jsonl)$/, '');
+  return group === undefined ? base : `${group as string}-${base}`;
 }
 
 /**

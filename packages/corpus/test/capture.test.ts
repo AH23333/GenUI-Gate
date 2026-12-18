@@ -228,6 +228,34 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(Object.keys(revokedIo.files)).toEqual([]);
   });
 
+  it('reads captureSpecimenId fields via own data descriptors without running getters', () => {
+    let reads = 0;
+    const request: Record<string, unknown> = { file: 'agent-run.json', group: 'my-group' };
+    for (const field of ['file', 'group'] as const) {
+      const hostile: Record<string, unknown> = { ...request };
+      Object.defineProperty(hostile, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return request[field];
+        },
+      });
+      expect(() => captureSpecimenId(hostile as unknown as Pick<CaptureRequest, 'file' | 'group'>)).toThrow(
+        /own data property/,
+      );
+    }
+    const { proxy: revoked, revoke } = Proxy.revocable(request, {});
+    revoke();
+    expect(() => captureSpecimenId(revoked as unknown as Pick<CaptureRequest, 'file' | 'group'>)).toThrow(
+      /own data property/,
+    );
+    expect(reads).toBe(0);
+    expect(() => captureSpecimenId(null as unknown as Pick<CaptureRequest, 'file' | 'group'>)).toThrow(
+      /request must be an object/,
+    );
+    expect(captureSpecimenId({ file: 'agent-run.json' })).toBe('agent-run');
+    expect(captureSpecimenId(request as unknown as Pick<CaptureRequest, 'file' | 'group'>)).toBe('my-group-agent-run');
+  });
   it('leaves the corpus loadable when the specimen write fails after the sidecar', () => {
     const { io, files } = makeIo();
     const failing: CaptureIo = {
