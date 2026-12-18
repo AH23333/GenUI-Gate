@@ -117,18 +117,44 @@ function sameSurfaceState(a: SurfaceState, b: SurfaceState): boolean {
   );
 }
 
-function readOwnOption(options: object, key: string): unknown {
+function readOwnData(target: object, key: string, label: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {
-    descriptor = Object.getOwnPropertyDescriptor(options, key);
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
   } catch {
-    throw new RangeError(`options.${key} is not readable`);
+    throw new RangeError(`${label}.${key} is not readable`);
   }
   if (descriptor === undefined) return undefined;
   if (!('value' in descriptor)) {
-    throw new RangeError(`options.${key} must be an own data property`);
+    throw new RangeError(`${label}.${key} must be an own data property`);
   }
   return descriptor.value;
+}
+
+function readOwnOption(options: object, key: string): unknown {
+  return readOwnData(options, key, 'options');
+}
+
+const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as const;
+
+function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError('arbitration must be an object');
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('arbitration must be an object');
+  }
+  if (isArray) throw new RangeError('arbitration must be an object');
+  const copy: Record<string, unknown> = {};
+  for (const key of ARBITRATION_KEYS) {
+    const field = readOwnData(value, key, 'arbitration');
+    if (field !== undefined) copy[key] = field;
+  }
+  return copy as ArbitrationRequest;
 }
 
 type MethodLookup =
@@ -297,12 +323,16 @@ export class GateSurfaceController implements SurfaceController {
     if (typeof evaluate !== 'function') {
       throw new TypeError('evaluate must be a function');
     }
+    if (autoCommit !== undefined && typeof autoCommit !== 'boolean') {
+      throw new TypeError('autoCommit must be a boolean');
+    }
+    const safeArbitration = snapshotArbitration(arbitration);
     this.zone = zone;
     this.session = sessionProxy as unknown as ProposalSession;
     this.queue = snapshotQueue(queue === undefined ? new PendingFrameQueue() : (queue as PendingFrameQueue));
     this.evaluate = evaluate as (frame: JsonValue) => GateResult;
     this.autoCommit = autoCommit === true;
-    this.arbitration = arbitration as ArbitrationRequest | undefined;
+    this.arbitration = safeArbitration;
     this.state = this.computeState();
   }
 

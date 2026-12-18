@@ -80,6 +80,41 @@ describe('constructor', () => {
       new GateSurfaceController(Object.assign({}, base, { queue: undefined as unknown as PendingFrameQueue })),
     ).not.toThrow();
   });
+  it('validates arbitration and autoCommit options and snapshots arbitration', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    for (const bad of [null, 42, 'auto', []]) {
+      expect(() =>
+        new GateSurfaceController(Object.assign({}, base, { arbitration: bad as unknown as ArbitrationRequest })),
+      ).toThrow(RangeError);
+    }
+    for (const bad of ['yes', null, 1]) {
+      expect(() =>
+        new GateSurfaceController(Object.assign({}, base, { autoCommit: bad as unknown as boolean })),
+      ).toThrow(TypeError);
+    }
+    let reads = 0;
+    const hostile: Record<string, unknown> = {};
+    Object.defineProperty(hostile, 'platformPolicy', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'auto';
+      },
+    });
+    expect(() =>
+      new GateSurfaceController(Object.assign({}, base, { arbitration: hostile as unknown as ArbitrationRequest })),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const mutable: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
+    const controller = new GateSurfaceController(Object.assign({}, base, { arbitration: mutable }));
+    mutable.platformPolicy = 'user-confirm';
+    controller.ingestFrame(frame(1, 'pass'));
+    controller.processQueue();
+    expect(controller.getSnapshot().staged).not.toBeNull();
+    expect(controller.getSnapshot().staged?.confirmation).toBe('auto');
+  });
 
   it('reads options and session methods via descriptors without running getters', () => {
     let reads = 0;
