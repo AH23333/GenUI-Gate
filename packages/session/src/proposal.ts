@@ -146,13 +146,28 @@ export class ProposalSession {
   private nextSeq = 1;
 
   constructor(options: ProposalSessionOptions = {}) {
-    const ringSize = options.ringSize ?? DEFAULT_RING_SIZE;
+    if (options === null || typeof options !== 'object') {
+      throw new RangeError('ProposalSession options must be an object');
+    }
+    const ringRead = readOwnField(options, 'ringSize');
+    if (ringRead.kind === 'unreadable') {
+      throw new RangeError('options.ringSize must be an own data property');
+    }
+    const ringSize = (ringRead.kind === 'data' ? (ringRead.value as number | undefined) : undefined) ?? DEFAULT_RING_SIZE;
     if (!Number.isInteger(ringSize) || ringSize < 1) {
       throw new RangeError(`ringSize must be a positive integer, got ${ringSize}`);
     }
+    const onEventRead = readOwnField(options, 'onEvent');
+    if (onEventRead.kind === 'unreadable') {
+      throw new RangeError('options.onEvent must be an own data property');
+    }
+    const forensicRead = readOwnField(options, 'forensic');
+    if (forensicRead.kind === 'unreadable') {
+      throw new RangeError('options.forensic must be an own data property');
+    }
     this.ringSize = ringSize;
-    this.onEvent = options.onEvent;
-    this.forensic = options.forensic === true ? new TxLedger() : null;
+    this.onEvent = onEventRead.kind === 'data' ? (onEventRead.value as ProposalSessionOptions['onEvent']) : undefined;
+    this.forensic = forensicRead.kind === 'data' && forensicRead.value === true ? new TxLedger() : null;
   }
 
   /**

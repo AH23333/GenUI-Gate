@@ -92,6 +92,25 @@ describe('constructor', () => {
     expect(() => new SessionMetrics({ perfSampleEvery: 0 })).toThrow(RangeError);
     expect(() => new SessionMetrics({ perfSampleEvery: 2.5 })).toThrow(RangeError);
   });
+
+  it('reads constructor options via own data descriptors without running getters', () => {
+    let reads = 0;
+    const getterOptions: Record<string, unknown> = {};
+    Object.defineProperty(getterOptions, 'engagementThreshold', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 0.5;
+      },
+    });
+    expect(() => new SessionMetrics(getterOptions as SessionMetricsOptions)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => new SessionMetrics(revoked as SessionMetricsOptions)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(new SessionMetrics({ engagementThreshold: 0.5, maxEventLog: 5 })).toBeInstanceOf(SessionMetrics);
+  });
 });
 
 describe('交互分类（v2 §11.2，反 gaming：不采信 Agent 自评）', () => {

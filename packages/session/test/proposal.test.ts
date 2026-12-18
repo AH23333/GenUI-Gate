@@ -728,6 +728,47 @@ describe('zone 参数校验与 getZones', () => {
   });
 });
 
+describe('ProposalSession constructor hostile descriptors', () => {
+  it('reads options via own data descriptors without running getters', () => {
+    let reads = 0;
+    const ringGetter: Record<string, unknown> = {};
+    Object.defineProperty(ringGetter, 'ringSize', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 5;
+      },
+    });
+    expect(() => new ProposalSession(ringGetter as never)).toThrow(RangeError);
+
+    const eventGetter: Record<string, unknown> = { ringSize: 5 };
+    Object.defineProperty(eventGetter, 'onEvent', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return undefined;
+      },
+    });
+    expect(() => new ProposalSession(eventGetter as never)).toThrow(RangeError);
+
+    const forensicGetter: Record<string, unknown> = { ringSize: 5 };
+    Object.defineProperty(forensicGetter, 'forensic', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return false;
+      },
+    });
+    expect(() => new ProposalSession(forensicGetter as never)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => new ProposalSession(revoked as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(new ProposalSession({ ringSize: 2, forensic: true })).toBeInstanceOf(ProposalSession);
+  });
+});
+
 describe('commit options hostile descriptors', () => {
   it('reads confirmed/focusHint via own data descriptors without running getters', () => {
     const { session, events } = newSession();

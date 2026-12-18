@@ -199,6 +199,48 @@ function assertZone(zone: string): void {
   }
 }
 
+interface MetricsOwnField {
+  ok: boolean;
+  present: boolean;
+  value: unknown;
+}
+
+function readOwnOption(record: object, key: string): MetricsOwnField {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { ok: true, present: false, value: undefined };
+    if (!('value' in descriptor)) return { ok: false, present: true, value: undefined };
+    return { ok: true, present: true, value: descriptor.value };
+  } catch {
+    return { ok: false, present: true, value: undefined };
+  }
+}
+
+function snapshotMetricsOptions(options: SessionMetricsOptions): {
+  engagementThreshold: number;
+  rollbackThreshold: number;
+  maxEventLog: number;
+  perfSampleEvery: number;
+} {
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('SessionMetrics options must be an object');
+  }
+  const read = (key: string, fallback: number): number => {
+    const field = readOwnOption(options, key);
+    if (!field.ok) {
+      throw new RangeError(`${key} must be an own data property`);
+    }
+    const value = field.present ? field.value : undefined;
+    return (value as number | undefined) ?? fallback;
+  };
+  return {
+    engagementThreshold: read('engagementThreshold', 0.3),
+    rollbackThreshold: read('rollbackThreshold', 0.2),
+    maxEventLog: read('maxEventLog', 100),
+    perfSampleEvery: read('perfSampleEvery', 10),
+  };
+}
+
 const VERDICT_ACTIONS: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
 
 /** Snapshot an event once from own enumerable data descriptors (no getters / revoked proxies). */
@@ -267,10 +309,7 @@ export class SessionMetrics {
   private eventSeq = 0;
 
   constructor(options: SessionMetricsOptions = {}) {
-    const engagementThreshold = options.engagementThreshold ?? 0.3;
-    const rollbackThreshold = options.rollbackThreshold ?? 0.2;
-    const maxEventLog = options.maxEventLog ?? 100;
-    const perfSampleEvery = options.perfSampleEvery ?? 10;
+    const { engagementThreshold, rollbackThreshold, maxEventLog, perfSampleEvery } = snapshotMetricsOptions(options);
     for (const [name, value] of [
       ['engagementThreshold', engagementThreshold],
       ['rollbackThreshold', rollbackThreshold],
