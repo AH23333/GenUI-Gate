@@ -333,6 +333,43 @@ describe('compilePolicy', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects unsafe array length descriptors before iterating over entries', () => {
+    const proxy = new Proxy([] as unknown[], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'length') {
+          return {
+            value: Number.MAX_SAFE_INTEGER + 1,
+            writable: true,
+            enumerable: false,
+            configurable: false,
+          };
+        }
+        if (prop === '0') {
+          return {
+            get() {
+              throw new Error('index getter must not run');
+            },
+            enumerable: true,
+            configurable: true,
+          };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    let caught: unknown;
+    try {
+      compilePolicy({
+        baseline: [{ id: 'r', match: { props: { present: proxy } }, severity: 'info', action: 'pass', message: 'm' }],
+      } as unknown as PolicyDocument);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(PolicyCompileError);
+    const compileError = caught as PolicyCompileError;
+    expect(compileError.message).toContain('match.props.present could not be read safely');
+    expect(compileError.message).not.toContain('accessor');
+  });
+
   it('never coerces non-string enum values while formatting compile issues', () => {
     let reads = 0;
     const hostile: Record<PropertyKey, unknown> = {};

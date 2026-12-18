@@ -159,7 +159,7 @@ function snapshotArray(value: unknown): SnapshotResult<unknown[]> {
       descriptor === undefined ||
       !('value' in descriptor) ||
       typeof descriptor.value !== 'number' ||
-      !Number.isInteger(descriptor.value) ||
+      !Number.isSafeInteger(descriptor.value) ||
       descriptor.value < 0
     ) {
       return { ok: false, reason: 'hostile' };
