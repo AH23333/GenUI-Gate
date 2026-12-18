@@ -409,6 +409,38 @@ describe('validateProps (JSON Schema subset)', () => {
     ]);
   });
 
+  it('rejects non-enumerable unknown props at top level and nested objects when additionalProperties is false', () => {
+    const schema: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        a: { type: 'string' },
+        nested: {
+          type: 'object',
+          properties: { b: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    };
+    const hiddenTop: Record<string, unknown> = { a: 'ok', nested: { b: 'ok' } };
+    Object.defineProperty(hiddenTop, 'hiddenTop', { value: 1, enumerable: false });
+    expect(validateProps(schema, hiddenTop as unknown as JsonObject)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ keyword: 'additionalProperties', path: 'hiddenTop' }),
+      ]),
+    );
+    const hiddenNested: Record<string, unknown> = { a: 'ok', nested: {} };
+    Object.defineProperty(hiddenNested.nested as object, 'hiddenNested', {
+      value: 1,
+      enumerable: false,
+    });
+    expect(validateProps(schema, hiddenNested as unknown as JsonObject)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ keyword: 'additionalProperties', path: 'nested.hiddenNested' }),
+      ]),
+    );
+  });
+
   it('fails closed on hostile schema descriptors without running getters', () => {
     let reads = 0;
     const propertiesGetter: Record<string, unknown> = { type: 'object' };

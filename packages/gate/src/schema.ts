@@ -527,7 +527,7 @@ function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string
       issues.push({ path, keyword: 'required', message: `missing required property "${key}"` });
     }
   }
-  for (const key of Object.keys(value)) {
+  for (const key of Object.getOwnPropertyNames(value)) {
     const childSchema = schemaChildSchema(properties, key);
     if (childSchema === undefined) {
       if (schemaAdditionalPropertiesFalse(schema)) {
@@ -588,7 +588,7 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
     }
     let propKeys: string[];
     try {
-      propKeys = Object.keys(props);
+      propKeys = Object.getOwnPropertyNames(props);
     } catch {
       issues.push({ path: '', keyword: 'type', message: 'props keys are not readable' });
       return issues;
