@@ -202,6 +202,29 @@ export class ProposalSession {
     if (options === null || typeof options !== 'object') {
       throw new RangeError('ProposalSession options must be an object');
     }
+    let isArrayOptions = false;
+    try {
+      isArrayOptions = Array.isArray(options);
+    } catch {
+      throw new RangeError('ProposalSession options must be an object');
+    }
+    if (isArrayOptions) throw new RangeError('ProposalSession options must be an object');
+    let optionKeys: string[];
+    try {
+      optionKeys = Object.keys(options);
+    } catch {
+      throw new RangeError('ProposalSession options keys are not readable');
+    }
+    const knownOptionKeys = ['ringSize', 'onEvent', 'forensic'];
+    for (const key of optionKeys) {
+      // A typo in an option key (forensik vs forensic, ringSiz vs ringSize) must
+      // not be ignored: the forensic ledger would silently stay disabled.
+      if (!knownOptionKeys.includes(key)) {
+        throw new RangeError(
+          `ProposalSession options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`,
+        );
+      }
+    }
     const ringRead = readOwnField(options, 'ringSize');
     if (ringRead.kind === 'unreadable') {
       throw new RangeError('options.ringSize must be an own data property');

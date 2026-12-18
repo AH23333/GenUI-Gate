@@ -910,6 +910,14 @@ describe('ProposalSession constructor hostile descriptors', () => {
     expect(new ProposalSession({ forensic: undefined }).forensicLedger()).toBeNull();
     expect(new ProposalSession({ forensic: true }).forensicLedger()).toEqual([]);
   });
+
+  it('rejects unknown constructor options and array options', () => {
+    // "forensik" / "ringSiz" typos used to be ignored: the ledger stayed off
+    // (audit fail-open) or the ring silently kept its default size.
+    expect(() => new ProposalSession({ forensik: true } as never)).toThrow(RangeError);
+    expect(() => new ProposalSession({ ringSiz: 5 } as never)).toThrow(RangeError);
+    expect(() => new ProposalSession([] as never)).toThrow(RangeError);
+  });
 });
 
 describe('commit options hostile descriptors', () => {
