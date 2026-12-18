@@ -209,6 +209,12 @@ describe('RuleProposer.propose 校验（fail-loud，不静默降级）', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects non-enumerable unknown goal keys', () => {
+    const goal: Record<string, unknown> = { ruleId: 'blocked-deep-chain' };
+    Object.defineProperty(goal, 'parmas', { value: { label: 'Open now' }, enumerable: false });
+    expect(() => proposer.propose(goal as unknown as ProposerGoal)).toThrow(/unknown key "parmas"/);
+  });
+
   it('未知规则抛 RangeError', () => {
     expect(() => proposer.propose({ ruleId: 'no-such-rule' })).toThrow(/unknown rule/u);
   });

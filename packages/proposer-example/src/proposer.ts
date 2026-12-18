@@ -138,7 +138,7 @@ export class RuleProposer {
     }
     let goalKeys: string[];
     try {
-      goalKeys = Object.keys(goal);
+      goalKeys = Object.getOwnPropertyNames(goal);
     } catch {
       throw new TypeError('goal must be a readable object');
     }
