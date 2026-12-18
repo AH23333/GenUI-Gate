@@ -430,18 +430,23 @@ export class A2UISession {
       kind === 'deleteSurface' ||
       kind === 'callRendererFunction' ||
       kind === 'agentFunctionResponse';
-    let payload: unknown = rawPayload;
-    if (knownKind) {
-      const payloadSnapshot = snapshotPayload(rawPayload);
-      if (payloadSnapshot === null) {
-        this.issues.push({
-          code: 'invalid-message-payload',
-          message: `"${kind}" payload is not a JSON object`,
-        });
-        return;
-      }
-      payload = payloadSnapshot;
+    if (!knownKind) {
+      this.issues.push(
+        typeof kind === 'string' && kind.length > 0
+          ? { code: 'unknown-message-kind', message: `unknown message kind "${kind}"` }
+          : { code: 'invalid-message-payload', message: 'message.kind is missing or not a string' },
+      );
+      return;
     }
+    const payloadSnapshot = snapshotPayload(rawPayload);
+    if (payloadSnapshot === null) {
+      this.issues.push({
+        code: 'invalid-message-payload',
+        message: `"${kind}" payload is not a JSON object`,
+      });
+      return;
+    }
+    const payload: unknown = payloadSnapshot;
     const version = readOwnData(message, 'version');
     const messageIndex = readOwnData(message, 'messageIndex');
     const safeMessage: A2UIMessage = {

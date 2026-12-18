@@ -580,6 +580,31 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(reads).toBe(0);
   });
 
+  it('records issues for unknown or missing message kinds without touching payload getters', () => {
+    let reads = 0;
+    const payload: Record<string, unknown> = {};
+    Object.defineProperty(payload, 'surfaceId', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        throw new Error('payload getter must not run');
+      },
+    });
+    const session = new A2UISession();
+    expect(() => {
+      session.apply({ kind: 'bogus', payload } as unknown as A2UIMessage);
+      session.apply({} as unknown as A2UIMessage);
+      session.apply({ kind: 42, payload } as unknown as A2UIMessage);
+    }).not.toThrow();
+    expect(session.snapshot().issues.map((issue) => issue.code)).toEqual([
+      'unknown-message-kind',
+      'invalid-message-payload',
+      'invalid-message-payload',
+    ]);
+    expect(session.snapshot().surfaces).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
   it('records issues instead of throwing on hostile payloads and components arrays', () => {
     let reads = 0;
     const session = new A2UISession();
