@@ -124,7 +124,7 @@ function readArrayDescriptor(value: unknown): { readonly ok: boolean; readonly l
 function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
   let names: string[];
   try {
-    names = Object.keys(slots);
+    names = Object.getOwnPropertyNames(slots);
   } catch {
     return null;
   }

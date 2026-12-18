@@ -53,6 +53,19 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(order).toEqual(['label-s1', 'label-f1']);
   });
 
+  it('隐藏非枚举槽位仍被收集并渲染', () => {
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: [n('h1', 'Label', { text: 'hidden' })],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const tree = n('p1', 'Panel', {}, slots);
+    render(<IrView node={tree} catalog={catalog} />);
+    expect(screen.getByTestId('label-h1').textContent).toBe('hidden');
+  });
+
   it('catalog 缺失类型 → 跳过子树不崩溃（fail-closed，v2 §14）+ onSkip 审计 catalog-missing', () => {
     const tree = n('p1', 'Panel', {}, {
       default: [n('x1', 'Mystery'), n('l1', 'Label', { text: 'kept' })],
