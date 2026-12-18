@@ -478,6 +478,28 @@ describe('checkSchema (IR walk)', () => {
     const dag: IRNode = { id: 'root', type: 'Row', props: {}, slots: { default: [shared, shared] } };
     expect(checkSchema(dag, catalog)).toEqual([]);
   });
+
+  it('rejects array and non-plain slots records instead of treating them as empty', () => {
+    for (const slots of [[], new Date(), new Map()]) {
+      const malformed = {
+        id: 'r',
+        type: 'Text',
+        props: { content: 'ok' },
+        slots,
+      } as unknown as IRNode;
+      const violations = checkSchema(malformed, catalog);
+      expect(violations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ruleId: 'limits.unreadable-node',
+            severity: 'critical',
+            action: 'block',
+            nodePath: '<root>',
+          }),
+        ]),
+      );
+    }
+  });
 });
 
 describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
