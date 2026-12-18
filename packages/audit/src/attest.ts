@@ -504,6 +504,12 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
   const rawSpec = readOptionField(options, 'rawSpec', 'verify options');
   const policy = readOptionField(options, 'policy', 'verify options');
   const policyMeta = readOptionField(options, 'policyMeta', 'verify options');
+  if (rawSpec.present && rawSpec.value !== undefined && typeof rawSpec.value !== 'string') {
+    throw new RangeError('verify options.rawSpec must be a string');
+  }
+  if (policy.present && policy.value !== undefined && typeof policy.value !== 'function') {
+    throw new RangeError('verify options.policy must be a function');
+  }
   let safeMeta: PolicyMeta | undefined;
   if (policyMeta.present && policyMeta.value !== undefined) {
     const rawMeta = policyMeta.value;
