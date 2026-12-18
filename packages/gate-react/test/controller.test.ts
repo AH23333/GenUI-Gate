@@ -70,6 +70,17 @@ describe('constructor', () => {
     }
     expect(() => new GateSurfaceController(null as unknown as GateSurfaceOptions)).toThrow('options must be an object');
   });
+  it('rejects a null queue instead of silently creating a fresh one', () => {
+    const session = new ProposalSession();
+    const base: GateSurfaceOptions = { zone: 'main', session, evaluate: specEvaluate };
+    expect(() =>
+      new GateSurfaceController(Object.assign({}, base, { queue: null as unknown as PendingFrameQueue })),
+    ).toThrow(TypeError);
+    expect(() =>
+      new GateSurfaceController(Object.assign({}, base, { queue: undefined as unknown as PendingFrameQueue })),
+    ).not.toThrow();
+  });
+
   it('reads options and session methods via descriptors without running getters', () => {
     let reads = 0;
     const session = new ProposalSession();

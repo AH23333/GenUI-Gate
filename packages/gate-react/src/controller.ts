@@ -299,7 +299,7 @@ export class GateSurfaceController implements SurfaceController {
     }
     this.zone = zone;
     this.session = sessionProxy as unknown as ProposalSession;
-    this.queue = snapshotQueue((queue as PendingFrameQueue | null | undefined) ?? new PendingFrameQueue());
+    this.queue = snapshotQueue(queue === undefined ? new PendingFrameQueue() : (queue as PendingFrameQueue));
     this.evaluate = evaluate as (frame: JsonValue) => GateResult;
     this.autoCommit = autoCommit === true;
     this.arbitration = arbitration as ArbitrationRequest | undefined;
