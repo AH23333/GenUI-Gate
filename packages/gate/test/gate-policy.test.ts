@@ -365,6 +365,10 @@ describe('hostile policy evaluation results', () => {
       { ...validEntry, nodePath: null },
       { ...validEntry, message: 42 },
       { ...validEntry, shadowAction: 'nope' },
+      { ...validEntry, before: () => 1 },
+      { ...validEntry, after: Number.NaN },
+      { ...validEntry, before: new Date(0) },
+      { ...validEntry, after: { nested: () => 1 } },
     ];
     for (const entry of badEntries) {
       const result = gate(tree(), {

@@ -1,4 +1,5 @@
 import type { IRNode } from '@genui/ir';
+import { isJsonValue } from '@genui/ir';
 import { DEFAULT_BUDGETS, checkBudget, type Budgets } from './budget';
 import { applyFixes, type Fixer, type FixRequest } from './fix';
 import { DEFAULT_LIMITS, checkLimits, type Limits } from './limits';
@@ -249,6 +250,14 @@ function validateTraceEntrySnapshot(record: Record<string, unknown>, label: stri
     !ACTION_VALUES.includes(record.shadowAction as VerdictAction)
   ) {
     return `${label}.shadowAction must be a valid VerdictAction`;
+  }
+  // `before`/`after` are part of the TraceEntry JSON contract (v2 §6.3): a function,
+  // NaN or Date smuggled in by a host evaluator would make the gate trace
+  // non-serializable for every downstream consumer (audit JSON, MCP, devtools).
+  for (const key of ['before', 'after'] as const) {
+    if (Object.hasOwn(record, key) && record[key] !== undefined && !isJsonValue(record[key])) {
+      return `${label}.${key} must be a JSON value`;
+    }
   }
   return null;
 }
