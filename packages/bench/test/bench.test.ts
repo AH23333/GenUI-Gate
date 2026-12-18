@@ -486,4 +486,26 @@ describe('bench scoring hostile descriptors', () => {
     expect(report.tasksScored).toBe(1);
     expect(reads).toBe(0);
   });
+
+  it('scoreCorpus validates and snapshots submissions through Map internals', () => {
+    const original = CORPUS[0]!;
+    for (const bad of [null, undefined, {}, [], new Set()]) {
+      expect(() => scoreCorpus([original], bad as unknown as ReadonlyMap<string, readonly string[]>)).toThrow(
+        RangeError,
+      );
+    }
+    let reads = 0;
+    const map = new Map<string, readonly string[]>([[original.id, [original.referenceRepair]]]);
+    Object.defineProperty(map, 'get', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        throw new Error('get must not run');
+      },
+    });
+    const report = scoreCorpus([original], map);
+    expect(report.tasksScored).toBe(1);
+    expect(report.results[0]!.status).toBe('scored');
+    expect(reads).toBe(0);
+  });
 });

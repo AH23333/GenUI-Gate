@@ -381,6 +381,24 @@ function summarizeCategory(
  * 每个提交值是一轮数组（单轮提交就是长度 1 的数组）：
  * 终轮评分即任务评分；另聚合首轮通过率与轮次中位数（多轮口径）。
  */
+function snapshotSubmissions(submissions: unknown): ReadonlyMap<unknown, unknown> {
+  if (submissions === null || typeof submissions !== 'object') {
+    throw new RangeError('submissions must be a Map');
+  }
+  const copy = new Map<unknown, unknown>();
+  try {
+    const iterator = Map.prototype.entries.call(submissions) as IterableIterator<[unknown, unknown]>;
+    while (true) {
+      const next = iterator.next();
+      if (next.done === true) break;
+      copy.set(next.value[0], next.value[1]);
+    }
+  } catch {
+    throw new RangeError('submissions must be a Map');
+  }
+  return copy;
+}
+
 export function scoreCorpus(
   tasks: readonly BenchTask[],
   submissions: ReadonlyMap<string, readonly string[]>,
@@ -389,9 +407,10 @@ export function scoreCorpus(
   const scores: RepairScore[] = [];
   const seriesList: RepairSeries[] = [];
   const taskItems = snapshotArrayItems(tasks, 'bench tasks');
+  const submissionMap = snapshotSubmissions(submissions);
   for (const rawTask of taskItems) {
     const benchTask = snapshotBenchTask(rawTask);
-    const rawRounds = submissions.get(benchTask.id);
+    const rawRounds = submissionMap.get(benchTask.id);
     if (rawRounds === undefined) {
       results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });
       continue;
