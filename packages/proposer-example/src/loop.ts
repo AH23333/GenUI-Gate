@@ -67,7 +67,40 @@ const MESSAGE_KINDS: ReadonlySet<string> = new Set<string>([
 ]);
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  let isError = false;
+  try {
+    isError = error instanceof Error;
+  } catch {
+    isError = false;
+  }
+  if (isError) {
+    let current: object | null = error as object;
+    for (let depth = 0; current !== null && depth < 64; depth += 1) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(current, 'message');
+      } catch {
+        return 'Error';
+      }
+      if (descriptor !== undefined) {
+        return 'value' in descriptor && typeof descriptor.value === 'string' ? descriptor.value : 'Error';
+      }
+      try {
+        current = Object.getPrototypeOf(current);
+      } catch {
+        return 'Error';
+      }
+    }
+    return 'Error';
+  }
+  if (typeof error === 'string') return error;
+  if (error === null) return 'null';
+  if (error === undefined) return 'undefined';
+  if (typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint') {
+    return String(error);
+  }
+  if (typeof error === 'symbol') return error.toString();
+  return `<${typeof error}>`;
 }
 
 /** 帧结构校验（fail-closed）：规则产出必须是一条合法 A2UI 消息 */

@@ -183,6 +183,38 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
 });
 
 describe('stage 异常单帧隔离', () => {
+  it('hostile non-Error thrown by evaluate is quarantined without coercion', () => {
+    let reads = 0;
+    const hostile = {
+      toString() {
+        reads += 1;
+        throw new Error('toString must not run');
+      },
+      valueOf() {
+        reads += 1;
+        throw new Error('valueOf must not run');
+      },
+      [Symbol.toPrimitive]() {
+        reads += 1;
+        throw new Error('toPrimitive must not run');
+      },
+    };
+    const loop = createLoop({
+      gateOptions: {
+        policy: () => {
+          throw hostile;
+        },
+      },
+    });
+    const state = loop.propose(CREATE);
+    expect(state.denied).toEqual({ reason: 'gate-error', message: 'frame evaluation failed: <object>' });
+    expect(state.staged).toBeNull();
+    expect(state.applied).toBeNull();
+    expect(state.queueFrames).toBe(0);
+    expect(loop.adapterSnapshot().surfaces).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
   it('非法 arbitration 导致 stage 抛错时返回 denied gate-error 并回滚 adapter', () => {
     const loop = createLoop({
       arbitration: { userPreference: 'bogus' as unknown as 'user-confirm' },
