@@ -978,6 +978,20 @@ describe('commit options hostile descriptors', () => {
     expect(committed.proposal?.focusHint).toBe('ok');
   });
 
+  it('rejects non-boolean confirmed values instead of coercing them to false', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), {});
+    for (const bad of ['true', 1, {}, [], Symbol('yes'), new Boolean(true)]) {
+      expect(() => session.commit('z', { confirmed: bad as never })).toThrow(RangeError);
+    }
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(session.getApplied('z')).toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+    const empty = newSession();
+    expect(() => empty.session.commit('z', { confirmed: 'true' as never })).toThrow(RangeError);
+    expect(empty.events).toEqual([]);
+  });
+
   it('rejects non-string focusHint values before mutating session state', () => {
     const { session, events } = newSession();
     session.stage('z', mkGate(T1, 'pass'), {});

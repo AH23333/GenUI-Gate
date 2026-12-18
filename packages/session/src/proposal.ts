@@ -429,7 +429,11 @@ export class ProposalSession {
     if (confirmedRead.kind === 'unreadable') {
       throw new RangeError('commit options.confirmed must be an own data property');
     }
-    const confirmed = confirmedRead.kind === 'data' && confirmedRead.value === true;
+    const confirmedValue = confirmedRead.kind === 'data' ? confirmedRead.value : undefined;
+    if (confirmedValue !== undefined && typeof confirmedValue !== 'boolean') {
+      throw new RangeError('commit options.confirmed must be a boolean when provided');
+    }
+    const confirmed = confirmedValue === true;
     const focusRead = readOwnField(options, 'focusHint');
     if (focusRead.kind === 'unreadable') {
       throw new RangeError('commit options.focusHint must be an own data property');
