@@ -87,7 +87,10 @@ function propByteSize(value: JsonValue): number {
     }
     let keys: string[];
     try {
-      keys = Object.keys(current);
+      // Count every own string key, including non-enumerable ones: the gate
+      // already traverses hidden props, so skipping them here would let an
+      // oversized nested value bypass maxPropBytes.
+      keys = Object.getOwnPropertyNames(current);
     } catch {
       return Number.POSITIVE_INFINITY;
     }

@@ -150,6 +150,24 @@ describe('checkLimits', () => {
     expect(violations[0]).toMatchObject({ ruleId: 'limits.prop-size', action: 'block' });
   });
 
+  it('counts non-enumerable nested object keys toward the prop byte budget', () => {
+    const nested: Record<string, JsonValue> = {};
+    Object.defineProperty(nested, 'hidden', {
+      value: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes + 1),
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const node: IRNode = { id: 'a', type: 'Text', props: { config: nested }, slots: {} };
+    const violations = checkLimits(node, DEFAULT_LIMITS);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.prop-size',
+      action: 'block',
+      nodePath: '<root>.props.config',
+    });
+  });
+
   it('fails closed when a prop scan exceeds the budget (cyclic prop)', () => {
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
