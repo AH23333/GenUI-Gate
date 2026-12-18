@@ -269,7 +269,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
 
     let propKeys: string[];
     try {
-      propKeys = Object.keys(props);
+      propKeys = Object.getOwnPropertyNames(props);
     } catch {
       pushUnreadable(violations, path, `node props keys at ${path} are not readable`);
       continue;
@@ -300,7 +300,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
 
     let slotNames: string[];
     try {
-      slotNames = Object.keys(slots);
+      slotNames = Object.getOwnPropertyNames(slots);
     } catch {
       pushUnreadable(violations, path, `node slots keys at ${path} are not readable`);
       continue;

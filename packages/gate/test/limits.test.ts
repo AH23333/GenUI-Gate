@@ -330,4 +330,26 @@ describe('checkLimits', () => {
     Object.defineProperty(limits, 'maxNode', { value: 1, enumerable: false });
     expect(() => checkLimits(ir, limits as never)).toThrow(/unknown key "maxNode"/);
   });
+
+  it('checks non-enumerable prop and slot names against limits', () => {
+    const props: Record<string, JsonValue> = {};
+    Object.defineProperty(props, 'big', {
+      value: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes + 1),
+      enumerable: false,
+    });
+    const propIr = { id: 'root', type: 'Text', props, slots: {} } as IRNode;
+    const propViolations = checkLimits(propIr, DEFAULT_LIMITS);
+    expect(
+      propViolations.some((v) => v.ruleId === 'limits.prop-size' && v.nodePath === '<root>.props.big'),
+    ).toBe(true);
+
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: Array.from({ length: 65 }, (_, i) => leaf(`h${i}`)),
+      enumerable: false,
+    });
+    const slotIr = { id: 'root', type: 'Row', props: {}, slots } as IRNode;
+    const slotViolations = checkLimits(slotIr, DEFAULT_LIMITS);
+    expect(slotViolations.some((v) => v.ruleId === 'limits.children-count')).toBe(true);
+  });
 });
