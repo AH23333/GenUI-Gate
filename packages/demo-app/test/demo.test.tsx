@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ClosedLoop, createDemoRules, DEMO_SURFACE_ID } from '@genui/proposer-example';
 import type { IRNode } from '@genui/ir';
@@ -230,5 +230,153 @@ describe('demo catalog descriptor boundaries', () => {
     expect((revokedElement.props as Record<string, unknown>)['data-ir-id']).toBeUndefined();
     const nullElement = component({ node: null as unknown as IRNode });
     expect((nullElement.props as Record<string, unknown>)['data-ir-id']).toBeUndefined();
+  });
+});
+
+describe('DemoApp descriptor boundaries', () => {
+  it('reads props, bridge methods, state, and metrics via own descriptors without running getters', () => {
+    let reads = 0;
+    const loop = new ClosedLoop({ rules: createDemoRules(), surfaceId: DEMO_SURFACE_ID });
+    const realBridge = new LoopBridge(loop);
+    const hostileProps: Record<string, unknown> = {};
+    Object.defineProperty(hostileProps, 'bridge', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return realBridge;
+      },
+    });
+    expect(() => DemoApp(hostileProps as never)).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const baseMethods: Record<string, unknown> = {
+      subscribe: realBridge.subscribe,
+      getSnapshot: realBridge.getSnapshot,
+      confirm: realBridge.confirm,
+      abortPreview: realBridge.abortPreview,
+      getLoop: realBridge.getLoop,
+      propose: realBridge.propose,
+      lock: realBridge.lock,
+      unlock: realBridge.unlock,
+      revert: realBridge.revert,
+    };
+    for (const method of Object.keys(baseMethods)) {
+      const hostile: Record<string, unknown> = { ...baseMethods };
+      Object.defineProperty(hostile, method, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return baseMethods[method];
+        },
+      });
+      expect(() => DemoApp({ bridge: hostile as never }), method).toThrow(/own data/);
+    }
+    const revoked = Proxy.revocable(baseMethods, {});
+    revoked.revoke();
+    expect(() => DemoApp({ bridge: revoked.proxy as never })).toThrow(/own data/);
+    expect(() => DemoApp(null as never)).toThrow(/own data/);
+    expect(() => DemoApp({ bridge: null as never })).toThrow(/own data/);
+    expect(() => DemoApp({ bridge: { ...baseMethods, propose: 'nope' } as never })).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const baseState = { ...realBridge.getSnapshot() };
+    const makeBridge = (overrides: Record<string, unknown>): LoopBridge => {
+      const bridge: Record<string, unknown> = {
+        ...baseMethods,
+        subscribe: () => () => undefined,
+        getSnapshot: () => overrides['state'] ?? baseState,
+        getLoop: () => overrides['loop'],
+        ...overrides,
+      };
+      return bridge as unknown as LoopBridge;
+    };
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const hostileState: Record<string, unknown> = { ...baseState };
+      Object.defineProperty(hostileState, 'locked', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return false;
+        },
+      });
+      expect(() => render(<DemoApp bridge={makeBridge({ state: hostileState })} />)).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ state: null })} />)).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ state: { ...baseState, locked: 'no' } })} />)).toThrow(RangeError);
+
+      const loopWithMetricsGetter: Record<string, unknown> = {};
+      Object.defineProperty(loopWithMetricsGetter, 'metrics', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return loop.metrics;
+        },
+      });
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: loopWithMetricsGetter })} />)).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: null })} />)).toThrow(RangeError);
+      const loopWithRevokedMetrics = Proxy.revocable({}, {});
+      loopWithRevokedMetrics.revoke();
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: { metrics: loopWithRevokedMetrics.proxy } })} />)).toThrow(RangeError);
+      const hostileMetrics: Record<string, unknown> = {};
+      Object.defineProperty(hostileMetrics, 'snapshot', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return () => loop.metrics.snapshot();
+        },
+      });
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: { metrics: hostileMetrics } })} />)).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: { metrics: { snapshot: 'nope' } } })} />)).toThrow(RangeError);
+
+      const realMetrics = loop.metrics;
+      const realSnap = realMetrics.snapshot();
+      const makeMetricsLoop = (snapshotValue: unknown) => ({ metrics: { snapshot: () => snapshotValue } });
+      const hostileSnap: Record<string, unknown> = { ...realSnap };
+      Object.defineProperty(hostileSnap, 'global', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return realSnap.global;
+        },
+      });
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop(hostileSnap) })} />)).toThrow(RangeError);
+      const hostileGlobal: Record<string, unknown> = { ...realSnap.global };
+      Object.defineProperty(hostileGlobal, 'counts', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return realSnap.global.counts;
+        },
+      });
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop({ ...realSnap, global: hostileGlobal }) })} />)).toThrow(RangeError);
+      const hostileCounts: Record<string, unknown> = { ...realSnap.global.counts };
+      Object.defineProperty(hostileCounts, 'proposals', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return 0;
+        },
+      });
+      expect(() =>
+        render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop({ ...realSnap, global: { ...realSnap.global, counts: hostileCounts } }) })} />),
+      ).toThrow(RangeError);
+      const hostileRates: Record<string, unknown> = {};
+      Object.defineProperty(hostileRates, 'interactionRate', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return null;
+        },
+      });
+      expect(() =>
+        render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop({ ...realSnap, global: { ...realSnap.global, rates: hostileRates } }) })} />),
+      ).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop({ ...realSnap, global: null }) })} />)).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop({ ...realSnap, global: { ...realSnap.global, counts: { ...realSnap.global.counts, proposals: 'x' } } }) })} />)).toThrow(RangeError);
+      expect(() => render(<DemoApp bridge={makeBridge({ loop: makeMetricsLoop({ ...realSnap, global: { ...realSnap.global, rates: { interactionRate: Number.NaN } } }) })} />)).toThrow(RangeError);
+    } finally {
+      suppressed.mockRestore();
+    }
+    expect(reads).toBe(0);
   });
 });
