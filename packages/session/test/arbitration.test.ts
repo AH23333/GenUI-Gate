@@ -164,6 +164,14 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects non-enumerable unknown arbitration input keys', () => {
+    const hiddenInputs: Record<string, unknown> = { userLock: false };
+    Object.defineProperty(hiddenInputs, 'userPrefernce', { value: 'auto', enumerable: false });
+    expect(() =>
+      arbitrate(hiddenInputs as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(/unknown key "userPrefernce"/);
+  });
+
   it('rejects missing or non-boolean userLock instead of treating falsy values as unlocked', () => {
     expect(() =>
       arbitrate({} as unknown as Parameters<typeof arbitrate>[0]),

@@ -111,7 +111,7 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
   if (isArray) throw new RangeError('arbitration inputs must be an object');
   let inputKeys: string[];
   try {
-    inputKeys = Object.keys(inputs);
+    inputKeys = Object.getOwnPropertyNames(inputs);
   } catch {
     throw new RangeError('arbitration inputs must be a readable object');
   }
