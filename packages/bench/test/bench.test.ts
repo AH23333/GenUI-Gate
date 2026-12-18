@@ -394,6 +394,16 @@ describe('corpus task model', () => {
     expect(() => scoreCorpus([arrayTask], rounds)).toThrow(/bench task must be an object/);
   });
 
+  it('scoreRepair and scoreRepairSeries reject unknown task keys consistently with scoreCorpus', () => {
+    const original = CORPUS[0]!;
+    const typo = { ...original, expectedRuleId: original.expectedRuleIds } as unknown as BenchTask;
+    expect(() => scoreRepair(typo, original.referenceRepair)).toThrow(/unknown key "expectedRuleId"/);
+    expect(() => scoreRepairSeries(typo, [original.referenceRepair])).toThrow(/unknown key "expectedRuleId"/);
+    const arrayTask = Object.assign([], original) as unknown as BenchTask;
+    expect(() => scoreRepair(arrayTask, original.referenceRepair)).toThrow(/bench task must be an object/);
+    expect(() => scoreRepairSeries(arrayTask, [original.referenceRepair])).toThrow(/bench task must be an object/);
+  });
+
   it('scoring trusts labels: a clean submission vacuously fixes tampered labels (self-test guards corpus integrity)', () => {
     const original: BenchTask = CORPUS[0]!;
     const tampered: BenchTask = { ...original, expectedRuleIds: ['not-a-real-rule'] };

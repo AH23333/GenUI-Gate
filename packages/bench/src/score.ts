@@ -336,6 +336,7 @@ function scoreRepairResolved(
 }
 
 export function scoreRepair(task: BenchTask, submission: string): RepairScore {
+  assertKnownTaskKeys(task);
   const taskId = readTaskString(task, 'id');
   const expectedRuleIds = readTaskExpectedRuleIds(task);
   return scoreRepairResolved(taskId, expectedRuleIds, submission);
@@ -348,6 +349,7 @@ export function scoreRepair(task: BenchTask, submission: string): RepairScore {
  * 终轮评分即该任务的最终评分；roundsToPass = 首次通过的轮次。
  */
 export function scoreRepairSeries(task: BenchTask, submissions: readonly string[]): RepairSeries {
+  assertKnownTaskKeys(task);
   const taskId = readTaskString(task, 'id');
   const expectedRuleIds = readTaskExpectedRuleIds(task);
   const seedSpec = readTaskString(task, 'seedSpec');
