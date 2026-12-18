@@ -85,7 +85,7 @@ function readLimits(limits: unknown): SessionLimits {
   if (limitsIsArray) throw new RangeError('PendingFrameQueue options must be an object');
   let ownKeys: string[];
   try {
-    ownKeys = Object.keys(limits);
+    ownKeys = Object.getOwnPropertyNames(limits);
   } catch {
     throw new RangeError('PendingFrameQueue options keys are not readable');
   }

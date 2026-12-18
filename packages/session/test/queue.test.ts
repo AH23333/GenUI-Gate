@@ -122,6 +122,15 @@ describe('constructor validation', () => {
     );
   });
 
+  it('rejects non-enumerable unknown limit keys', () => {
+    const options: Record<string, unknown> = { maxQueueFrames: 1 };
+    Object.defineProperty(options, 'maxFrames', {
+      value: 2,
+      enumerable: false,
+    });
+    expect(() => new PendingFrameQueue(options as never)).toThrow(/unknown key "maxFrames"/);
+  });
+
   it('rejects array options instead of treating them as empty overrides', () => {
     expect(() => new PendingFrameQueue([] as never)).toThrow(RangeError);
     expect(() => new PendingFrameQueue(Object.assign([], { maxQueueFrames: 1 }) as never)).toThrow(RangeError);
