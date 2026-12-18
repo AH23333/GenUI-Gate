@@ -300,6 +300,9 @@ export class GateSurfaceController implements SurfaceController {
 
   /** 绑定箭头（SessionMetrics.onEvent 同款）：可直接传给 useSyncExternalStore */
   readonly subscribe = (listener: () => void): (() => void) => {
+    if (typeof listener !== 'function') {
+      throw new TypeError('listener must be a function');
+    }
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);

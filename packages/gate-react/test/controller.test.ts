@@ -667,6 +667,16 @@ describe('订阅', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it('rejects non-function listeners before they can poison notifications', () => {
+    const { controller } = wired();
+    expect(() => controller.subscribe(null as unknown as () => void)).toThrow(TypeError);
+    expect(() => controller.subscribe('listener' as unknown as () => void)).toThrow(TypeError);
+    const listener = vi.fn();
+    controller.subscribe(listener);
+    controller.ingestFrame(frame(1, 'pass'));
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('freezes snapshots and denied states so consumer mutation cannot poison state or notification', () => {
     const { controller } = wired();
     const listener = vi.fn();
