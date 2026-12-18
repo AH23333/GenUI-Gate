@@ -277,6 +277,9 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     for (const badSurface of badSurfaces) {
       rejects({ snapshot: snap, surface: badSurface });
     }
+    rejects({ snapshot: Object.assign([], snap) });
+    rejects({ snapshot: snap, surface: Object.assign([], SURFACE) });
+    rejects({ snapshot: snap, surface: { ...SURFACE, denied: Object.assign([], baseDenied) } });
     rejects({ snapshot: snap, eventLimit: '1' });
     rejects({ snapshot: { ...snap, eventLog: null } });
     rejects({ snapshot: { ...snap, eventLog: {} } });

@@ -229,10 +229,21 @@ function snapshotData(value: unknown, label: string, seen: Set<object>): unknown
   }
 }
 
+function assertNotArrayRecord(value: object, message: string): void {
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(message);
+  }
+  if (isArray) throw new RangeError(message);
+}
+
 function snapshotSurface(surface: unknown): SnapshotSurface {
   if (surface === null || typeof surface !== 'object') {
     throw new RangeError('devtools surface must be an object');
   }
+  assertNotArrayRecord(surface, 'devtools surface must be an object');
   const zone = readOwnDataField(surface, 'zone', 'devtools surface');
   if (typeof zone !== 'string') throw new RangeError('devtools surface.zone must be a string');
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
@@ -247,6 +258,7 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
   let denied: { readonly reason: string } | null = null;
   if (deniedRaw !== null) {
     if (typeof deniedRaw !== 'object') throw new RangeError('devtools surface.denied must be an object or null');
+    assertNotArrayRecord(deniedRaw, 'devtools surface.denied must be an object or null');
     const reason = readOwnDataField(deniedRaw, 'reason', 'devtools surface.denied');
     if (typeof reason !== 'string') throw new RangeError('devtools surface.denied.reason must be a string');
     denied = { reason };
@@ -269,6 +281,7 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   if (rawSnapshot === null || typeof rawSnapshot !== 'object') {
     throw new RangeError('devtools props.snapshot must be an object');
   }
+  assertNotArrayRecord(rawSnapshot, 'devtools props.snapshot must be an object');
   const rawLog = readOwnDataField(rawSnapshot, 'eventLog', 'devtools snapshot');
   const rawGlobal = readOwnDataField(rawSnapshot, 'global', 'devtools snapshot');
   const rawZones = readOwnDataField(rawSnapshot, 'zones', 'devtools snapshot');
