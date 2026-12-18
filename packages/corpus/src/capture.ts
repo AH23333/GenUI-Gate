@@ -66,6 +66,13 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   if (request === null || typeof request !== 'object') {
     throw new Error('capture: request must be an object');
   }
+  let requestIsArray = false;
+  try {
+    requestIsArray = Array.isArray(request);
+  } catch {
+    requestIsArray = false;
+  }
+  if (requestIsArray) throw new Error('capture: request must be an object');
   const file = readOwnDataField(request, 'file', false);
   if (typeof file !== 'string') {
     throw new Error('capture: file must be a string');
@@ -100,6 +107,13 @@ function snapshotCaptureIo(io: CaptureIo): CaptureIo {
   if (io === null || typeof io !== 'object') {
     throw new RangeError('capture: io must be an object');
   }
+  let ioIsArray = false;
+  try {
+    ioIsArray = Array.isArray(io);
+  } catch {
+    ioIsArray = false;
+  }
+  if (ioIsArray) throw new RangeError('capture: io must be an object');
   const readMethod = (key: 'read' | 'list' | 'exists' | 'write'): (...args: unknown[]) => unknown => {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -130,6 +144,13 @@ function snapshotCaptureRoots(roots: CorpusRoots): CorpusRoots {
   if (roots === null || typeof roots !== 'object') {
     throw new RangeError('capture: roots must be an object');
   }
+  let rootsIsArray = false;
+  try {
+    rootsIsArray = Array.isArray(roots);
+  } catch {
+    rootsIsArray = false;
+  }
+  if (rootsIsArray) throw new RangeError('capture: roots must be an object');
   const readRoot = (key: keyof CorpusRoots): string => {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -204,6 +225,13 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
   if (request === null || typeof request !== 'object') {
     throw new Error('capture: request must be an object');
   }
+  let requestIsArray = false;
+  try {
+    requestIsArray = Array.isArray(request);
+  } catch {
+    requestIsArray = false;
+  }
+  if (requestIsArray) throw new Error('capture: request must be an object');
   const raw = readOwnDataField(request, 'raw', false) as string;
   const file = readOwnDataField(request, 'file', false) as string;
   const group = readOwnDataField(request, 'group', true);

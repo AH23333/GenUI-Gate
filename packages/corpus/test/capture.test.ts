@@ -258,6 +258,23 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(Object.keys(revokedIo.files)).toEqual([]);
   });
 
+  it('rejects array requests instead of writing specimens from array objects', () => {
+    const { io, files } = makeIo();
+    const arrayRequest = Object.assign([], makeRequest()) as unknown as CaptureRequest;
+    expect(() => captureSpecimen(io, ROOTS, arrayRequest)).toThrow(/request must be an object/);
+    expect(Object.keys(files)).toEqual([]);
+    const arrayIdRequest = Object.assign([], { file: 'agent-run.json', group: 'my-group' }) as unknown as Pick<
+      CaptureRequest,
+      'file' | 'group'
+    >;
+    expect(() => captureSpecimenId(arrayIdRequest)).toThrow(/request must be an object/);
+    const arrayIo = Object.assign([], makeIo().io) as unknown as CaptureIo;
+    expect(() => captureSpecimen(arrayIo, ROOTS, makeRequest())).toThrow(/io must be an object/);
+    const arrayRoots = Object.assign([], ROOTS) as unknown as CorpusRoots;
+    expect(() => captureSpecimen(makeIo().io, arrayRoots, makeRequest())).toThrow(/roots must be an object/);
+    expect(captureSpecimenId(makeRequest())).toBe('agent-run');
+  });
+
   it('reads captureSpecimenId fields via own data descriptors without running getters', () => {
     let reads = 0;
     const request: Record<string, unknown> = { file: 'agent-run.json', group: 'my-group' };
