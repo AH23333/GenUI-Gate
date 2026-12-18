@@ -475,6 +475,16 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(gets).toBe(0);
     expect(t.out.join('')).toContain('OK: manifest matches the loaded corpus');
   });
+  it('rejects array-backed io, roots, and paths instead of accepting named properties', () => {
+    const base = makeIo();
+    const arrayIo = Object.assign([], base.io) as unknown as CliIo;
+    expect(() => runCorpusCli(arrayIo, ROOTS, PATHS, VERSION, ['list'])).toThrow(/io must be an object/);
+    const arrayRoots = Object.assign([], ROOTS) as unknown as CorpusRoots;
+    expect(() => runCorpusCli(base.io, arrayRoots, PATHS, VERSION, ['list'])).toThrow(/own data object/);
+    const arrayPaths = Object.assign([], PATHS) as unknown as CliPaths;
+    expect(() => runCorpusCli(base.io, ROOTS, arrayPaths, VERSION, ['list'])).toThrow(/own data object/);
+  });
+
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();

@@ -108,6 +108,15 @@ function snapshotCliIo(io: CliIo): CliIo {
   if (io === null || typeof io !== 'object') {
     throw new RangeError('corpus: io must be an object with own data methods');
   }
+  let isArrayIo = false;
+  try {
+    isArrayIo = Array.isArray(io);
+  } catch {
+    throw new RangeError('corpus: io must be an object with own data methods');
+  }
+  if (isArrayIo) {
+    throw new RangeError('corpus: io must be an object with own data methods');
+  }
   const readMethod = (key: keyof CliIo): ((...args: unknown[]) => unknown) => {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -144,6 +153,15 @@ function snapshotCliIo(io: CliIo): CliIo {
 
 function readOwnStringField(target: unknown, key: string, label: string): string {
   if (target === null || typeof target !== 'object') {
+    throw new RangeError(`${label} must be an own data object`);
+  }
+  let isArrayTarget = false;
+  try {
+    isArrayTarget = Array.isArray(target);
+  } catch {
+    throw new RangeError(`${label} must be an own data object`);
+  }
+  if (isArrayTarget) {
     throw new RangeError(`${label} must be an own data object`);
   }
   let descriptor: PropertyDescriptor | undefined;
