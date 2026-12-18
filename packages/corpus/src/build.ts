@@ -219,6 +219,8 @@ function toEntry(specimen: SnapshotSpecimen): CorpusManifestEntry {
   };
 }
 
+const MANIFEST_KEYS = ['version', 'specimenCount', 'specimens'] as const;
+
 const MANIFEST_ENTRY_KEYS = [
   'id',
   'group',
@@ -255,6 +257,7 @@ const MANIFEST_COUNT_KEYS = [
 ] as const;
 
 function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEntry {
+  assertKnownKeys(value, MANIFEST_ENTRY_KEYS, label);
   const copy: Record<string, unknown> = {};
   for (const key of MANIFEST_ENTRY_KEYS) {
     copy[key] = readOwnField(value, key, label);
@@ -277,6 +280,7 @@ function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEnt
 }
 
 function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
+  assertKnownKeys(manifest, MANIFEST_KEYS, 'corpus manifest');
   const version = readOwnField(manifest, 'version', 'corpus manifest');
   if (version !== 1) throw new RangeError('corpus manifest.version must be 1');
   const specimenCount = readOwnField(manifest, 'specimenCount', 'corpus manifest');

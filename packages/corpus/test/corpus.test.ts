@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { buildManifest, buildSite, renderManifestJson } from '../src/build';
 import type { CorpusIo, CorpusRoots } from '../src/load';
 import { loadCorpus } from '../src/load';
-import type { CorpusSpecimen } from '../src/types';
+import type { CorpusManifest, CorpusManifestEntry, CorpusSpecimen } from '../src/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const packageDir = join(here, '..');
@@ -261,6 +261,26 @@ describe('corpus manifest', () => {
       '{\n  "version": 1,\n  "specimenCount": 0,\n  "specimens": []\n}\n',
     );
   });
+
+  it('rejects unknown manifest and entry keys and array entries instead of dropping them', () => {
+    const manifest = buildManifest(specimens);
+    expect(() => renderManifestJson({ ...manifest, extra: true } as unknown as CorpusManifest)).toThrow(
+      /unknown key "extra"/,
+    );
+    const entry = manifest.specimens[0]!;
+    expect(() =>
+      renderManifestJson({
+        version: 1,
+        specimenCount: 1,
+        specimens: [{ ...entry, extra: true } as unknown as CorpusManifestEntry],
+      }),
+    ).toThrow(/unknown key "extra"/);
+    const arrayEntry = Object.assign([], entry) as unknown as CorpusManifestEntry;
+    expect(() =>
+      renderManifestJson({ version: 1, specimenCount: 1, specimens: [arrayEntry] }),
+    ).toThrow(/must be an object/);
+  });
+
   it('rejects manifests with malformed field types or inconsistent counts', () => {
     const manifest = buildManifest(specimens);
     const entry = manifest.specimens[0]!;
