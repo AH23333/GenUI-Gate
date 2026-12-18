@@ -299,6 +299,11 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       },
     );
     rejects({ snapshot: { ...snap, zones: [throwingKeys] } });
+    rejects({ snapshot: { ...snap, global: new Date() } });
+    rejects({ snapshot: { ...snap, zones: [new Map()] } });
+    rejects({ snapshot: { ...snap, eventLog: [new Set()] } });
+    const customProto = Object.create({ counts: snap.global.counts }) as Record<string, unknown>;
+    rejects({ snapshot: { ...snap, global: customProto } });
     const sparseLog: unknown[] = [];
     sparseLog.length = 1;
     rejects({ snapshot: { ...snap, eventLog: sparseLog } });

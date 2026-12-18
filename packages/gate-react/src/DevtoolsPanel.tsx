@@ -185,6 +185,17 @@ function snapshotData(value: unknown, label: string, seen: Set<object>): unknown
   } catch {
     throw new RangeError(`${label} must be plain data`);
   }
+  if (!isArray) {
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value as object);
+    } catch {
+      throw new RangeError(`${label} must be plain data`);
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError(`${label} must be plain data`);
+    }
+  }
   if (seen.has(value)) throw new RangeError(`${label} must not contain cycles`);
   seen.add(value);
   try {
