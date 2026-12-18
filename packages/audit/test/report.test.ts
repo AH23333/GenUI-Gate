@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { audit } from '../src/analyze';
+import { renderGithub } from '../src/github';
+import { renderHtml } from '../src/html';
 import { renderJson, renderText } from '../src/report';
 import type { AuditReport } from '../src/types';
 
@@ -154,5 +156,45 @@ describe('renderJson', () => {
 
   it('ends with a newline', () => {
     expect(renderJson(passingReport()).endsWith('\n')).toBe(true);
+  });
+});
+
+describe('renderers hostile report descriptors', () => {
+  it('rejects accessor-backed report fields without invoking getters', () => {
+    let reads = 0;
+    const clone = (): Record<string, unknown> =>
+      JSON.parse(JSON.stringify(passingReport())) as Record<string, unknown>;
+    const renderAll = (report: unknown, file = 'spec.json'): void => {
+      expect(() => renderJson(report as AuditReport)).toThrow(RangeError);
+      expect(() => renderText(report as AuditReport)).toThrow(RangeError);
+      expect(() => renderHtml(report as AuditReport)).toThrow(RangeError);
+      expect(() => renderGithub(report as AuditReport, file)).toThrow(RangeError);
+    };
+
+    const root = clone();
+    Object.defineProperty(root, 'inputSha256', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'sha';
+      },
+    });
+    renderAll(root);
+
+    const nested = clone();
+    const surface = (nested['surfaces'] as Record<string, unknown>[])[0]!;
+    Object.defineProperty(surface, 'surfaceId', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 's';
+      },
+    });
+    renderAll(nested);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    renderAll(revoked);
+    expect(reads).toBe(0);
   });
 });

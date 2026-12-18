@@ -1,13 +1,235 @@
 import type {
   A11yBaseline,
   AuditReport,
+  IssueGroup,
+  PolicyMeta,
   RuleHit,
+  RuleHitSample,
   SurfaceAudit,
 } from './types';
 
+function asObject(value: unknown, label: string): object {
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError(`${label} must be an object`);
+  }
+  return value;
+}
+
+function ownData(value: unknown, key: string, label: string): unknown {
+  const target = asObject(value, label);
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError(`${label}.${key} is not readable`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function ownOptional(value: unknown, key: string, label: string): unknown {
+  const target = asObject(value, label);
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError(`${label}.${key} is not readable`);
+  }
+  if (descriptor === undefined) return undefined;
+  if (!('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function asString(value: unknown, label: string): string {
+  if (typeof value !== 'string') throw new RangeError(`${label} must be a string`);
+  return value;
+}
+
+function asNumber(value: unknown, label: string): number {
+  if (typeof value !== 'number') throw new RangeError(`${label} must be a number`);
+  return value;
+}
+
+function asBoolean(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean') throw new RangeError(`${label} must be a boolean`);
+  return value;
+}
+
+function asArray(value: unknown, label: string): unknown[] {
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (!isArray) throw new RangeError(`${label} must be an array`);
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(value as object, 'length');
+  } catch {
+    throw new RangeError(`${label}.length is not readable`);
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    typeof lengthDescriptor.value !== 'number' ||
+    !Number.isSafeInteger(lengthDescriptor.value) ||
+    lengthDescriptor.value < 0
+  ) {
+    throw new RangeError(`${label}.length must be an own data property`);
+  }
+  const items: unknown[] = [];
+  for (let i = 0; i < lengthDescriptor.value; i += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value as object, String(i));
+    } catch {
+      throw new RangeError(`${label}[${i}] is not readable`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`${label}[${i}] must be an own data property`);
+    }
+    items.push(descriptor.value);
+  }
+  return items;
+}
+
+function stringField(value: unknown, key: string, label: string): string {
+  return asString(ownData(value, key, label), `${label}.${key}`);
+}
+
+function numberField(value: unknown, key: string, label: string): number {
+  return asNumber(ownData(value, key, label), `${label}.${key}`);
+}
+
+function booleanField(value: unknown, key: string, label: string): boolean {
+  return asBoolean(ownData(value, key, label), `${label}.${key}`);
+}
+
+function optionalStringField(value: unknown, key: string, label: string): string | undefined {
+  const raw = ownOptional(value, key, label);
+  if (raw === undefined) return undefined;
+  return asString(raw, `${label}.${key}`);
+}
+
+function optionalBooleanField(value: unknown, key: string, label: string): boolean | undefined {
+  const raw = ownOptional(value, key, label);
+  if (raw === undefined) return undefined;
+  return asBoolean(raw, `${label}.${key}`);
+}
+
+function arrayField(value: unknown, key: string, label: string): unknown[] {
+  return asArray(ownData(value, key, label), `${label}.${key}`);
+}
+
+function snapshotA11y(value: unknown, label: string): A11yBaseline {
+  return {
+    nodes: numberField(value, 'nodes', label),
+    withAccessibility: numberField(value, 'withAccessibility', label),
+    withLabel: numberField(value, 'withLabel', label),
+    withDescription: numberField(value, 'withDescription', label),
+    withLive: numberField(value, 'withLive', label),
+    withHidden: numberField(value, 'withHidden', label),
+  };
+}
+
+function snapshotPolicy(value: unknown, label: string): PolicyMeta {
+  return {
+    policyHash: stringField(value, 'policyHash', label),
+    ruleCount: numberField(value, 'ruleCount', label),
+  };
+}
+
+function snapshotSample(value: unknown, label: string): RuleHitSample {
+  return {
+    nodePath: stringField(value, 'nodePath', label),
+    message: stringField(value, 'message', label),
+  };
+}
+
+function snapshotRuleHit(value: unknown, label: string): RuleHit {
+  const shadow = optionalBooleanField(value, 'shadow', label);
+  const shadowAction = optionalStringField(value, 'shadowAction', label);
+  return {
+    ruleId: stringField(value, 'ruleId', label),
+    severity: stringField(value, 'severity', label) as RuleHit['severity'],
+    action: stringField(value, 'action', label) as RuleHit['action'],
+    count: numberField(value, 'count', label),
+    samples: arrayField(value, 'samples', label).map((sample, index) =>
+      snapshotSample(sample, `${label}.samples[${index}]`),
+    ),
+    ...(shadow !== undefined ? { shadow } : {}),
+    ...(shadowAction !== undefined ? { shadowAction: shadowAction as RuleHit['action'] } : {}),
+  };
+}
+
+function snapshotSurface(value: unknown, label: string): SurfaceAudit {
+  const catalogId = optionalStringField(value, 'catalogId', label);
+  const irHash = optionalStringField(value, 'irHash', label);
+  return {
+    surfaceId: stringField(value, 'surfaceId', label),
+    ...(catalogId !== undefined ? { catalogId } : {}),
+    deleted: booleanField(value, 'deleted', label),
+    componentCount: numberField(value, 'componentCount', label),
+    ...(irHash !== undefined ? { irHash } : {}),
+    nodeCount: numberField(value, 'nodeCount', label),
+    maxDepth: numberField(value, 'maxDepth', label),
+    verdict: stringField(value, 'verdict', label) as SurfaceAudit['verdict'],
+    blocked: booleanField(value, 'blocked', label),
+    ruleHits: arrayField(value, 'ruleHits', label).map((hit, index) =>
+      snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
+    ),
+    a11y: snapshotA11y(ownData(value, 'a11y', label), `${label}.a11y`),
+  };
+}
+
+function snapshotIssueGroup(value: unknown, label: string): IssueGroup {
+  return {
+    code: stringField(value, 'code', label) as IssueGroup['code'],
+    count: numberField(value, 'count', label),
+    samples: arrayField(value, 'samples', label).map((sample, index) =>
+      asString(sample, `${label}.samples[${index}]`),
+    ),
+  };
+}
+
+/**
+ * Descriptor-safe snapshot of a report: renderers consume only own data
+ * properties cloned into plain records, so hostile accessors/revoked proxies
+ * fail closed with RangeError and never run getters.
+ */
+export function snapshotAuditReport(report: AuditReport): AuditReport {
+  const label = 'audit report';
+  const policyRaw = ownOptional(report, 'policy', label);
+  const policy = policyRaw === undefined ? undefined : snapshotPolicy(policyRaw, 'audit report.policy');
+  return {
+    inputSha256: stringField(report, 'inputSha256', label),
+    inputBytes: numberField(report, 'inputBytes', label),
+    ...(policy !== undefined ? { policy } : {}),
+    surfaceCount: numberField(report, 'surfaceCount', label),
+    liveSurfaceCount: numberField(report, 'liveSurfaceCount', label),
+    blockedSurfaceCount: numberField(report, 'blockedSurfaceCount', label),
+    totalComponents: numberField(report, 'totalComponents', label),
+    totalNodes: numberField(report, 'totalNodes', label),
+    parseError: booleanField(report, 'parseError', label),
+    adapterIssueCount: numberField(report, 'adapterIssueCount', label),
+    adapterIssues: arrayField(report, 'adapterIssues', label).map((group, index) =>
+      snapshotIssueGroup(group, `audit report.adapterIssues[${index}]`),
+    ),
+    surfaces: arrayField(report, 'surfaces', label).map((surface, index) =>
+      snapshotSurface(surface, `audit report.surfaces[${index}]`),
+    ),
+  };
+}
+
 /** Machine-readable report (JSON-safe, deterministic field order; JSON.stringify escapes control chars). */
 export function renderJson(report: AuditReport): string {
-  return `${JSON.stringify(report, null, 2)}\n`;
+  const snapshot = snapshotAuditReport(report);
+  return `${JSON.stringify(snapshot, null, 2)}\n`;
 }
 
 /**
@@ -22,28 +244,29 @@ function safeText(value: string): string {
 
 /** Human-readable terminal report. No ANSI codes, no control characters, no timestamps. */
 export function renderText(report: AuditReport): string {
+  const snapshot = snapshotAuditReport(report);
   const lines: string[] = [];
   lines.push('GenUI Gate audit report');
   lines.push('=======================');
   lines.push('');
-  lines.push(`Input: ${report.inputBytes} bytes (sha256 ${safeText(report.inputSha256)})`);
-  if (report.policy !== undefined) {
+  lines.push(`Input: ${snapshot.inputBytes} bytes (sha256 ${safeText(snapshot.inputSha256)})`);
+  if (snapshot.policy !== undefined) {
     lines.push(
-      `Policy: ${report.policy.ruleCount} rules (policyHash ${safeText(report.policy.policyHash)})`,
+      `Policy: ${snapshot.policy.ruleCount} rules (policyHash ${safeText(snapshot.policy.policyHash)})`,
     );
   }
   lines.push('');
   lines.push(
-    `Surfaces: ${report.surfaceCount} (${report.liveSurfaceCount} live), ` +
-      `components: ${report.totalComponents}, nodes: ${report.totalNodes}`,
+    `Surfaces: ${snapshot.surfaceCount} (${snapshot.liveSurfaceCount} live), ` +
+      `components: ${snapshot.totalComponents}, nodes: ${snapshot.totalNodes}`,
   );
-  lines.push(`Adapter issues: ${report.adapterIssueCount}${report.parseError ? ' (parse errors present)' : ''}`);
+  lines.push(`Adapter issues: ${snapshot.adapterIssueCount}${snapshot.parseError ? ' (parse errors present)' : ''}`);
   lines.push('');
-  for (const surface of report.surfaces) {
+  for (const surface of snapshot.surfaces) {
     pushSurface(lines, surface);
   }
-  pushIssues(lines, report);
-  pushOverall(lines, report);
+  pushIssues(lines, snapshot);
+  pushOverall(lines, snapshot);
   return `${lines.join('\n')}\n`;
 }
 

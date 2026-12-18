@@ -1,3 +1,4 @@
+import { snapshotAuditReport } from './report';
 import type { AuditReport, RuleHit, SurfaceAudit } from './types';
 
 /**
@@ -76,15 +77,16 @@ function blockReasons(report: AuditReport): string[] {
  * matches annotations against the PR diff by this path).
  */
 export function renderGithub(report: AuditReport, file: string): string {
+  const snapshot = snapshotAuditReport(report);
   const lines: string[] = [];
-  const reasons = blockReasons(report);
+  const reasons = blockReasons(snapshot);
   if (reasons.length > 0) {
     lines.push(annotation('error', file, `BLOCK — ${reasons.join('; ')}`));
   }
-  for (const surface of report.surfaces) {
+  for (const surface of snapshot.surfaces) {
     surfaceAnnotations(lines, surface, file);
   }
-  for (const group of report.adapterIssues) {
+  for (const group of snapshot.adapterIssues) {
     const first = group.samples[0];
     const sampleSuffix = first !== undefined ? ` — ${first}` : '';
     lines.push(
