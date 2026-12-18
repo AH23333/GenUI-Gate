@@ -281,6 +281,8 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
   const surfaceCount = numberField(report, 'surfaceCount', label);
   const liveSurfaceCount = numberField(report, 'liveSurfaceCount', label);
   const blockedSurfaceCount = numberField(report, 'blockedSurfaceCount', label);
+  const totalComponents = numberField(report, 'totalComponents', label);
+  const totalNodes = numberField(report, 'totalNodes', label);
   const surfaces = arrayField(report, 'surfaces', label).map((surface, index) =>
     snapshotSurface(surface, `audit report.surfaces[${index}]`),
   );
@@ -298,6 +300,45 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
   if (blockedSurfaceCount > liveSurfaceCount) {
     throw new RangeError('audit report.blockedSurfaceCount cannot exceed liveSurfaceCount');
   }
+  // Every derived aggregate must match the per-surface rows: a hand-built
+  // report with blockedSurfaceCount=0 beside a blocked surface (or wrong
+  // live/component/node totals) otherwise renders PASS and passes exit-code
+  // checks that trust the aggregate fields.
+  let liveSurfaces = 0;
+  let blockedSurfaces = 0;
+  let summedComponents = 0;
+  let summedNodes = 0;
+  for (const surface of surfaces) {
+    if (surface.deleted && surface.blocked) {
+      throw new RangeError(
+        `audit report surface "${surface.surfaceId}" cannot be both deleted and blocked`,
+      );
+    }
+    if (!surface.deleted) liveSurfaces += 1;
+    if (surface.blocked) blockedSurfaces += 1;
+    summedComponents += surface.componentCount;
+    summedNodes += surface.nodeCount;
+  }
+  if (liveSurfaceCount !== liveSurfaces) {
+    throw new RangeError(
+      `audit report.liveSurfaceCount (${liveSurfaceCount}) must equal the non-deleted surface count (${liveSurfaces})`,
+    );
+  }
+  if (blockedSurfaceCount !== blockedSurfaces) {
+    throw new RangeError(
+      `audit report.blockedSurfaceCount (${blockedSurfaceCount}) must equal the blocked surface count (${blockedSurfaces})`,
+    );
+  }
+  if (totalComponents !== summedComponents && surfaces.length > 0) {
+    throw new RangeError(
+      `audit report.totalComponents (${totalComponents}) must equal the sum of surface componentCount (${summedComponents})`,
+    );
+  }
+  if (totalNodes !== summedNodes && surfaces.length > 0) {
+    throw new RangeError(
+      `audit report.totalNodes (${totalNodes}) must equal the sum of surface nodeCount (${summedNodes})`,
+    );
+  }
   return {
     inputSha256: stringField(report, 'inputSha256', label),
     inputBytes: numberField(report, 'inputBytes', label),
@@ -305,8 +346,8 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
     surfaceCount,
     liveSurfaceCount,
     blockedSurfaceCount,
-    totalComponents: numberField(report, 'totalComponents', label),
-    totalNodes: numberField(report, 'totalNodes', label),
+    totalComponents,
+    totalNodes,
     parseError: booleanField(report, 'parseError', label),
     adapterIssueCount: numberField(report, 'adapterIssueCount', label),
     adapterIssues: arrayField(report, 'adapterIssues', label).map((group, index) =>

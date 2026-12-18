@@ -264,6 +264,34 @@ describe('audit report numeric validation', () => {
     // consistent reports still render
     expect(renderJson(base)).toContain('"surfaceCount"');
   });
+
+  it('rejects live/blocked/component/node aggregates that contradict the surfaces', () => {
+    const base = passingReport();
+    expect(base.liveSurfaceCount).toBe(base.surfaceCount);
+    expect(base.blockedSurfaceCount).toBe(0);
+    expect(() => renderJson({ ...base, liveSurfaceCount: 0 })).toThrow(RangeError);
+    expect(() => renderJson({ ...base, blockedSurfaceCount: 1 })).toThrow(RangeError);
+    // A live surface flagged blocked while the aggregate says 0 is fail-open:
+    // auditExitCode trusts blockedSurfaceCount and would return PASS.
+    const blockedSurface = { ...base.surfaces[0]!, blocked: true };
+    expect(() =>
+      renderJson({ ...base, surfaces: [blockedSurface], blockedSurfaceCount: 0 } as AuditReport),
+    ).toThrow(RangeError);
+    const deleted = { ...base.surfaces[0]!, deleted: true, blocked: false };
+    expect(() =>
+      renderJson({ ...base, surfaces: [deleted], liveSurfaceCount: base.liveSurfaceCount } as AuditReport),
+    ).toThrow(RangeError);
+    expect(() =>
+      renderJson({
+        ...base,
+        surfaces: [{ ...deleted, blocked: true }],
+        liveSurfaceCount: 0,
+        blockedSurfaceCount: 0,
+      } as AuditReport),
+    ).toThrow(/deleted/);
+    expect(() => renderJson({ ...base, totalComponents: base.totalComponents + 1 })).toThrow(RangeError);
+    expect(() => renderJson({ ...base, totalNodes: base.totalNodes + 1 })).toThrow(RangeError);
+  });
 });
 
 describe('audit report key validation', () => {
