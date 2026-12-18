@@ -93,6 +93,39 @@ describe('constructor', () => {
     expect(() => new SessionMetrics({ perfSampleEvery: 2.5 })).toThrow(RangeError);
   });
 
+  it('rejects null, unsafe and hostile option values without coercion', () => {
+    let reads = 0;
+    const hostile = {
+      toString() {
+        reads += 1;
+        return 'x';
+      },
+      valueOf() {
+        reads += 1;
+        return 'x';
+      },
+      [Symbol.toPrimitive]() {
+        reads += 1;
+        return 'x';
+      },
+    };
+    const cases: Array<[keyof SessionMetricsOptions, unknown, RegExp]> = [
+      ['engagementThreshold', null, /engagementThreshold must be a number in \(0, 1\], got null/],
+      ['engagementThreshold', hostile, /engagementThreshold must be a number in \(0, 1\], got <object>/],
+      ['rollbackThreshold', '0.5', /rollbackThreshold must be a number in \(0, 1\], got "0.5"/],
+      ['maxEventLog', null, /maxEventLog must be a positive integer, got null/],
+      ['maxEventLog', Number.MAX_SAFE_INTEGER + 1, /maxEventLog must be a positive integer, got <number>/],
+      ['maxEventLog', hostile, /maxEventLog must be a positive integer, got <object>/],
+      ['perfSampleEvery', 2.5, /perfSampleEvery must be a positive integer, got <number>/],
+      ['perfSampleEvery', hostile, /perfSampleEvery must be a positive integer, got <object>/],
+    ];
+    for (const [key, value, pattern] of cases) {
+      expect(() => new SessionMetrics({ [key]: value } as SessionMetricsOptions), key).toThrow(pattern);
+    }
+    expect(reads).toBe(0);
+    expect(new SessionMetrics({ maxEventLog: undefined })).toBeInstanceOf(SessionMetrics);
+  });
+
   it('reads constructor options via own data descriptors without running getters', () => {
     let reads = 0;
     const getterOptions: Record<string, unknown> = {};
@@ -651,6 +684,46 @@ describe('zone 校验与快照形状', () => {
     const revoked = Proxy.revocable({ kind: 'zone-unlocked', zone: 'z' }, {});
     revoked.revoke();
     expect(() => metrics.onEvent(revoked.proxy as SessionEvent)).toThrow(RangeError);
+    expect(metrics.snapshot()).toEqual(before);
+  });
+
+  it('rejects hostile event field values without coercing them in error messages', () => {
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    let reads = 0;
+    const hostile = {
+      toString() {
+        reads += 1;
+        return 'x';
+      },
+      valueOf() {
+        reads += 1;
+        return 'x';
+      },
+      [Symbol.toPrimitive]() {
+        reads += 1;
+        return 'x';
+      },
+    };
+    const cases: Array<[unknown, RegExp]> = [
+      [
+        { kind: 'reverted', zone: 'z', restoredProposalId: 'p', revertedProposalId: 'p', steps: hostile, cancelledInflight: 0 },
+        /steps must be a positive integer, got <object>/,
+      ],
+      [
+        { kind: 'staged', zone: 'z', proposalId: 'p', seq: 1, verdict: hostile },
+        /verdict must be a VerdictAction, got <object>/,
+      ],
+      [
+        { kind: 'stage-denied', zone: 'z', seq: 1, reason: hostile },
+        /reason must be "blocked" or "user-lock", got <object>/,
+      ],
+      [{ kind: hostile, zone: 'z' }, /unknown SessionEvent kind: <object>/],
+    ];
+    for (const [event, pattern] of cases) {
+      expect(() => metrics.onEvent(event as SessionEvent), String(pattern)).toThrow(pattern);
+    }
+    expect(reads).toBe(0);
     expect(metrics.snapshot()).toEqual(before);
   });
 

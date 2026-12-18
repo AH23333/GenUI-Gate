@@ -230,8 +230,8 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
     if (!field.ok) {
       throw new RangeError(`${key} must be an own data property`);
     }
-    const value = field.present ? field.value : undefined;
-    return (value as number | undefined) ?? fallback;
+    const value = field.present && field.value !== undefined ? field.value : undefined;
+    return (value === undefined ? fallback : value) as number;
   };
   return {
     engagementThreshold: read('engagementThreshold', 0.3),
@@ -282,9 +282,16 @@ function snapshotEvent(value: unknown): SessionEvent {
   return copy as unknown as SessionEvent;
 }
 
+function describeInvalidValue(value: unknown): string {
+  if (typeof value === 'string') return `"${value}"`;
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  return `<${typeof value}>`;
+}
+
 function assertPositiveSteps(steps: unknown): void {
   if (typeof steps !== 'number' || !Number.isSafeInteger(steps) || steps < 1) {
-    throw new RangeError(`event.steps must be a positive integer, got ${String(steps)}`);
+    throw new RangeError(`event.steps must be a positive integer, got ${describeInvalidValue(steps)}`);
   }
 }
 
@@ -338,16 +345,16 @@ export class SessionMetrics {
       ['engagementThreshold', engagementThreshold],
       ['rollbackThreshold', rollbackThreshold],
     ] as Array<[string, number]>) {
-      if (typeof value !== 'number' || Number.isNaN(value) || value <= 0 || value > 1) {
-        throw new RangeError(`${name} must be a number in (0, 1], got ${value}`);
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1) {
+        throw new RangeError(`${name} must be a number in (0, 1], got ${describeInvalidValue(value)}`);
       }
     }
     for (const [name, value] of [
       ['maxEventLog', maxEventLog],
       ['perfSampleEvery', perfSampleEvery],
     ] as Array<[string, number]>) {
-      if (!Number.isInteger(value) || value < 1) {
-        throw new RangeError(`${name} must be a positive integer, got ${value}`);
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+        throw new RangeError(`${name} must be a positive integer, got ${describeInvalidValue(value)}`);
       }
     }
     this.engagementThreshold = engagementThreshold;
@@ -367,13 +374,13 @@ export class SessionMetrics {
         assertEventString('proposalId', event.proposalId);
         assertEventInteger('seq', event.seq);
         if (!VERDICT_ACTIONS.includes(event.verdict)) {
-          throw new RangeError(`event.verdict must be a VerdictAction, got ${String(event.verdict)}`);
+          throw new RangeError(`event.verdict must be a VerdictAction, got ${describeInvalidValue(event.verdict)}`);
         }
         break;
       case 'stage-denied':
         assertEventInteger('seq', event.seq);
         if (event.reason !== 'blocked' && event.reason !== 'user-lock') {
-          throw new RangeError(`event.reason must be "blocked" or "user-lock", got ${String(event.reason)}`);
+          throw new RangeError(`event.reason must be "blocked" or "user-lock", got ${describeInvalidValue(event.reason)}`);
         }
         break;
       case 'staged-aborted':
@@ -408,7 +415,7 @@ export class SessionMetrics {
       case 'zone-unlocked':
         break;
       default:
-        throw new RangeError(`unknown SessionEvent kind: ${String((event as { kind?: unknown }).kind)}`);
+        throw new RangeError(`unknown SessionEvent kind: ${describeInvalidValue((event as { kind?: unknown }).kind)}`);
     }
     switch (event.kind) {
       case 'staged': {
@@ -509,7 +516,7 @@ export class SessionMetrics {
       throw new RangeError('label must be a non-empty string');
     }
     if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) {
-      throw new RangeError(`ms must be a finite number >= 0, got ${ms}`);
+      throw new RangeError(`ms must be a finite number >= 0, got ${describeInvalidValue(ms)}`);
     }
     let p = this.perf.get(label);
     if (p === undefined) {
