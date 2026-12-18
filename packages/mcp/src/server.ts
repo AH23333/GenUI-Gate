@@ -139,10 +139,14 @@ function snapshotDeps(deps: unknown): McpServerDeps | null {
   const serverVersion = read('serverVersion');
   if (!serverVersion.ok || typeof serverVersion.value !== 'string') return null;
   const maxSpecBytes = read('maxSpecBytes');
+  // A non-positive or non-integer limit either rejects every call ("over the 0
+  // byte limit") or, at 1e21, makes `bytes > maxSpecBytes` always false and
+  // silently disables the size guard — fail closed on the deps instead.
   if (
     !maxSpecBytes.ok ||
     typeof maxSpecBytes.value !== 'number' ||
-    !Number.isFinite(maxSpecBytes.value)
+    !Number.isSafeInteger(maxSpecBytes.value) ||
+    maxSpecBytes.value <= 0
   ) {
     return null;
   }

@@ -978,3 +978,44 @@ describe('handleMcpLine: hostile server deps descriptors', () => {
     expect(ok.id).toBe(35);
   });
 });
+
+describe('handleMcpLine: maxSpecBytes deps validation', () => {
+  const bigSpec = '"' + 'x'.repeat(64) + '"';
+
+  it('rejects non-positive or non-integer maxSpecBytes instead of disabling the size guard', () => {
+    // 1e21 makes `bytes > maxSpecBytes` always false (limit inert); 0/negative
+    // reject every call with a misleading "over the 0 byte limit" message.
+    for (const bad of [0, -1, 0.5, 1e21, Number.POSITIVE_INFINITY, Number.NaN]) {
+      const deps: McpServerDeps = { ...realDeps, maxSpecBytes: bad };
+      const response = expectError(
+        send(
+          {
+            jsonrpc: '2.0',
+            id: 60,
+            method: 'tools/call',
+            params: { name: TOOL_NAME, arguments: { spec: bigSpec } },
+          },
+          deps,
+        ),
+      );
+      expect(response.error.code).toBe(-32603);
+    }
+  });
+
+  it('still enforces a valid tiny limit with -32602', () => {
+    const deps: McpServerDeps = { ...realDeps, maxSpecBytes: 8 };
+    const response = expectError(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 61,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: bigSpec } },
+        },
+        deps,
+      ),
+    );
+    expect(response.error.code).toBe(-32602);
+    expect(response.error.message).toContain('over the 8 byte limit');
+  });
+});
