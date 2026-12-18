@@ -168,4 +168,23 @@ describe('catalog rendering', () => {
       ).toThrow(RangeError);
     }
   });
+
+  it('rejects unknown meta keys and array meta instead of accepting them', () => {
+    const { catalog } = generateFromSource(CORE);
+    // An array carrying both fields used to pass the descriptor reads, and an
+    // extra misspelled meta key was silently dropped from the rendered header.
+    expect(() =>
+      renderCatalogModule(
+        catalog,
+        { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME, source: 'typo' } as unknown as {
+          sourceLabel: string;
+          mapName: string;
+        },
+      ),
+    ).toThrow(RangeError);
+    const arrayMeta = Object.assign([], { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME });
+    expect(() =>
+      renderCatalogModule(catalog, arrayMeta as unknown as { sourceLabel: string; mapName: string }),
+    ).toThrow(RangeError);
+  });
 });
