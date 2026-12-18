@@ -319,6 +319,34 @@ describe('audit report numeric validation', () => {
     expect(() => renderGithub(forged, 'spec.json')).toThrow(/parseError/);
     expect(renderJson(parseErrorReport())).toContain('"parseError": true');
   });
+
+  it('rejects a11y baseline counts that contradict nodeCount or accessibility totals', () => {
+    const base = passingReport();
+    const surface = base.surfaces[0]!;
+    expect(surface.a11y.nodes).toBe(surface.nodeCount);
+    const mutateA11y = (change: (a11y: AuditReport['surfaces'][number]['a11y']) => void): AuditReport => {
+      const copy = JSON.parse(JSON.stringify(base)) as AuditReport;
+      change(copy.surfaces[0]!.a11y);
+      return copy;
+    };
+    const nodeMismatch = mutateA11y((a11y) => {
+      a11y.nodes = surface.nodeCount + 1;
+    });
+    expect(() => renderJson(nodeMismatch)).toThrow(/a11y/);
+    expect(() => renderText(nodeMismatch)).toThrow(/a11y/);
+    expect(() => renderHtml(nodeMismatch)).toThrow(/a11y/);
+    expect(() => renderGithub(nodeMismatch, 'spec.json')).toThrow(/a11y/);
+    const tooManyAccessible = mutateA11y((a11y) => {
+      a11y.withAccessibility = surface.nodeCount + 1;
+    });
+    expect(() => renderJson(tooManyAccessible)).toThrow(/a11y/);
+    for (const key of ['withLabel', 'withDescription', 'withLive', 'withHidden'] as const) {
+      const overSubtotal = mutateA11y((a11y) => {
+        a11y[key] = surface.a11y.withAccessibility + 1;
+      });
+      expect(() => renderJson(overSubtotal)).toThrow(/a11y/);
+    }
+  });
 });
 
 describe('audit report key validation', () => {

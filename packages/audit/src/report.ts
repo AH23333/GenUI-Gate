@@ -240,20 +240,39 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
   assertKnownKeys(value, SURFACE_KEYS, label);
   const catalogId = optionalStringField(value, 'catalogId', label);
   const irHash = optionalStringField(value, 'irHash', label);
+  const nodeCount = numberField(value, 'nodeCount', label);
+  const a11y = snapshotA11y(ownData(value, 'a11y', label), `${label}.a11y`);
+  if (a11y.nodes !== nodeCount) {
+    throw new RangeError(
+      `${label}.a11y.nodes (${a11y.nodes}) must equal nodeCount (${nodeCount})`,
+    );
+  }
+  if (a11y.withAccessibility > a11y.nodes) {
+    throw new RangeError(
+      `${label}.a11y.withAccessibility (${a11y.withAccessibility}) cannot exceed a11y.nodes (${a11y.nodes})`,
+    );
+  }
+  for (const key of ['withLabel', 'withDescription', 'withLive', 'withHidden'] as const) {
+    if (a11y[key] > a11y.withAccessibility) {
+      throw new RangeError(
+        `${label}.a11y.${key} (${a11y[key]}) cannot exceed a11y.withAccessibility (${a11y.withAccessibility})`,
+      );
+    }
+  }
   return {
     surfaceId: stringField(value, 'surfaceId', label),
     ...(catalogId !== undefined ? { catalogId } : {}),
     deleted: booleanField(value, 'deleted', label),
     componentCount: numberField(value, 'componentCount', label),
     ...(irHash !== undefined ? { irHash } : {}),
-    nodeCount: numberField(value, 'nodeCount', label),
+    nodeCount,
     maxDepth: numberField(value, 'maxDepth', label),
     verdict: stringField(value, 'verdict', label) as SurfaceAudit['verdict'],
     blocked: booleanField(value, 'blocked', label),
     ruleHits: arrayField(value, 'ruleHits', label).map((hit, index) =>
       snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
     ),
-    a11y: snapshotA11y(ownData(value, 'a11y', label), `${label}.a11y`),
+    a11y,
   };
 }
 
