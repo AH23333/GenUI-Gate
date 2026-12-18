@@ -718,6 +718,36 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     ]);
   });
 
+  it('records unexpected-envelope-key for unknown message envelope keys instead of dropping them', () => {
+    let reads = 0;
+    const session = new A2UISession();
+    const extra: Record<string, unknown> = {
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+    };
+    Object.defineProperty(extra, 'versoin', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '1.0';
+      },
+    });
+    expect(() => session.apply(extra as unknown as A2UIMessage)).not.toThrow();
+    const snapshot = session.snapshot();
+    expect(snapshot.surfaces).toEqual([]);
+    expect(snapshot.issues).toEqual([
+      { code: 'unexpected-envelope-key', message: 'message carries unexpected key "versoin"' },
+    ]);
+    expect(reads).toBe(0);
+    session.apply({
+      kind: 'createSurface',
+      payload: { surfaceId: 'ok', components: [{ id: 'root', component: 'Text' }] },
+      version: '1.0',
+      messageIndex: 0,
+    });
+    expect(session.snapshot().surfaces.map((surface) => surface.surfaceId)).toEqual(['ok']);
+  });
+
   it('reports revoked proxy createSurface dataModel as invalid-data-model without throwing', () => {
     const revocable = Proxy.revocable({ user: 'Ada' }, {});
     revocable.revoke();

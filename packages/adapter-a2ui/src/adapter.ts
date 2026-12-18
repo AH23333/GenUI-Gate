@@ -421,6 +421,27 @@ export class A2UISession {
       });
       return;
     }
+    let messageKeys: string[];
+    try {
+      messageKeys = Object.keys(message);
+    } catch {
+      this.issues.push({
+        code: 'invalid-message-payload',
+        message: 'message keys are not readable',
+      });
+      return;
+    }
+    for (const key of messageKeys) {
+      // A misspelled envelope key (versoin) used to be dropped silently;
+      // parseA2UISpec already flags it as unexpected-envelope-key.
+      if (key !== 'kind' && key !== 'payload' && key !== 'version' && key !== 'messageIndex') {
+        this.issues.push({
+          code: 'unexpected-envelope-key',
+          message: `message carries unexpected key "${key}"`,
+        });
+        return;
+      }
+    }
     const kind = readOwnData(message, 'kind');
     const rawPayload = readOwnData(message, 'payload');
     const knownKind =
