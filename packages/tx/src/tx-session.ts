@@ -424,7 +424,7 @@ export class TxSession {
     if (isArrayOptions) throw new RangeError('TxSession options must be an object');
     let optionKeys: string[];
     try {
-      optionKeys = Object.keys(options);
+      optionKeys = Object.getOwnPropertyNames(options);
     } catch {
       throw new RangeError('TxSession options keys are not readable');
     }

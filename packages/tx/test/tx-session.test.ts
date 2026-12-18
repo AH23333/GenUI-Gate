@@ -1544,6 +1544,12 @@ describe('TxSession exposed staged units are immutable snapshots', () => {
     expect(spies.rollbackEvidence[0]).toEqual({ nested: { ok: true } });
     expect(verifyChain(session.getLedger().getEntries())).toEqual({ ok: true, firstBrokenIndex: null });
   });
+it('rejects non-enumerable unknown constructor option keys', () => {
+    const ledger = new TxLedger();
+    const hiddenOptions = { ledger } as Record<string, unknown>;
+    Object.defineProperty(hiddenOptions, 'ledgr', { value: new TxLedger(), enumerable: false });
+    expect(() => new TxSession(hiddenOptions as unknown as { ledger?: TxLedger })).toThrow(/unknown key "ledgr"/);
+  });
 });
 
 describe('TxSession constructor hostile descriptors', () => {
