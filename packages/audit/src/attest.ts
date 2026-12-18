@@ -221,7 +221,7 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
   if (!isPlainRecord(options)) throw new RangeError('build options must be an object');
   let optionKeys: string[];
   try {
-    optionKeys = Object.keys(options);
+    optionKeys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('build options keys are not readable');
   }
@@ -454,7 +454,7 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
   if (isArray) throw new RangeError('verify options must be an object');
   let ownKeys: string[];
   try {
-    ownKeys = Object.keys(options);
+    ownKeys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('verify options keys are not readable');
   }
@@ -486,7 +486,7 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
     if (metaIsArray) throw new RangeError('verify options.policyMeta must be an object');
     let metaKeys: string[];
     try {
-      metaKeys = Object.keys(rawMeta);
+      metaKeys = Object.getOwnPropertyNames(rawMeta);
     } catch {
       throw new RangeError('verify options.policyMeta keys are not readable');
     }

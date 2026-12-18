@@ -466,6 +466,27 @@ describe('audit attestation bundles', () => {
       } as never),
     ).toThrow(RangeError);
   });
+  it('rejects non-enumerable unknown build/verify options and policyMeta keys', () => {
+    const run = runAudit(PASSING_SPEC);
+    const hiddenBuild: Record<string, unknown> = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    Object.defineProperty(hiddenBuild, 'policyhash', { value: 'a'.repeat(64), enumerable: false });
+    expect(() => buildAuditBundle(run, hiddenBuild as unknown as BuildBundleOptions)).toThrow(/unknown key "policyhash"/);
+    const hiddenVerify: Record<string, unknown> = { publicKeyPem: pair.publicKeyPem };
+    Object.defineProperty(hiddenVerify, 'rawspec', { value: PASSING_SPEC, enumerable: false });
+    expect(() => verifyAuditBundle(signRun(run), hiddenVerify as unknown as VerifyBundleOptions)).toThrow(
+      /unknown key "rawspec"/,
+    );
+    const hiddenMeta: Record<string, unknown> = { policyHash: 'a'.repeat(64), ruleCount: 1 };
+    Object.defineProperty(hiddenMeta, 'policyHsh', { value: 'a'.repeat(64), enumerable: false });
+    expect(() =>
+      verifyAuditBundle(signRun(run), {
+        publicKeyPem: pair.publicKeyPem,
+        rawSpec: PASSING_SPEC,
+        policyMeta: hiddenMeta,
+      } as never),
+    ).toThrow(/unknown key "policyHsh"/);
+  });
+
   it('snapshots the audit run in buildAuditBundle without running getters', () => {
     const base = runAudit(PASSING_SPEC);
     const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
