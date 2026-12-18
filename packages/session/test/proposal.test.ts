@@ -970,6 +970,18 @@ describe('commit options hostile descriptors', () => {
     expect(committed.proposal?.focusHint).toBeNull();
     expect(committed.proposal?.committedSeq).toBe(2);
   });
+
+  it('rejects unknown commit option keys and array options', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), {});
+    // "confirm" / "focusHints" typos used to be ignored, and an array slipped
+    // through the typeof check as "no options" instead of failing loud.
+    expect(() => session.commit('z', { confirm: true } as never)).toThrow(RangeError);
+    expect(() => session.commit('z', { confirmed: true, focusHints: 'x' } as never)).toThrow(RangeError);
+    expect(() => session.commit('z', [] as never)).toThrow(RangeError);
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+  });
 });
 
 describe('事件生命周期（全序）', () => {

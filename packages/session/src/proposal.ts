@@ -360,6 +360,29 @@ export class ProposalSession {
     if (options === null || typeof options !== 'object') {
       throw new RangeError('commit options must be an object');
     }
+    let isArrayOptions = false;
+    try {
+      isArrayOptions = Array.isArray(options);
+    } catch {
+      throw new RangeError('commit options must be an object');
+    }
+    if (isArrayOptions) throw new RangeError('commit options must be an object');
+    let commitOptionKeys: string[];
+    try {
+      commitOptionKeys = Object.keys(options);
+    } catch {
+      throw new RangeError('commit options keys are not readable');
+    }
+    const knownCommitOptionKeys = ['confirmed', 'focusHint'];
+    for (const key of commitOptionKeys) {
+      // A misspelled commit option ("confirm", "focusHints") must fail loud:
+      // silently ignoring it turned the call into an unconfirmed commit attempt.
+      if (!knownCommitOptionKeys.includes(key)) {
+        throw new RangeError(
+          `commit options has unknown key "${key}" (known: ${knownCommitOptionKeys.join(', ')})`,
+        );
+      }
+    }
     const confirmedRead = readOwnField(options, 'confirmed');
     if (confirmedRead.kind === 'unreadable') {
       throw new RangeError('commit options.confirmed must be an own data property');
