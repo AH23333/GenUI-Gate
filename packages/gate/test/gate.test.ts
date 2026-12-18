@@ -169,6 +169,15 @@ describe('gate', () => {
     ).toBe('pass');
   });
 
+  it('rejects array options and non-plain limits, budget, and fixers records', () => {
+    expect(() => gate(sampleTree(), [] as unknown as GateOptions)).toThrow(RangeError);
+    expect(() => gate(sampleTree(), new Date() as unknown as GateOptions)).toThrow(RangeError);
+    expect(() => gate(sampleTree(), { limits: [] as unknown as Partial<Limits> })).toThrow(RangeError);
+    expect(() => gate(sampleTree(), { budget: new Date() as unknown as Partial<Budgets> })).toThrow(RangeError);
+    expect(() => gate(sampleTree(), { fixers: [] as unknown as GateOptions['fixers'] })).toThrow(RangeError);
+    expect(gate(sampleTree(), Object.create(null) as GateOptions).verdict).toBe('pass');
+  });
+
   it('is deterministic for identical input', () => {
     const ir = sampleTree();
     const first = gate(ir);
