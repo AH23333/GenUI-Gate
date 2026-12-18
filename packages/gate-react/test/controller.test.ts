@@ -166,6 +166,67 @@ describe('constructor', () => {
           queue: {} as unknown as PendingFrameQueue,
         }),
     ).toThrow(TypeError);
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: 42 as unknown as PendingFrameQueue,
+        }),
+    ).toThrow(TypeError);
+    const ownDataMetric = Object.create(PendingFrameQueue.prototype, { frameCount: { value: 0 } });
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: ownDataMetric as PendingFrameQueue,
+        }),
+    ).toThrow(TypeError);
+    const dataMetricProto = Object.create(PendingFrameQueue.prototype);
+    Object.defineProperty(dataMetricProto, 'frameCount', { value: 0 });
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: Object.create(dataMetricProto) as PendingFrameQueue,
+        }),
+    ).toThrow(TypeError);
+    const getterlessMetricProto = Object.create(PendingFrameQueue.prototype);
+    Object.defineProperty(getterlessMetricProto, 'frameCount', { get: undefined });
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: Object.create(getterlessMetricProto) as PendingFrameQueue,
+        }),
+    ).toThrow(RangeError);
+    const metricBoom = new Proxy(baseQueue, {
+      getOwnPropertyDescriptor(target, property) {
+        if (property === 'frameCount') throw new Error('frameCount boom');
+        return Reflect.getOwnPropertyDescriptor(target, property);
+      },
+    });
+    expect(
+      () => new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate, queue: metricBoom }),
+    ).toThrow(RangeError);
+    const optionsBoom = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('options boom');
+        },
+      },
+    );
+    expect(
+      () => new GateSurfaceController(optionsBoom as unknown as GateSurfaceOptions),
+    ).toThrow(RangeError);
     expect(reads).toBe(0);
 
     const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate, queue: baseQueue });

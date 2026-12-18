@@ -35,6 +35,17 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     revoke();
     expect(() => new LoopBridge(revoked as unknown as ClosedLoop)).toThrow(RangeError);
     expect(() => new LoopBridge({} as unknown as ClosedLoop)).toThrow(TypeError);
+    expect(() => new LoopBridge(null as unknown as ClosedLoop)).toThrow(TypeError);
+    expect(() => new LoopBridge({ propose: 42 } as unknown as ClosedLoop)).toThrow(TypeError);
+    const prototypeBoom = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error('proto boom');
+        },
+      },
+    );
+    expect(() => new LoopBridge(prototypeBoom as unknown as ClosedLoop)).toThrow(RangeError);
     expect(reads).toBe(0);
 
     const bridge = new LoopBridge(base);

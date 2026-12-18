@@ -96,6 +96,18 @@ describe('catalog rendering', () => {
     const revokedMeta = Proxy.revocable({ sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME }, {});
     revokedMeta.revoke();
     expect(() => renderCatalogModule(catalog, revokedMeta.proxy)).toThrow(RangeError);
+    const badKeys = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error('keys boom');
+        },
+      },
+    );
+    expect(() => renderCatalogJson(badKeys as unknown as Catalog)).toThrow(RangeError);
+    expect(renderCatalogJson({ Text: { propsSchema: { const: null } } } as unknown as Catalog)).toContain(
+      '"const": null',
+    );
     expect(reads).toBe(0);
     expect(renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME })).toBe(expectedModule);
   });

@@ -80,6 +80,8 @@ describe('audit attestation bundles', () => {
     const { proxy: revoked, revoke } = Proxy.revocable({ gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem }, {});
     revoke();
     expect(() => buildAuditBundle(run, revoked as unknown as BuildBundleOptions)).toThrow(RangeError);
+    expect(() => buildAuditBundle(run, { privateKeyPem: pair.privateKeyPem } as BuildBundleOptions)).toThrow();
+    expect(() => buildAuditBundle(run, { gateVersion: 'v-test' } as BuildBundleOptions)).toThrow();
     expect(reads).toBe(0);
     expect(buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem }).attestations).toHaveLength(1);
   });
@@ -383,6 +385,7 @@ describe('audit attestation bundles', () => {
         policyMeta: {} as PolicyMeta,
       }),
     ).toMatchObject({ ok: false, reason: 'policy-mismatch' });
+    expect(() => verifyAuditBundle(bundle, {} as VerifyBundleOptions)).toThrow(RangeError);
     expect(reads).toBe(0);
     expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({ ok: true });
   });
@@ -405,6 +408,10 @@ describe('audit attestation bundles', () => {
     revoke();
     expect(() => verifyBundleAgainstReport(bundle, revoked as unknown as typeof run.report)).toThrow(RangeError);
     expect(reads).toBe(0);
+    expect(verifyBundleAgainstReport({} as AuditAttestationBundle, run.report)).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
     expect(verifyBundleAgainstReport(bundle, run.report)).toMatchObject({ ok: true, verifiedCount: 1 });
   });
   it('rejects bundles and entries whose fields are only inherited from a prototype', () => {
