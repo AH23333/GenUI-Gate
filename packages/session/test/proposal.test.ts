@@ -414,6 +414,13 @@ describe('revert (v2 §10 回滚)', () => {
     expect(session.revert('z', 1).status).toBe('reverted');
   });
 
+  it('rejects unsafe-integer revert steps at entry without emitting events or touching zones', () => {
+    const events: SessionEvent[] = [];
+    const session = new ProposalSession({ ringSize: 4, onEvent: (event) => events.push(event) });
+    expect(() => session.revert('z', Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+    expect(events).toEqual([]);
+    expect(session.getZones()).toEqual([]);
+  });
   it('恢复到快照：snapshot 与原 committed 同一对象，applied/cursor 正确迁移', () => {
     const { session, events } = newSession();
     session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });

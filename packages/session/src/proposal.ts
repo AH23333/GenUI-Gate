@@ -387,7 +387,7 @@ export class ProposalSession {
 
   revert(zone: string, steps = 1): RevertResult {
     assertZone(zone);
-    if (!Number.isInteger(steps) || steps < 1) {
+    if (!Number.isSafeInteger(steps) || steps < 1) {
       throw new RangeError(`steps must be a positive integer, got ${steps}`);
     }
     const state = this.zoneState(zone);
