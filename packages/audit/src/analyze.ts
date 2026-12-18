@@ -276,9 +276,30 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
  *   protocol outcome, not a failure).
  * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
  */
+function readExitField(report: AuditReport, key: 'parseError' | 'surfaceCount' | 'blockedSurfaceCount'): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(report, key);
+  } catch {
+    throw new RangeError(`audit report.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`audit report.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
 export function auditExitCode(report: AuditReport): 0 | 2 {
-  if (report.parseError) return 2;
-  if (report.surfaceCount === 0) return 2;
-  if (report.blockedSurfaceCount > 0) return 2;
+  const parseError = readExitField(report, 'parseError');
+  if (typeof parseError !== 'boolean') throw new RangeError('audit report.parseError must be a boolean');
+  const surfaceCount = readExitField(report, 'surfaceCount');
+  if (typeof surfaceCount !== 'number') throw new RangeError('audit report.surfaceCount must be a number');
+  const blockedSurfaceCount = readExitField(report, 'blockedSurfaceCount');
+  if (typeof blockedSurfaceCount !== 'number') {
+    throw new RangeError('audit report.blockedSurfaceCount must be a number');
+  }
+  if (parseError) return 2;
+  if (surfaceCount === 0) return 2;
+  if (blockedSurfaceCount > 0) return 2;
   return 0;
 }

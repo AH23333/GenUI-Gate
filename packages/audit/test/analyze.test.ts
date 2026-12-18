@@ -235,6 +235,28 @@ describe('audit: report totals', () => {
     expect(auditExitCode(report)).toBe(0);
   });
 
+  it('reads exit-code fields via own data descriptors without running getters', () => {
+    let reads = 0;
+    const report = audit('{}');
+    for (const field of ['parseError', 'surfaceCount', 'blockedSurfaceCount'] as const) {
+      const hostile = { ...report };
+      Object.defineProperty(hostile, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return report[field];
+        },
+      });
+      expect(() => auditExitCode(hostile)).toThrow(RangeError);
+    }
+    const { proxy: revoked, revoke } = Proxy.revocable(report, {});
+    revoke();
+    expect(() => auditExitCode(revoked)).toThrow(RangeError);
+    expect(() => auditExitCode({ ...report, surfaceCount: undefined } as unknown as AuditReport)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(auditExitCode(report)).toBe(2);
+    expect(auditExitCode(audit(readOfficial('basic-v1', '00_simple-text.json')))).toBe(0);
+  });
   it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);
