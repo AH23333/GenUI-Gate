@@ -23,6 +23,82 @@ describe('catalog rendering', () => {
     expect(() => validateCatalog(parsed)).not.toThrow();
   });
 
+  it('snapshots catalog values and metadata via own data descriptors without running getters', () => {
+    const { catalog } = generateFromSource(CORE);
+    const expectedJson = renderCatalogJson(catalog);
+    const expectedModule = renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME });
+    let reads = 0;
+
+    const withToJson = { ...catalog };
+    Object.defineProperty(withToJson, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return () => 'forged';
+      },
+    });
+    expect(renderCatalogJson(withToJson)).toBe(expectedJson);
+
+    const hostileCatalog = { ...catalog };
+    Object.defineProperty(hostileCatalog, 'Text', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return catalog['Text'];
+      },
+    });
+    expect(() => renderCatalogJson(hostileCatalog)).toThrow(RangeError);
+
+    const hostileSchema = structuredClone(catalog);
+    Object.defineProperty(hostileSchema['Text']!.propsSchema, 'type', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'object';
+      },
+    });
+    expect(() => renderCatalogJson(hostileSchema)).toThrow(RangeError);
+
+    const hostileEnum = structuredClone(catalog);
+    hostileEnum['Text']!.propsSchema.properties = {
+      align: { enum: ['start', 'end'] },
+    };
+    Object.defineProperty(hostileEnum['Text']!.propsSchema.properties!['align']!.enum!, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'start';
+      },
+    });
+    expect(() => renderCatalogJson(hostileEnum)).toThrow(RangeError);
+
+    for (const field of ['sourceLabel', 'mapName'] as const) {
+      const meta: Record<string, unknown> = { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME };
+      Object.defineProperty(meta, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return field === 'sourceLabel' ? 'src/props.ts' : DEFAULT_MAP_NAME;
+        },
+      });
+      expect(() => renderCatalogModule(catalog, meta as unknown as { sourceLabel: string; mapName: string })).toThrow(
+        RangeError,
+      );
+    }
+
+    const cyclic: Record<string, unknown> = {};
+    cyclic['self'] = cyclic;
+    expect(() => renderCatalogJson(cyclic as unknown as Catalog)).toThrow(RangeError);
+    expect(() => renderCatalogJson({ Text: undefined } as unknown as Catalog)).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable(catalog, {});
+    revoke();
+    expect(() => renderCatalogJson(revoked as unknown as Catalog)).toThrow(RangeError);
+    const revokedMeta = Proxy.revocable({ sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME }, {});
+    revokedMeta.revoke();
+    expect(() => renderCatalogModule(catalog, revokedMeta.proxy)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME })).toBe(expectedModule);
+  });
   it('keeps module header metadata on one comment line', () => {
     const { catalog } = generateFromSource(CORE);
     const text = renderCatalogModule(catalog, {
