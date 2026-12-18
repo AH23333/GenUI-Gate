@@ -343,6 +343,7 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
   const adapterIssues = arrayField(report, 'adapterIssues', label).map((group, index) =>
     snapshotIssueGroup(group, `audit report.adapterIssues[${index}]`),
   );
+  const adapterIssueCount = numberField(report, 'adapterIssueCount', label);
   // A report that would otherwise render PASS (surfaces present, none blocked,
   // parseError false) cannot carry a parse-error issue group: that is the
   // fail-open combination (exit code 0 beside logged parse errors). Reports
@@ -357,6 +358,12 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
       'audit report.parseError must be true when a passing report contains a parse-error group',
     );
   }
+  const summedIssueCount = adapterIssues.reduce((sum, group) => sum + group.count, 0);
+  if (adapterIssueCount !== summedIssueCount) {
+    throw new RangeError(
+      `audit report.adapterIssueCount (${adapterIssueCount}) must equal the sum of adapterIssues counts (${summedIssueCount})`,
+    );
+  }
   return {
     inputSha256: stringField(report, 'inputSha256', label),
     inputBytes: numberField(report, 'inputBytes', label),
@@ -367,7 +374,7 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
     totalComponents,
     totalNodes,
     parseError,
-    adapterIssueCount: numberField(report, 'adapterIssueCount', label),
+    adapterIssueCount,
     adapterIssues,
     surfaces,
   };

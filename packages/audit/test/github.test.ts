@@ -45,7 +45,7 @@ function hostileReport(): AuditReport {
     totalComponents: 1,
     totalNodes: 2,
     parseError: false,
-    adapterIssueCount: 1,
+    adapterIssueCount: 2,
     adapterIssues: [
       { code: 'parse-error', count: 2, samples: ['weird % thing', 'second'] },
     ],

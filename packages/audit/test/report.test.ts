@@ -130,6 +130,7 @@ describe('renderText', () => {
       },
     ];
     hostile.adapterIssues = [{ code: 'parse-error\nFORGED-CODE', count: 1, samples: ['sample\nFORGED-SAMPLE'] }];
+    report.adapterIssueCount = 1;
     const text = renderText(report);
     expect(text).not.toContain('\u001b');
     expect(text).not.toContain('\u009b');
@@ -291,6 +292,18 @@ describe('audit report numeric validation', () => {
     ).toThrow(/deleted/);
     expect(() => renderJson({ ...base, totalComponents: base.totalComponents + 1 })).toThrow(RangeError);
     expect(() => renderJson({ ...base, totalNodes: base.totalNodes + 1 })).toThrow(RangeError);
+  });
+
+  it('rejects adapterIssueCount that disagrees with adapterIssues group totals', () => {
+    const base = passingReport();
+    expect(base.adapterIssueCount).toBe(0);
+    expect(() => renderJson({ ...base, adapterIssueCount: 1 })).toThrow(RangeError);
+    const parsed = parseErrorReport();
+    expect(parsed.adapterIssues.reduce((sum, group) => sum + group.count, 0)).toBe(parsed.adapterIssueCount);
+    expect(() => renderJson({ ...parsed, adapterIssueCount: parsed.adapterIssueCount + 1 })).toThrow(RangeError);
+    const inflated = JSON.parse(JSON.stringify(parsed)) as AuditReport;
+    inflated.adapterIssues[0]!.count += 1;
+    expect(() => renderText(inflated)).toThrow(RangeError);
   });
 
   it('rejects passing reports with a parse-error adapter group when parseError is false', () => {
