@@ -353,4 +353,17 @@ describe('audit report key validation', () => {
       } as unknown as AuditReport),
     ).toThrow(/must be an object/);
   });
+
+  it('rejects non-enumerable unknown report and surface keys', () => {
+    const base = passingReport();
+    const hiddenReport = { ...base } as unknown as Record<string, unknown>;
+    Object.defineProperty(hiddenReport, 'extra', { value: true, enumerable: false });
+    expect(() => renderJson(hiddenReport as unknown as AuditReport)).toThrow(/unknown key "extra"/);
+    const surface = base.surfaces[0]!;
+    const hiddenSurface = { ...surface } as unknown as Record<string, unknown>;
+    Object.defineProperty(hiddenSurface, 'extra', { value: true, enumerable: false });
+    expect(() =>
+      renderJson({ ...base, surfaces: [hiddenSurface] } as unknown as AuditReport),
+    ).toThrow(/unknown key "extra"/);
+  });
 });

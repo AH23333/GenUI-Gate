@@ -26,7 +26,7 @@ function assertKnownKeys(value: unknown, allowed: readonly string[], label: stri
   if (isArray) throw new RangeError(`${label} must be an object`);
   let keys: string[];
   try {
-    keys = Object.keys(target);
+    keys = Object.getOwnPropertyNames(target);
   } catch {
     throw new RangeError(`${label} is not readable`);
   }
