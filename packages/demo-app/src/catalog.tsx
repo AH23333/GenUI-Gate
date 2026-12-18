@@ -3,7 +3,7 @@ import type { CatalogComponentProps, ComponentCatalog } from '@genui/gate-react'
 
 function Column({ node, children }: CatalogComponentProps): ReactElement {
   return (
-    <div data-ir-id={node.id} className="demo-column">
+    <div data-ir-id={readNodeId(node)} className="demo-column">
       {children}
     </div>
   );
@@ -11,7 +11,7 @@ function Column({ node, children }: CatalogComponentProps): ReactElement {
 
 function Row({ node, children }: CatalogComponentProps): ReactElement {
   return (
-    <div data-ir-id={node.id} className="demo-row">
+    <div data-ir-id={readNodeId(node)} className="demo-row">
       {children}
     </div>
   );
@@ -19,7 +19,7 @@ function Row({ node, children }: CatalogComponentProps): ReactElement {
 
 function Card({ node, children }: CatalogComponentProps): ReactElement {
   return (
-    <div data-ir-id={node.id} className="demo-card">
+    <div data-ir-id={readNodeId(node)} className="demo-card">
       {children}
     </div>
   );
@@ -36,11 +36,15 @@ function readOwnData(record: unknown, key: string): unknown {
   }
 }
 
+function readNodeId(node: unknown): string | undefined {
+  const raw = readOwnData(node, 'id');
+  return typeof raw === 'string' ? raw : undefined;
+}
 function Text({ node }: CatalogComponentProps): ReactElement {
   const raw = readOwnData(readOwnData(node, 'props'), 'text');
   const text = typeof raw === 'string' ? raw : '';
   return (
-    <span data-ir-id={node.id} className="demo-text">
+    <span data-ir-id={readNodeId(node)} className="demo-text">
       {text}
     </span>
   );

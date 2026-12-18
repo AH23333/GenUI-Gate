@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ClosedLoop, createDemoRules, DEMO_SURFACE_ID } from '@genui/proposer-example';
@@ -200,5 +201,26 @@ describe('DemoApp（闭环 demo：提议 → Gate → 预览 → 确认 → 回�
     const span = document.querySelector('[data-ir-id="t-hostile"]');
     expect(span).not.toBeNull();
     expect(span?.textContent).toBe('');
+  });
+});
+
+describe('demo catalog descriptor boundaries', () => {
+  it('reads node.id via own data descriptors without running getters in every component', () => {
+    let reads = 0;
+    const node: Record<string, unknown> = { type: 'Text', props: { text: 'hidden' }, slots: {} };
+    Object.defineProperty(node, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'hostile-id';
+      },
+    });
+    type DirectComponent = (props: { readonly node: IRNode; readonly children?: ReactElement }) => ReactElement;
+    for (const name of ['Column', 'Row', 'Card', 'Text'] as const) {
+      const component = demoCatalog[name]!;
+      const element = (component as unknown as DirectComponent)({ node: node as unknown as IRNode });
+      expect(element.props['data-ir-id']).toBeUndefined();
+    }
+    expect(reads).toBe(0);
   });
 });
