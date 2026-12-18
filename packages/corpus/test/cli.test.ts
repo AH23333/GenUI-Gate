@@ -434,6 +434,22 @@ describe('corpus capture CLI', () => {
 });
 
 describe('corpus CLI descriptor boundaries', () => {
+  it('uses snapshotted io/roots/paths for internal handlers (Proxy get trap never runs)', () => {
+    const t = makeIo();
+    const localSpecimens = loadCorpus(t.io, ROOTS);
+    t.files.set(PATHS.manifestPath, renderManifestJson(buildManifest(localSpecimens)));
+    let gets = 0;
+    const proxied = <T extends object>(target: T): T => new Proxy(target, {
+      get() {
+        gets += 1;
+        throw new Error('proxy get trap must not run');
+      },
+    });
+    const code = runCorpusCli(proxied(t.io), proxied({ ...ROOTS }), proxied({ ...PATHS }), VERSION, ['validate']);
+    expect(code).toBe(0);
+    expect(gets).toBe(0);
+    expect(t.out.join('')).toContain('OK: manifest matches the loaded corpus');
+  });
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();

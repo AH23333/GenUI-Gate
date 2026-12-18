@@ -211,7 +211,7 @@ export function runCorpusCli(
     return 1;
   }
   if (mode === 'capture') {
-    return runCapture(io, roots, argv.slice(1));
+    return runCapture(safeIo, safeRoots, argv.slice(1));
   }
   if (argv.length > 1) {
     safeIo.stderr(`corpus: unexpected argument "${safeText(argv[1] ?? '')}"\n\n${USAGE}`);
@@ -220,7 +220,7 @@ export function runCorpusCli(
 
   let specimens: CorpusSpecimen[];
   try {
-    specimens = loadCorpus(io, roots);
+    specimens = loadCorpus(safeIo, safeRoots);
   } catch (error) {
     safeIo.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
     return 1;
@@ -228,11 +228,11 @@ export function runCorpusCli(
 
   switch (mode as Exclude<Mode, 'capture'>) {
     case 'list':
-      return runList(io, specimens);
+      return runList(safeIo, specimens);
     case 'validate':
-      return runValidate(io, paths, specimens);
+      return runValidate(safeIo, safePaths, specimens);
     case 'build':
-      return runBuild(io, paths, specimens);
+      return runBuild(safeIo, safePaths, specimens);
   }
 }
 
