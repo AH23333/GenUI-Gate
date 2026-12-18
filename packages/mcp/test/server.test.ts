@@ -622,6 +622,31 @@ describe('handleMcpLine: tools/call policy argument', () => {
     expect(res.error.message).toContain('policy');
   });
 
+  it('rejects unknown tool argument keys instead of silently ignoring typos', () => {
+    // "polciy" (typo) used to be ignored: the audit ran without the requested
+    // policy pack while the caller believed it was applied.
+    const auditRes = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 31,
+        method: 'tools/call',
+        params: { name: TOOL_NAME, arguments: { spec: 'x', polciy: 'a11y' } },
+      }),
+    );
+    expect(auditRes.error.code).toBe(-32602);
+    expect(auditRes.error.message).toContain('unknown');
+    const ledgerRes = expectError(
+      send({
+        jsonrpc: '2.0',
+        id: 32,
+        method: 'tools/call',
+        params: { name: 'tx_ledger_inspect', arguments: { entries: '[]', expectedTip: 'abc' } },
+      }),
+    );
+    expect(ledgerRes.error.code).toBe(-32602);
+    expect(ledgerRes.error.message).toContain('unknown');
+  });
+
   it('lists the optional policy property in the tool schema without making it required', () => {
     const res = listResult(send({ jsonrpc: '2.0', id: 4, method: 'tools/list' }));
     const tool = res.tools[0]!;

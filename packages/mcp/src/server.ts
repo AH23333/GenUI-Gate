@@ -436,6 +436,22 @@ function handleToolsCall(
   return errorResponse(id, INVALID_PARAMS, 'Invalid params: unknown tool');
 }
 
+function findUnknownArgumentKey(argsObj: JsonObject | undefined, known: readonly string[]): string | null {
+  if (argsObj === undefined) return null;
+  let keys: string[];
+  try {
+    keys = Object.keys(argsObj);
+  } catch {
+    return '<unreadable>';
+  }
+  for (const key of keys) {
+    // A misspelled argument key ("polciy", "expectedTip") used to be ignored:
+    // the tool ran without the policy pack or tip witness the caller requested.
+    if (!known.includes(key)) return key;
+  }
+  return null;
+}
+
 function handleAuditCall(
   params: JsonObject,
   id: JsonRpcId,
@@ -451,6 +467,10 @@ function handleAuditCall(
       return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
     }
     argsObj = argsSnapshot;
+  }
+  const unknownKey = findUnknownArgumentKey(argsObj, ['spec', 'policy']);
+  if (unknownKey !== null) {
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: arguments has unknown key "${unknownKey}" (known: spec, policy)`);
   }
   const spec: unknown = argsObj?.['spec'];
   if (typeof spec !== 'string') {
@@ -497,6 +517,14 @@ function handleLedgerCall(
       return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
     }
     argsObj = argsSnapshot;
+  }
+  const unknownLedgerKey = findUnknownArgumentKey(argsObj, ['entries', 'expectedTipHash']);
+  if (unknownLedgerKey !== null) {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      `Invalid params: arguments has unknown key "${unknownLedgerKey}" (known: entries, expectedTipHash)`,
+    );
   }
   const entries: unknown = argsObj?.['entries'];
   if (typeof entries !== 'string') {
@@ -557,6 +585,14 @@ function handleHelloCall(
       return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
     }
     argsObj = argsSnapshot;
+  }
+  const unknownHelloKey = findUnknownArgumentKey(argsObj, ['protocolVersions', 'agent']);
+  if (unknownHelloKey !== null) {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      `Invalid params: arguments has unknown key "${unknownHelloKey}" (known: protocolVersions, agent)`,
+    );
   }
   const rawVersions: unknown = argsObj?.['protocolVersions'];
   const offered = snapshotStringArray(rawVersions);
@@ -721,6 +757,14 @@ function handleVerifyCall(
       return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments must be an object');
     }
     argsObj = argsSnapshot;
+  }
+  const unknownVerifyKey = findUnknownArgumentKey(argsObj, ['bundle', 'publicKey', 'spec', 'policy']);
+  if (unknownVerifyKey !== null) {
+    return errorResponse(
+      id,
+      INVALID_PARAMS,
+      `Invalid params: arguments has unknown key "${unknownVerifyKey}" (known: bundle, publicKey, spec, policy)`,
+    );
   }
   const rawBundle: unknown = argsObj?.['bundle'];
   if (typeof rawBundle !== 'string' && !isJsonObject(rawBundle)) {
