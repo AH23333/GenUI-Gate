@@ -208,6 +208,17 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain(`is ${MAX_INPUT_BYTES + 1} bytes`);
   });
 
+  it('exits 1 on non-finite, negative, fractional, or unsafe input sizes', () => {
+    for (const badSize of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const io = new RecordingIo();
+      io.sizeImpl = () => badSize;
+      io.readImpl = () => readFileSync(PASSING_FIXTURE, 'utf8');
+      expect(runCli(['weird.json'], io, 'v-test')).toBe(1);
+      expect(io.err[0]).toContain('invalid size');
+      expect(io.out).toHaveLength(0);
+    }
+  });
+
   it('accepts an input at exactly the byte limit', () => {
     const io = new RecordingIo();
     io.sizeImpl = () => MAX_INPUT_BYTES;

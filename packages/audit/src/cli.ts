@@ -140,6 +140,9 @@ type LoadedPolicy = { ok: true; policy: PolicyEvaluator; meta: PolicyMeta } | { 
  */
 function inputSizeError(io: CliIo, path: string, label: string): string | undefined {
   const bytes = io.size(path);
+  if (!Number.isSafeInteger(bytes) || bytes < 0) {
+    return `${label} "${path}" has an invalid size (expected a non-negative safe integer)`;
+  }
   if (bytes > MAX_INPUT_BYTES) {
     return `${label} "${path}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes`;
   }
@@ -437,11 +440,9 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   const file = files[0]!;
   let raw: string;
   try {
-    const bytes = io.size(file);
-    if (bytes > MAX_INPUT_BYTES) {
-      io.stderr(
-        `genui-audit: input file "${file}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes\n`,
-      );
+    const tooLarge = inputSizeError(io, file, 'input file');
+    if (tooLarge !== undefined) {
+      io.stderr(`genui-audit: ${tooLarge}\n`);
       return 1;
     }
     raw = io.read(file);
@@ -661,11 +662,9 @@ function runVerify(argv: string[], io: CliIo): number {
   let rawSpec: string | undefined;
   if (specPath !== undefined) {
     try {
-      const bytes = io.size(specPath);
-      if (bytes > MAX_INPUT_BYTES) {
-        io.stderr(
-          `genui-audit verify: spec file "${specPath}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes\n`,
-        );
+      const tooLarge = inputSizeError(io, specPath, 'spec file');
+      if (tooLarge !== undefined) {
+        io.stderr(`genui-audit verify: ${tooLarge}\n`);
         return 1;
       }
       rawSpec = io.read(specPath);
