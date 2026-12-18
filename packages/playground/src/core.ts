@@ -74,7 +74,8 @@ function auditWithPreset(rawInput: string, preset: PolicyPresetId): AuditReport 
   // '__proto__' resolves to Object.prototype and would silently compile an empty policy
   // (ruleCount 0) instead of rejecting the unknown preset.
   if (typeof preset !== 'string' || !Object.hasOwn(BUILTIN_POLICIES, preset)) {
-    throw new RangeError(`unknown policy preset "${String(preset)}"`);
+    const label = typeof preset === 'string' ? `"${preset}"` : typeof preset;
+    throw new RangeError(`unknown policy preset ${label}`);
   }
   const compiled = compilePolicy(BUILTIN_POLICIES[preset]);
   return audit(rawInput, {
@@ -90,6 +91,12 @@ export interface PlaygroundResult {
   exitCode: 0 | 1 | 2;
 }
 
+function assertRawInput(rawInput: unknown): asserts rawInput is string {
+  if (typeof rawInput !== 'string') {
+    throw new RangeError('rawInput must be a string');
+  }
+}
+
 /**
  * Run the gate over `rawInput` and render the report.
  */
@@ -98,6 +105,7 @@ export function runPlaygroundAudit(
   preset: PolicyPresetId,
   format: OutputFormat,
 ): PlaygroundResult {
+  assertRawInput(rawInput);
   const inputBytes = new TextEncoder().encode(rawInput).length;
   if (inputBytes > MAX_INPUT_BYTES) {
     return {
@@ -129,6 +137,7 @@ export interface PlaygroundHtmlResult {
  * a network round trip.
  */
 export function playgroundHtmlReport(rawInput: string, preset: PolicyPresetId): PlaygroundHtmlResult {
+  assertRawInput(rawInput);
   const inputBytes = new TextEncoder().encode(rawInput).length;
   if (inputBytes > MAX_INPUT_BYTES) {
     return { html: null, exitCode: 1 };

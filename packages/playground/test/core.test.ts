@@ -117,6 +117,36 @@ describe('playground core: audit over builtin examples', () => {
       expect(() => playgroundHtmlReport(byId('pass'), preset as never)).toThrow(RangeError);
     }
   });
+
+  it('rejects non-string rawInput and hostile preset coercion without running toString', () => {
+    let reads = 0;
+    const hostileInput = {
+      toString() {
+        reads += 1;
+        return 'x';
+      },
+      valueOf() {
+        reads += 1;
+        return 'x';
+      },
+    };
+    expect(() => runPlaygroundAudit(hostileInput as never, 'none', 'text')).toThrow(RangeError);
+    expect(() => runPlaygroundAudit(hostileInput as never, 'a11y', 'json')).toThrow(RangeError);
+    expect(() => playgroundHtmlReport(hostileInput as never, 'none')).toThrow(RangeError);
+    const hostilePreset = {
+      toString() {
+        reads += 1;
+        return 'bogus';
+      },
+      valueOf() {
+        reads += 1;
+        return 'bogus';
+      },
+    };
+    expect(() => runPlaygroundAudit(byId('pass'), hostilePreset as never, 'text')).toThrow(RangeError);
+    expect(() => playgroundHtmlReport(byId('pass'), hostilePreset as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('playground core: single-file HTML report export', () => {
