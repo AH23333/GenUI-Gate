@@ -353,6 +353,27 @@ describe('applyFixes', () => {
     expect(siblingGetterResult.applied).toBe(0);
     expect(siblingGetterResult.trace[0]).toMatchObject({ action: 'block' });
 
+    const nodeGetterIr: Record<string, unknown> = {
+      type: 'Row',
+      props: {},
+      slots: { content: [makeNode('t3', 'Text', {}, {})] },
+    };
+    Object.defineProperty(nodeGetterIr, 'id', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'r4';
+      },
+    });
+    const nodeGetterResult = applyFixes(
+      nodeGetterIr as unknown as IRNode,
+      [request({ nodePath: '<root>/slots.content[0]' })],
+      FIXERS,
+    );
+    expect(nodeGetterResult.applied).toBe(0);
+    expect(nodeGetterResult.ir).toBe(nodeGetterIr);
+    expect(nodeGetterResult.trace[0]).toMatchObject({ action: 'block' });
+
     const { proxy: revoked, revoke } = Proxy.revocable({}, {});
     revoke();
     const revokedResult = applyFixes(

@@ -150,6 +150,41 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   return { node: node as IRNode, before: beforeRead.value as JsonValue, after: afterRead.value as JsonValue };
 }
 
+function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): IRNode | null {
+  let keys: string[];
+  try {
+    keys = Object.keys(node);
+  } catch {
+    return null;
+  }
+  const out: Record<string, unknown> = {};
+  let placedSlots = false;
+  for (const key of keys) {
+    if (key === 'slots') {
+      out[key] = nextSlots;
+      placedSlots = true;
+      continue;
+    }
+    const read = readOwnField(node, key);
+    if (!read.ok || !read.present) return null;
+    Object.defineProperty(out, key, {
+      value: read.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  if (!placedSlots) {
+    Object.defineProperty(out, 'slots', {
+      value: nextSlots,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return out as unknown as IRNode;
+}
+
 function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Applied | null {
   if (segments.length === 0) {
     const result = snapshotFixerResult(fixer(node));
@@ -191,7 +226,9 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Appli
   newChildren[seg.index] = applied.node;
   const nextSlots = cloneSlotsWithUpdate(slots, seg.slot, newChildren);
   if (nextSlots === null) return null;
-  return { node: { ...node, slots: nextSlots }, before: applied.before, after: applied.after };
+  const clonedNode = cloneNodeWithSlots(node, nextSlots);
+  if (clonedNode === null) return null;
+  return { node: clonedNode, before: applied.before, after: applied.after };
 }
 
 function degrade(request: FixRequest, reason: string): TraceEntry {
