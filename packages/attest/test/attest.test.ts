@@ -386,6 +386,58 @@ describe('verify expectation descriptors', () => {
     expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, revoked as never)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('rejects wrong-typed expected binding values before comparing or formatting them', () => {
+    let reads = 0;
+    const hostileValue = {
+      slice() {
+        reads += 1;
+        return 'x';
+      },
+      toString() {
+        reads += 1;
+        return 'x';
+      },
+      valueOf() {
+        reads += 1;
+        return 'x';
+      },
+    };
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    for (const bad of [
+      { irHash: 42 },
+      { irHash: hostileValue },
+      { gateVersion: hostileValue },
+      { gateVersion: 7 },
+      { policyHash: 7 },
+      { policyHash: hostileValue },
+    ]) {
+      expect(() => verifyAttestation(attestation, KEY.publicKeyPem, bad as never)).toThrow(RangeError);
+    }
+    expect(
+      verifyAttestation(attestation, KEY.publicKeyPem, {
+        irHash: attestation.irHash,
+        gateVersion: '1.2.3',
+        policyHash: null,
+      }).ok,
+    ).toBe(true);
+
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    for (const bad of [
+      { tipHash: 42 },
+      { tipHash: hostileValue },
+      { entryCount: '0' },
+      { entryCount: -1 },
+      { entryCount: 1.5 },
+      { gateVersion: hostileValue },
+    ]) {
+      expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, bad as never)).toThrow(RangeError);
+    }
+    expect(verifyLedgerAnchor(anchor, KEY.publicKeyPem, { tipHash: '', entryCount: 0, gateVersion: 'v' }).ok).toBe(
+      true,
+    );
+    expect(reads).toBe(0);
+  });
 });
 
 describe('signing payload descriptors', () => {

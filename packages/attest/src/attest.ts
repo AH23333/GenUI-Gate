@@ -137,9 +137,28 @@ function readRequiredField(target: object, key: string, label: string): unknown 
   return field.value;
 }
 
+type ExpectationFieldValidator = (value: unknown, label: string) => void;
+
+function expectStringField(value: unknown, label: string): void {
+  if (typeof value !== 'string') throw new RangeError(`${label} must be a string`);
+}
+
+function expectNonNegativeSafeIntegerField(value: unknown, label: string): void {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be a non-negative safe integer`);
+  }
+}
+
+function expectNullableStringField(value: unknown, label: string): void {
+  if (value !== null && typeof value !== 'string') {
+    throw new RangeError(`${label} must be a string or null`);
+  }
+}
+
 function snapshotExpectation<T extends object>(
   expected: T | null | undefined,
   keys: readonly string[],
+  validators: Readonly<Record<string, ExpectationFieldValidator>>,
 ): T | undefined {
   if (expected === undefined || expected === null) return undefined;
   if (typeof expected !== 'object') throw new RangeError('expected must be an object');
@@ -147,6 +166,8 @@ function snapshotExpectation<T extends object>(
   for (const key of keys) {
     const field = readOwnOption(expected, key, 'expected');
     if (field.present && field.value !== undefined) {
+      const validate = validators[key];
+      if (validate !== undefined) validate(field.value, `expected.${key}`);
       Object.defineProperty(copy, key, {
         value: field.value,
         writable: true,
@@ -241,7 +262,11 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  const expectation = snapshotExpectation<VerifyExpectation>(expected, ['irHash', 'gateVersion', 'policyHash']);
+  const expectation = snapshotExpectation<VerifyExpectation>(expected, ['irHash', 'gateVersion', 'policyHash'], {
+    irHash: expectStringField,
+    gateVersion: expectStringField,
+    policyHash: expectNullableStringField,
+  });
   if (expectation?.irHash !== undefined && expectation.irHash !== attestation.irHash) {
     return {
       ok: false,
@@ -412,7 +437,11 @@ export function verifyLedgerAnchor(
     'tipHash',
     'entryCount',
     'gateVersion',
-  ]);
+  ], {
+    tipHash: expectStringField,
+    entryCount: expectNonNegativeSafeIntegerField,
+    gateVersion: expectStringField,
+  });
   if (expectation?.tipHash !== undefined && expectation.tipHash !== anchor.tipHash) {
     return {
       ok: false,
