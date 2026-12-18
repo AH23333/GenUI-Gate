@@ -112,6 +112,23 @@ describe('gate', () => {
     expect(gate(ir, { limits: { maxDepth: 32 }, budget: { maxTextLength: 100 } }).verdict).toBe('pass');
   });
 
+  it('rejects unknown limit/budget override keys instead of silently ignoring the tightening', () => {
+    const ir = chain(5);
+    // A typo in a limit key (maxNode vs maxNodes) previously merged as a no-op:
+    // the host believed it had tightened the gate while the default applied.
+    expect(() =>
+      gate(ir, { limits: { maxNode: 1 } as unknown as Partial<Limits> }),
+    ).toThrow(/unknown key "maxNode"/);
+    expect(() =>
+      gate(ir, { budget: { maxTextLenght: 1 } as unknown as Partial<Budgets> }),
+    ).toThrow(/unknown key "maxTextLenght"/);
+    // Known keys (even explicitly undefined) keep merging as before.
+    expect(gate(chain(5), { limits: { maxDepth: 8 } as Partial<Limits> }).verdict).toBe('pass');
+    expect(
+      gate(chain(40), { limits: { maxDepth: undefined } as unknown as Partial<Limits> }).verdict,
+    ).toBe('block');
+  });
+
   it('reads gate options and limit/budget overrides via own data descriptors without running getters', () => {
     let reads = 0;
     for (const key of ['limits', 'budget', 'catalog', 'policy', 'fixers'] as const) {

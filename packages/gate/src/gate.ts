@@ -122,6 +122,14 @@ function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | und
       throw new RangeError(`gate options.${label} must be a readable object`);
     }
     for (const key of keys) {
+      // A typo in an override key (maxNode vs maxNodes) must not merge as a
+      // silent no-op: the host would believe the gate tightened while the
+      // default stayed in force (fail-open by typo).
+      if (!Object.hasOwn(defaults, key)) {
+        throw new RangeError(
+          `gate options.${label} has unknown key "${key}" (known: ${Object.keys(defaults).join(', ')})`,
+        );
+      }
       const read = readOwnField(overrides as object, key);
       if (!read.ok) {
         throw new RangeError(`gate options.${label}.${key} must be an own data property`);
