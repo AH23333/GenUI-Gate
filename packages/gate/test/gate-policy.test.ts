@@ -345,4 +345,56 @@ describe('hostile policy evaluation results', () => {
     ).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('rejects wrong-typed fields and invalid enums in policy entries and fix requests', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const validResult = gate(tree(), { policy: () => ({ entries: [validEntry], fixRequests: [] }) });
+    expect(validResult.verdict).toBe('pass');
+    expect(validResult.trace).toContainEqual(validEntry);
+
+    const badEntries: unknown[] = [
+      { ...validEntry, ruleId: 1 },
+      { ...validEntry, severity: 'fatal' },
+      { ...validEntry, action: 'allow' },
+      { ...validEntry, nodePath: null },
+      { ...validEntry, message: 42 },
+      { ...validEntry, shadowAction: 'nope' },
+    ];
+    for (const entry of badEntries) {
+      const result = gate(tree(), {
+        policy: () => ({ entries: [entry as never], fixRequests: [] }),
+      });
+      expect(result.verdict).toBe('block');
+      expect(result.trace.some((item) => item.ruleId === 'policy.unreadable-result')).toBe(true);
+      expect(result.trace).toHaveLength(1);
+    }
+
+    const validRequest = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      nodePath: '<root>',
+      fixer: 'noop',
+      message: 'fix',
+    };
+    const badRequests: unknown[] = [
+      { ...validRequest, ruleId: 1 },
+      { ...validRequest, severity: 'fatal' },
+      { ...validRequest, nodePath: null },
+      { ...validRequest, fixer: 42 },
+      { ...validRequest, message: 42 },
+    ];
+    for (const request of badRequests) {
+      const result = gate(tree(), {
+        policy: () => ({ entries: [], fixRequests: [request as never] }),
+      });
+      expect(result.verdict).toBe('block');
+      expect(result.trace.some((item) => item.ruleId === 'policy.unreadable-result')).toBe(true);
+    }
+  });
 });

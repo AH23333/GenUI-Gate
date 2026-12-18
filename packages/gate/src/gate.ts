@@ -219,6 +219,38 @@ function cloneOwnRecord(
 const TRACE_REQUIRED_KEYS = ['ruleId', 'severity', 'action', 'nodePath', 'message'] as const;
 const TRACE_OPTIONAL_KEYS = ['before', 'after', 'shadowAction'] as const;
 const FIX_REQUEST_KEYS = ['ruleId', 'severity', 'nodePath', 'fixer', 'message'] as const;
+const SEVERITY_VALUES: readonly Severity[] = ['info', 'warn', 'error', 'critical'];
+const ACTION_VALUES: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
+
+function validateTraceEntrySnapshot(record: Record<string, unknown>, label: string): string | null {
+  for (const key of ['ruleId', 'nodePath', 'message']) {
+    if (typeof record[key] !== 'string') return `${label}.${key} must be a string`;
+  }
+  if (!SEVERITY_VALUES.includes(record.severity as Severity)) {
+    return `${label}.severity must be a valid severity`;
+  }
+  if (!ACTION_VALUES.includes(record.action as VerdictAction)) {
+    return `${label}.action must be a valid VerdictAction`;
+  }
+  if (
+    Object.hasOwn(record, 'shadowAction') &&
+    record.shadowAction !== undefined &&
+    !ACTION_VALUES.includes(record.shadowAction as VerdictAction)
+  ) {
+    return `${label}.shadowAction must be a valid VerdictAction`;
+  }
+  return null;
+}
+
+function validateFixRequestSnapshot(record: Record<string, unknown>, label: string): string | null {
+  for (const key of ['ruleId', 'nodePath', 'fixer', 'message']) {
+    if (typeof record[key] !== 'string') return `${label}.${key} must be a string`;
+  }
+  if (!SEVERITY_VALUES.includes(record.severity as Severity)) {
+    return `${label}.severity must be a valid severity`;
+  }
+  return null;
+}
 
 function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation> {
   if (raw === null || typeof raw !== 'object') {
@@ -245,6 +277,11 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
       TRACE_OPTIONAL_KEYS,
     );
     if (!cloned.ok) return cloned;
+    const fieldError = validateTraceEntrySnapshot(
+      cloned.value as Record<string, unknown>,
+      `evaluation.entries[${i}]`,
+    );
+    if (fieldError !== null) return { ok: false, detail: fieldError };
     entries.push(cloned.value as unknown as TraceEntry);
   }
   const fixRequests: FixRequest[] = [];
@@ -256,6 +293,11 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
       [],
     );
     if (!cloned.ok) return cloned;
+    const fieldError = validateFixRequestSnapshot(
+      cloned.value as Record<string, unknown>,
+      `evaluation.fixRequests[${i}]`,
+    );
+    if (fieldError !== null) return { ok: false, detail: fieldError };
     fixRequests.push(cloned.value as unknown as FixRequest);
   }
   return { ok: true, value: { entries, fixRequests } };
