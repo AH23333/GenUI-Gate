@@ -121,6 +121,11 @@ describe('constructor validation', () => {
       RangeError,
     );
   });
+
+  it('rejects array options instead of treating them as empty overrides', () => {
+    expect(() => new PendingFrameQueue([] as never)).toThrow(RangeError);
+    expect(() => new PendingFrameQueue(Object.assign([], { maxQueueFrames: 1 }) as never)).toThrow(RangeError);
+  });
 });
 
 describe('PendingFrameQueue.ingest', () => {
