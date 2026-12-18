@@ -86,7 +86,7 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   // own-data-property error the request contract promises.
   let requestKeys: string[];
   try {
-    requestKeys = Object.keys(request);
+    requestKeys = Object.getOwnPropertyNames(request);
   } catch {
     throw new Error('capture: request must be an object');
   }
@@ -257,7 +257,7 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
   // own-data-property error the request contract promises.
   let requestKeys: string[];
   try {
-    requestKeys = Object.keys(request);
+    requestKeys = Object.getOwnPropertyNames(request);
   } catch {
     throw new Error('capture: request must be an object');
   }
