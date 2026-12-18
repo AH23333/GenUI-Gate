@@ -167,4 +167,99 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       return html;
     }
   });
-});
+  it('reads props, snapshot, zones, events and surface via own data descriptors without running getters', () => {
+    const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot();
+    let reads = 0;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const propsWithGetter: Record<string, unknown> = {};
+    Object.defineProperty(propsWithGetter, 'snapshot', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return snap;
+      },
+    });
+    expect(() => call(propsWithGetter)).toThrow(RangeError);
+    for (const field of ['eventLog', 'global'] as const) {
+      const hostileSnapshot = { ...snap };
+      Object.defineProperty(hostileSnapshot, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return snap[field];
+        },
+      });
+      expect(() => call({ snapshot: hostileSnapshot })).toThrow(RangeError);
+    }
+    const hostileLog = [...snap.eventLog];
+    Object.defineProperty(hostileLog, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return snap.eventLog[0];
+      },
+    });
+    expect(() => call({ snapshot: { ...snap, eventLog: hostileLog } })).toThrow(RangeError);
+    const entry = snap.eventLog[0]!;
+    const hostileEntry = { ...entry };
+    Object.defineProperty(hostileEntry, 'event', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return entry.event;
+      },
+    });
+    expect(() => call({ snapshot: { ...snap, eventLog: [hostileEntry] } })).toThrow(RangeError);
+    const hostileZones = [snap.global];
+    Object.defineProperty(hostileZones, '0', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return snap.global;
+      },
+    });
+    expect(() => call({ snapshot: { ...snap, zones: hostileZones } })).toThrow(RangeError);
+    const hostileZone = { ...snap.global };
+    Object.defineProperty(hostileZone, 'counts', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return snap.global.counts;
+      },
+    });
+    expect(() => call({ snapshot: { ...snap, zones: [hostileZone] } })).toThrow(RangeError);
+    const baseDenied = { reason: 'blocked', message: 'blocked by gate' };
+    const hostileDenied = { ...baseDenied };
+    Object.defineProperty(hostileDenied, 'reason', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return baseDenied.reason;
+      },
+    });
+    expect(() => call({ snapshot: snap, surface: { ...SURFACE, denied: hostileDenied } })).toThrow(RangeError);
+    const hostileSurface = { ...SURFACE };
+    Object.defineProperty(hostileSurface, 'zone', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return SURFACE.zone;
+      },
+    });
+    expect(() => call({ snapshot: snap, surface: hostileSurface })).toThrow(RangeError);
+    const propsWithLimit: Record<string, unknown> = { snapshot: snap };
+    Object.defineProperty(propsWithLimit, 'eventLimit', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 1;
+      },
+    });
+    expect(() => call(propsWithLimit)).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable(snap, {});
+    revoke();
+    expect(() => call({ snapshot: revoked })).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(call({ snapshot: snap })).toBeDefined();
+  });});

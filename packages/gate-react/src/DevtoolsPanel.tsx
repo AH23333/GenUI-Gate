@@ -88,7 +88,15 @@ function eventLine(entry: EventLogEntry): string {
   return `#${entry.seq} ${entry.event.kind} [${entry.event.zone}]${suffix}`;
 }
 
-function SurfaceLine({ surface }: { readonly surface: SurfaceState }): ReactElement {
+interface SnapshotSurface {
+  readonly zone: string;
+  readonly locked: boolean;
+  readonly queueFrames: number;
+  readonly resyncRequired: boolean;
+  readonly denied: { readonly reason: string } | null;
+}
+
+function SurfaceLine({ surface }: { readonly surface: SnapshotSurface }): ReactElement {
   return (
     <p data-testid="devtools-surface">
       zone {surface.zone} · locked {String(surface.locked)} · queueFrames {surface.queueFrames} · resyncRequired{' '}
@@ -137,17 +145,147 @@ function eventWindow(log: readonly EventLogEntry[], eventLimit: number | undefin
   return log.slice(Math.max(0, log.length - limit));
 }
 
-export function DevtoolsPanel({ snapshot, surface = null, eventLimit }: DevtoolsPanelProps): ReactElement {
-  const log = snapshot.eventLog;
-  const bounded = eventWindow(log, eventLimit);
+function readOwnDataField(target: unknown, key: string, label: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function readOwnField(
+  target: unknown,
+  key: string,
+  label: string,
+): { present: true; value: unknown } | { present: false } {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) return { present: false };
+  if (!('value' in descriptor)) throw new RangeError(`${label}.${key} must be an own data property`);
+  return { present: true, value: descriptor.value };
+}
+
+function snapshotData(value: unknown, label: string, seen: Set<object>): unknown {
+  if (value === null || typeof value !== 'object') {
+    if (typeof value === 'function') throw new RangeError(`${label} must be plain data`);
+    return value;
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be plain data`);
+  }
+  if (seen.has(value)) throw new RangeError(`${label} must not contain cycles`);
+  seen.add(value);
+  try {
+    if (isArray) {
+      const length = readOwnDataField(value, 'length', label);
+      if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+        throw new RangeError(`${label} must have a readable length`);
+      }
+      const copy: unknown[] = [];
+      for (let index = 0; index < length; index += 1) {
+        copy.push(snapshotData(readOwnDataField(value, String(index), label), `${label}[${index}]`, seen));
+      }
+      return copy;
+    }
+    let keys: string[];
+    try {
+      keys = Object.keys(value as object);
+    } catch {
+      throw new RangeError(`${label} must be plain data`);
+    }
+    const copy: Record<string, unknown> = Object.create(null);
+    for (const key of keys) {
+      copy[key] = snapshotData(readOwnDataField(value, key, label), `${label}.${key}`, seen);
+    }
+    return copy;
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function snapshotSurface(surface: unknown): SnapshotSurface {
+  if (surface === null || typeof surface !== 'object') {
+    throw new RangeError('devtools surface must be an object');
+  }
+  const zone = readOwnDataField(surface, 'zone', 'devtools surface');
+  if (typeof zone !== 'string') throw new RangeError('devtools surface.zone must be a string');
+  const locked = readOwnDataField(surface, 'locked', 'devtools surface');
+  if (typeof locked !== 'boolean') throw new RangeError('devtools surface.locked must be a boolean');
+  const queueFrames = readOwnDataField(surface, 'queueFrames', 'devtools surface');
+  if (typeof queueFrames !== 'number') throw new RangeError('devtools surface.queueFrames must be a number');
+  const resyncRequired = readOwnDataField(surface, 'resyncRequired', 'devtools surface');
+  if (typeof resyncRequired !== 'boolean') {
+    throw new RangeError('devtools surface.resyncRequired must be a boolean');
+  }
+  const deniedRaw = readOwnDataField(surface, 'denied', 'devtools surface');
+  let denied: { readonly reason: string } | null = null;
+  if (deniedRaw !== null) {
+    if (typeof deniedRaw !== 'object') throw new RangeError('devtools surface.denied must be an object or null');
+    const reason = readOwnDataField(deniedRaw, 'reason', 'devtools surface.denied');
+    if (typeof reason !== 'string') throw new RangeError('devtools surface.denied.reason must be a string');
+    denied = { reason };
+  }
+  return { zone, locked, queueFrames, resyncRequired, denied };
+}
+
+interface SnapshotPanelProps {
+  readonly snapshot: {
+    readonly eventLog: readonly EventLogEntry[];
+    readonly global: ZoneReport;
+    readonly zones: readonly ZoneReport[];
+  };
+  readonly surface: SnapshotSurface | null;
+  readonly eventLimit: number | undefined;
+}
+
+function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
+  const rawSnapshot = readOwnDataField(props, 'snapshot', 'devtools props');
+  if (rawSnapshot === null || typeof rawSnapshot !== 'object') {
+    throw new RangeError('devtools props.snapshot must be an object');
+  }
+  const rawLog = readOwnDataField(rawSnapshot, 'eventLog', 'devtools snapshot');
+  const rawGlobal = readOwnDataField(rawSnapshot, 'global', 'devtools snapshot');
+  const rawZones = readOwnDataField(rawSnapshot, 'zones', 'devtools snapshot');
+  const eventLog = snapshotData(rawLog, 'devtools snapshot.eventLog', new Set()) as readonly EventLogEntry[];
+  const global = snapshotData(rawGlobal, 'devtools snapshot.global', new Set()) as ZoneReport;
+  const zones = snapshotData(rawZones, 'devtools snapshot.zones', new Set()) as readonly ZoneReport[];
+  const rawSurface = readOwnField(props, 'surface', 'devtools props');
+  let surface: SnapshotSurface | null = null;
+  if (rawSurface.present && rawSurface.value !== undefined && rawSurface.value !== null) {
+    surface = snapshotSurface(rawSurface.value);
+  }
+  const rawLimit = readOwnField(props, 'eventLimit', 'devtools props');
+  let eventLimit: number | undefined;
+  if (rawLimit.present && rawLimit.value !== undefined) {
+    if (typeof rawLimit.value !== 'number') throw new RangeError('devtools props.eventLimit must be a number');
+    eventLimit = rawLimit.value;
+  }
+  return { snapshot: { eventLog, global, zones }, surface, eventLimit };
+}
+
+export function DevtoolsPanel(props: DevtoolsPanelProps): ReactElement {
+  const safe = snapshotPanelProps(props);
+  const bounded = eventWindow(safe.snapshot.eventLog, safe.eventLimit);
   // 最新在前（devtools 惯例；eventLog 存储序为最旧在前）
   const recent = [...bounded].reverse();
   return (
     <section data-genui-devtools="">
       <h2>Devtools — session metrics</h2>
-      {surface !== null ? <SurfaceLine surface={surface} /> : null}
-      <ReportBlock report={snapshot.global} testPrefix="devtools" />
-      {snapshot.zones.map((zone) => (
+      {safe.surface !== null ? <SurfaceLine surface={safe.surface} /> : null}
+      <ReportBlock report={safe.snapshot.global} testPrefix="devtools" />
+      {safe.snapshot.zones.map((zone) => (
         <ReportBlock key={zone.zone} report={zone} testPrefix={`devtools-zone-${zone.zone}`} />
       ))}
       <ol data-testid="devtools-events">
