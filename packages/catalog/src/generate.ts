@@ -352,6 +352,16 @@ function resolveMapType(entry: SourceFile, mapName: string): Type {
 }
 
 function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('catalog options must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(options);
+  } catch {
+    throw new RangeError('catalog options must be an object');
+  }
+  if (isArray) throw new RangeError('catalog options must be an object');
   const read = (key: keyof GenerateOptions): unknown => {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -370,6 +380,19 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
   const mapName = read('mapName');
   const strict = read('strict');
   const tsconfigPath = read('tsconfigPath');
+  for (const [key, value] of [
+    ['entryPath', entryPath],
+    ['source', source],
+    ['mapName', mapName],
+    ['tsconfigPath', tsconfigPath],
+  ] as Array<[string, unknown]>) {
+    if (value !== undefined && typeof value !== 'string') {
+      throw new RangeError(`catalog options.${key} must be a string when provided`);
+    }
+  }
+  if (strict !== undefined && typeof strict !== 'boolean') {
+    throw new RangeError('catalog options.strict must be a boolean when provided');
+  }
   return {
     ...(entryPath !== undefined ? { entryPath: entryPath as string } : {}),
     ...(source !== undefined ? { source: source as string } : {}),
@@ -411,8 +434,8 @@ function loadEntryFile(project: Project, options: GenerateOptions): SourceFile {
 
 export function generateCatalog(options: GenerateOptions): GenerateResult {
   const safeOptions = snapshotGenerateOptions(options);
-  const mapName = safeOptions.mapName ?? DEFAULT_MAP_NAME;
-  const strict = safeOptions.strict ?? true;
+  const mapName = safeOptions.mapName === undefined ? DEFAULT_MAP_NAME : safeOptions.mapName;
+  const strict = safeOptions.strict === undefined ? true : safeOptions.strict;
   const project = createProject(safeOptions);
   const entry = loadEntryFile(project, safeOptions);
   const mapType = resolveMapType(entry, mapName);

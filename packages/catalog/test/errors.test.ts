@@ -60,6 +60,23 @@ describe('catalog generation errors', () => {
     expect(reads).toBe(0);
     expect(generateCatalog(options as unknown as GenerateOptions).catalog.Text).toBeDefined();
   });
+  it('rejects null and wrong-typed option values instead of defaulting or coercing', () => {
+    const source = 'export type GenuiCatalogProps = { Text: { text: string } };';
+    const cases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ source, mapName: null }, /catalog options\.mapName must be a string when provided/],
+      [{ source, strict: null }, /catalog options\.strict must be a boolean when provided/],
+      [{ source, strict: 'false' }, /catalog options\.strict must be a boolean when provided/],
+      [{ source: 123 }, /catalog options\.source must be a string when provided/],
+      [{ entryPath: 123 }, /catalog options\.entryPath must be a string when provided/],
+      [{ tsconfigPath: null }, /catalog options\.tsconfigPath must be a string when provided/],
+      [{ source, mapName: 7 }, /catalog options\.mapName must be a string when provided/],
+    ];
+    for (const [options, pattern] of cases) {
+      expect(() => generateCatalog(options as unknown as GenerateOptions), JSON.stringify(options)).toThrow(pattern);
+    }
+    expect(generateCatalog({ source, strict: false }).catalog.Text).toBeDefined();
+  });
+
   it('rejects a missing tsconfig', () => {
     expect(() =>
       generateCatalog({ source: 'export type GenuiCatalogProps = {};', tsconfigPath: 'does/not/exist.json' }),
