@@ -142,7 +142,7 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
     const slots = slotsRead.value;
     let slotNames: string[];
     try {
-      slotNames = Object.keys(slots);
+      slotNames = Object.getOwnPropertyNames(slots);
     } catch {
       violations.push(unreadableNodeTrace(path, 'unreadable slot names'));
       continue;

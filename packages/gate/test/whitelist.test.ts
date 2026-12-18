@@ -62,6 +62,18 @@ describe('checkWhitelist', () => {
     });
   });
 
+  it('checks non-enumerable slot names for unknown components', () => {
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', { value: [leaf('bad', 'Marquee')], enumerable: false });
+    const ir = { id: 'root', type: 'Row', props: {}, slots } as IRNode;
+    const violations = checkWhitelist(ir, catalog);
+    expect(
+      violations.some(
+        (v) => v.ruleId === 'whitelist.unknown-component' && v.nodePath === '<root>/slots.hidden[0]',
+      ),
+    ).toBe(true);
+  });
+
   it('flags every unknown node independently', () => {
     const ir: IRNode = {
       id: 'root',
