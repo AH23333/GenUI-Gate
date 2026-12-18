@@ -220,7 +220,7 @@ function assertKnownTaskKeys(task: unknown): void {
   if (isArray) throw new RangeError('bench task must be an object');
   let keys: string[];
   try {
-    keys = Object.keys(task);
+    keys = Object.getOwnPropertyNames(task);
   } catch {
     throw new RangeError('bench task must be a readable object');
   }

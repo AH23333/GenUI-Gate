@@ -404,6 +404,22 @@ describe('corpus task model', () => {
     expect(() => scoreRepairSeries(arrayTask, [original.referenceRepair])).toThrow(/bench task must be an object/);
   });
 
+  it('rejects non-enumerable unknown bench task keys', () => {
+    const original = CORPUS[0]!;
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+    const hiddenTask = { ...original } as unknown as Record<string, unknown>;
+    Object.defineProperty(hiddenTask, 'expectedRuleId', {
+      value: original.expectedRuleIds,
+      enumerable: false,
+    });
+    expect(() => scoreCorpus([hiddenTask as unknown as BenchTask], rounds)).toThrow(
+      /unknown key "expectedRuleId"/,
+    );
+    expect(() =>
+      scoreRepair(hiddenTask as unknown as BenchTask, original.referenceRepair),
+    ).toThrow(/unknown key "expectedRuleId"/);
+  });
+
   it('scoreRepair and scoreRepairSeries validate full task fields like scoreCorpus', () => {
     const original = CORPUS[0]!;
     const badTasks = [
