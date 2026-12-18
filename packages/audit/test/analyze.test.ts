@@ -275,7 +275,25 @@ describe('audit: report totals', () => {
     expect(() => audit(new String('{}') as unknown as string)).toThrow(RangeError);
     expect(() => audit(123 as unknown as string)).toThrow(RangeError);
     expect(reads).toBe(0);
-  });  it('records input size in UTF-8 bytes', () => {
+  });
+
+  it('validates policy and policyMeta field types before constructing the report', () => {
+    expect(() => audit('{}', { policy: 123 as never })).toThrow(RangeError);
+    expect(() => audit('{}', { policy: null as never })).toThrow(RangeError);
+    const hash = 'a'.repeat(64);
+    expect(() => audit('{}', { policyMeta: { policyHash: 123 as never, ruleCount: 3 } })).toThrow(RangeError);
+    expect(() => audit('{}', { policyMeta: { policyHash: hash, ruleCount: '3' as never } })).toThrow(RangeError);
+    expect(() => audit('{}', { policyMeta: { policyHash: hash, ruleCount: Number.NaN } })).toThrow(RangeError);
+    expect(() => audit('{}', { policyMeta: { policyHash: hash, ruleCount: Number.POSITIVE_INFINITY } })).toThrow(
+      RangeError,
+    );
+    expect(() => audit('{}', { policyMeta: { policyHash: hash, ruleCount: 1.5 } })).toThrow(RangeError);
+    expect(() => audit('{}', { policyMeta: { policyHash: hash, ruleCount: -1 } })).toThrow(RangeError);
+    const report = audit('{}', { policyMeta: { policyHash: hash, ruleCount: 3 } });
+    expect(report.policy).toEqual({ policyHash: hash, ruleCount: 3 });
+  });
+
+  it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);
   });

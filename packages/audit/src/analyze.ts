@@ -60,8 +60,13 @@ function snapshotAuditOptions(options: AuditOptions): {
   if (policyRead.kind === 'unreadable') {
     throw new RangeError('audit options.policy must be an own data property');
   }
-  const policy =
-    policyRead.kind === 'data' ? (policyRead.value as PolicyEvaluator | undefined) : undefined;
+  let policy: PolicyEvaluator | undefined;
+  if (policyRead.kind === 'data' && policyRead.value !== undefined) {
+    if (typeof policyRead.value !== 'function') {
+      throw new RangeError('audit options.policy must be a function');
+    }
+    policy = policyRead.value as PolicyEvaluator;
+  }
   const metaRead = readOwnField(options, 'policyMeta');
   if (metaRead.kind === 'unreadable') {
     throw new RangeError('audit options.policyMeta must be an own data property');
@@ -76,13 +81,23 @@ function snapshotAuditOptions(options: AuditOptions): {
     if (hashRead.kind !== 'data') {
       throw new RangeError('audit options.policyMeta.policyHash must be an own data property');
     }
+    if (typeof hashRead.value !== 'string') {
+      throw new RangeError('audit options.policyMeta.policyHash must be a string');
+    }
     const countRead = readOwnField(rawMeta, 'ruleCount');
     if (countRead.kind !== 'data') {
       throw new RangeError('audit options.policyMeta.ruleCount must be an own data property');
     }
+    if (
+      typeof countRead.value !== 'number' ||
+      !Number.isSafeInteger(countRead.value) ||
+      countRead.value < 0
+    ) {
+      throw new RangeError('audit options.policyMeta.ruleCount must be a non-negative integer');
+    }
     policyMeta = {
-      policyHash: hashRead.value as string,
-      ruleCount: countRead.value as number,
+      policyHash: hashRead.value,
+      ruleCount: countRead.value,
     };
   }
   return {
