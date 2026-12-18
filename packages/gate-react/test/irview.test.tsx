@@ -312,6 +312,10 @@ describe('IrView（IR′ → React 渲染）', () => {
     revokedNodes.revoke();
     expect(() => IrNodesView(revokedNodes.proxy as never)).toThrow(/own data/);
     expect(() => IrNodesView(null as never)).toThrow(/own data/);
+    const arrayIrProps: unknown = Object.assign([], { node: tree, catalog });
+    expect(() => IrView(arrayIrProps as never)).toThrow(/props must be an object/);
+    const arrayIrNodesProps: unknown = Object.assign([], { nodes: [tree] });
+    expect(() => IrNodesView(arrayIrNodesProps as never)).toThrow(/props must be an object/);
     expect(reads).toBe(0);
     const normal = render(<IrView node={tree} catalog={catalog} onSkip={() => undefined} />);
     expect(normal.container.textContent).toContain('hi');

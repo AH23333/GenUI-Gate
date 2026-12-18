@@ -163,6 +163,13 @@ function readIrViewProp(props: unknown, key: string): unknown {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('ir-view: props must be an object with own data properties');
   }
+  let propsIsArray: boolean;
+  try {
+    propsIsArray = Array.isArray(props);
+  } catch {
+    throw new RangeError('ir-view: props must be an object with own data properties');
+  }
+  if (propsIsArray) throw new RangeError('ir-view: props must be an object with own data properties');
   let descriptor: PropertyDescriptor | undefined;
   try {
     descriptor = Object.getOwnPropertyDescriptor(props, key);
