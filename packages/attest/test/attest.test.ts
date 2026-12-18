@@ -458,6 +458,24 @@ describe('verify expectation descriptors', () => {
     expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, { tiphash: '' } as never)).toThrow(RangeError);
   });
 
+  it('rejects non-enumerable unknown signing options and expectation keys', () => {
+    const hiddenOptions: Record<string, unknown> = { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem };
+    Object.defineProperty(hiddenOptions, 'policyhash', { value: 'a'.repeat(64), enumerable: false });
+    expect(() => signVerdict(gateResult(), hiddenOptions as never)).toThrow(/unknown key "policyhash"/);
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const hiddenExpected: Record<string, unknown> = {};
+    Object.defineProperty(hiddenExpected, 'irhash', { value: attestation.irHash, enumerable: false });
+    expect(() => verifyAttestation(attestation, KEY.publicKeyPem, hiddenExpected as never)).toThrow(
+      /unknown key "irhash"/,
+    );
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    const hiddenAnchorExpected: Record<string, unknown> = {};
+    Object.defineProperty(hiddenAnchorExpected, 'tiphash', { value: '', enumerable: false });
+    expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, hiddenAnchorExpected as never)).toThrow(
+      /unknown key "tiphash"/,
+    );
+  });
+
   it('rejects wrong-typed expected binding values before comparing or formatting them', () => {
     let reads = 0;
     const hostileValue = {

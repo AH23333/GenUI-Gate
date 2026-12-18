@@ -71,7 +71,7 @@ function assertSigningOptions(options: unknown, knownKeys: readonly string[]): a
   if (isArray) throw new RangeError('options must be an object');
   let keys: string[];
   try {
-    keys = Object.keys(options);
+    keys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('options keys are not readable');
   }
@@ -203,7 +203,7 @@ function snapshotExpectation<T extends object>(
   if (!isPlainRecord(expected)) throw new RangeError('expected must be an object');
   let ownKeys: string[];
   try {
-    ownKeys = Object.keys(expected);
+    ownKeys = Object.getOwnPropertyNames(expected);
   } catch {
     throw new RangeError('expected keys are not readable');
   }
