@@ -21,7 +21,35 @@ function swallow(event: SyntheticEvent): void {
  *   focus 落入 pending 子树时同步 blur，`document.activeElement` 不停留在 pending 子树；
  * - e2e 判定（v2 §5.2.3）：pending 期间 activeElement 不进入 pending 子树、零事件派发。
  */
-export function PendingBoundary({ children, badge = 'Pending review' }: PendingBoundaryProps): ReactElement {
+function snapshotPendingProps(props: PendingBoundaryProps): { children: ReactNode; badge: string } {
+  if (props === null || typeof props !== 'object') {
+    throw new RangeError('pending-boundary: props must be an object with own data properties');
+  }
+  const readProp = (key: string): unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(props, key);
+    } catch {
+      throw new RangeError(`pending-boundary: props.${key} must be an own data property`);
+    }
+    if (descriptor === undefined) return undefined;
+    if (!('value' in descriptor)) {
+      throw new RangeError(`pending-boundary: props.${key} must be an own data property`);
+    }
+    return descriptor.value;
+  };
+  const badge = readProp('badge');
+  if (badge !== undefined && typeof badge !== 'string') {
+    throw new RangeError('pending-boundary: props.badge must be an own data string');
+  }
+  return {
+    children: readProp('children') as ReactNode,
+    badge: badge === undefined ? 'Pending review' : badge,
+  };
+}
+
+export function PendingBoundary(rawProps: PendingBoundaryProps): ReactElement {
+  const { children, badge } = snapshotPendingProps(rawProps);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   // focus 事件不可取消：拦截派发 + 同步把焦点弹出 pending 子树

@@ -262,4 +262,31 @@ describe('pending 渲染态（v2 §5.2）', () => {
     });
     fc.assert(prop, { numRuns: 100 });
   }, 30_000);
+  it('reads props via own data descriptors without running getters', () => {
+    let reads = 0;
+    const badgeGetter: Record<string, unknown> = { children: null };
+    Object.defineProperty(badgeGetter, 'badge', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return '待审';
+      },
+    });
+    expect(() => PendingBoundary(badgeGetter as never)).toThrow(/own data/);
+    const childrenGetter: Record<string, unknown> = { badge: '待审' };
+    Object.defineProperty(childrenGetter, 'children', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return null;
+      },
+    });
+    expect(() => PendingBoundary(childrenGetter as never)).toThrow(/own data/);
+    const revoked = Proxy.revocable({ children: null }, {});
+    revoked.revoke();
+    expect(() => PendingBoundary(revoked.proxy as never)).toThrow(/own data/);
+    expect(() => PendingBoundary(null as never)).toThrow(/own data/);
+    expect(() => PendingBoundary({ children: null, badge: 123 } as never)).toThrow(/own data/);
+    expect(reads).toBe(0);
+  });
 });
