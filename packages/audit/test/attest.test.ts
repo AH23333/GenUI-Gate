@@ -389,6 +389,18 @@ describe('audit attestation bundles', () => {
     expect(reads).toBe(0);
     expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({ ok: true });
   });
+
+  it('rejects unknown verify option keys instead of silently skipping spec re-verification', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    // "rawspec" (typo) used to be ignored, so verifyAuditBundle only checked the
+    // signature and returned ok without re-running the spec/policy bindings.
+    expect(() =>
+      verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawspec: PASSING_SPEC } as never),
+    ).toThrow(RangeError);
+    expect(() =>
+      verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, policyMetas: {} } as never),
+    ).toThrow(RangeError);
+  });
   it('snapshots the audit run in buildAuditBundle without running getters', () => {
     const base = runAudit(PASSING_SPEC);
     const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };

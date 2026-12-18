@@ -399,6 +399,31 @@ interface SnapshotVerifyOptions {
 }
 
 function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOptions {
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('verify options must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(options);
+  } catch {
+    throw new RangeError('verify options must be an object');
+  }
+  if (isArray) throw new RangeError('verify options must be an object');
+  let ownKeys: string[];
+  try {
+    ownKeys = Object.keys(options);
+  } catch {
+    throw new RangeError('verify options keys are not readable');
+  }
+  const knownKeys = ['publicKeyPem', 'rawSpec', 'policy', 'policyMeta'];
+  for (const key of ownKeys) {
+    // A misspelled option key ("rawspec") used to be ignored, downgrading the
+    // call to a signature-only check that returned ok without re-running the
+    // spec/policy bindings the host believed it had requested.
+    if (!knownKeys.includes(key)) {
+      throw new RangeError(`verify options has unknown key "${key}" (known: ${knownKeys.join(', ')})`);
+    }
+  }
   const publicKeyPem = readOptionField(options, 'publicKeyPem', 'verify options');
   const rawSpec = readOptionField(options, 'rawSpec', 'verify options');
   const policy = readOptionField(options, 'policy', 'verify options');
