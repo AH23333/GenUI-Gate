@@ -444,8 +444,34 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
   const policyMeta = readOptionField(options, 'policyMeta', 'verify options');
   let safeMeta: PolicyMeta | undefined;
   if (policyMeta.present && policyMeta.value !== undefined) {
-    const policyHash = readOptionField(policyMeta.value, 'policyHash', 'verify options.policyMeta');
-    const ruleCount = readOptionField(policyMeta.value, 'ruleCount', 'verify options.policyMeta');
+    const rawMeta = policyMeta.value;
+    if (rawMeta === null || typeof rawMeta !== 'object') {
+      throw new RangeError('verify options.policyMeta must be an object');
+    }
+    let metaIsArray: boolean;
+    try {
+      metaIsArray = Array.isArray(rawMeta);
+    } catch {
+      throw new RangeError('verify options.policyMeta must be an object');
+    }
+    if (metaIsArray) throw new RangeError('verify options.policyMeta must be an object');
+    let metaKeys: string[];
+    try {
+      metaKeys = Object.keys(rawMeta);
+    } catch {
+      throw new RangeError('verify options.policyMeta keys are not readable');
+    }
+    for (const key of metaKeys) {
+      // A misspelled metadata key must not be silently dropped while verifying
+      // a policy-bound bundle.
+      if (key !== 'policyHash' && key !== 'ruleCount') {
+        throw new RangeError(
+          `verify options.policyMeta has unknown key "${key}" (known: policyHash, ruleCount)`,
+        );
+      }
+    }
+    const policyHash = readOptionField(rawMeta, 'policyHash', 'verify options.policyMeta');
+    const ruleCount = readOptionField(rawMeta, 'ruleCount', 'verify options.policyMeta');
     const copy: Record<string, unknown> = {};
     if (policyHash.present) copy['policyHash'] = policyHash.value;
     if (ruleCount.present) copy['ruleCount'] = ruleCount.value;

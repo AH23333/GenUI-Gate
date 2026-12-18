@@ -421,6 +421,25 @@ describe('audit attestation bundles', () => {
       verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, policyMetas: {} } as never),
     ).toThrow(RangeError);
   });
+
+  it('rejects unknown keys and arrays in verify policyMeta instead of silently dropping fields', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    expect(() =>
+      verifyAuditBundle(bundle, {
+        publicKeyPem: pair.publicKeyPem,
+        rawSpec: PASSING_SPEC,
+        policyMeta: { policyHsh: 'a'.repeat(64), ruleCount: 1 },
+      } as never),
+    ).toThrow(/unknown key "policyHsh"/);
+    const arrayMeta = Object.assign([], { policyHash: 'a'.repeat(64), ruleCount: 1 });
+    expect(() =>
+      verifyAuditBundle(bundle, {
+        publicKeyPem: pair.publicKeyPem,
+        rawSpec: PASSING_SPEC,
+        policyMeta: arrayMeta,
+      } as never),
+    ).toThrow(RangeError);
+  });
   it('snapshots the audit run in buildAuditBundle without running getters', () => {
     const base = runAudit(PASSING_SPEC);
     const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
