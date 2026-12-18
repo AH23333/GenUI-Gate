@@ -234,7 +234,7 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
   if (isArray) throw new RangeError('SessionMetrics options must be an object');
   let ownKeys: string[];
   try {
-    ownKeys = Object.keys(options);
+    ownKeys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('SessionMetrics options keys are not readable');
   }

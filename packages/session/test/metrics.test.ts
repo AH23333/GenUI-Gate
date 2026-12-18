@@ -126,6 +126,14 @@ describe('constructor', () => {
     expect(new SessionMetrics({ maxEventLog: undefined })).toBeInstanceOf(SessionMetrics);
   });
 
+  it('rejects non-enumerable unknown metrics option keys', () => {
+    const options: Record<string, unknown> = { engagementThreshold: 0.5 };
+    Object.defineProperty(options, 'engagementTreshold', { value: 0.9, enumerable: false });
+    expect(() => new SessionMetrics(options as unknown as SessionMetricsOptions)).toThrow(
+      /unknown key "engagementTreshold"/,
+    );
+  });
+
   it('reads constructor options via own data descriptors without running getters', () => {
     let reads = 0;
     const getterOptions: Record<string, unknown> = {};
