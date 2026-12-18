@@ -398,7 +398,13 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
     );
     return 1;
   }
-  const id = captureSpecimenId({ file: parsed.out, group: parsed.group });
+  let id: string;
+  try {
+    id = captureSpecimenId({ file: parsed.out, group: parsed.group });
+  } catch (error) {
+    io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
+    return 1;
+  }
   if (specimens.some((specimen) => specimen.id === id)) {
     io.stderr(
       `corpus: specimen id "${safeText(id)}" already exists in the corpus; pick another --out name or --group\n`,

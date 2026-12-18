@@ -378,6 +378,21 @@ describe('corpus capture CLI', () => {
     }
   });
 
+  it('reports an invalid capture output name as a CLI error instead of throwing', () => {
+    const cases: string[][] = [
+      ['capture', 'input/spec.json', '--name', 'x', '--license', 'MIT', '--out', 'Bad Name.json'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license', 'MIT', '--out', 'spec.meta.json'],
+      ['capture', 'input/spec.json', '--name', 'x', '--license', 'MIT', '--group', 'Bad Group', '--out', 'spec.json'],
+    ];
+    for (const args of cases) {
+      const t = captureIo(CAPTURE_SPEC);
+      const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, args);
+      expect(code, args.join(' ')).toBe(1);
+      expect(t.err.join(''), args.join(' ')).toMatch(/capture: /);
+      expect(t.writes.size, args.join(' ')).toBe(0);
+    }
+  });
+
   it('rejects a following flag as a capture option value without writing', () => {
     const cases: string[][] = [
       ['capture', 'input/spec.json', '--name', '--bogus', '--license', 'MIT'],
