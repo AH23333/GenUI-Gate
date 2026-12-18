@@ -176,4 +176,13 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
     expect(arbitrate({ userLock: false }).allowed).toBe(true);
     expect(arbitrate({ userLock: true }).allowed).toBe(false);
   });
+
+  it('rejects unknown input keys and array inputs instead of silently ignoring typos', () => {
+    expect(() =>
+      arbitrate({ userLock: false, userPrefernce: 'auto' } as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(/unknown key "userPrefernce"/);
+    expect(() =>
+      arbitrate(Object.assign([], { userLock: false }) as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(/arbitration inputs must be an object/);
+  });
 });

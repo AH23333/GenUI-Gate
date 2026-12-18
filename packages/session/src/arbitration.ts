@@ -96,9 +96,31 @@ function readPolicyInput(inputs: object, name: string): ConfirmationPolicy | und
  * 硬性拒绝（zone 越权/预算超限）由 gate 的 whitelist/budget 阶段以 block verdict 表达，
  * 在进入本函数之前就已出局。
  */
+const ARBITRATION_INPUT_KEYS = ['userLock', 'userPreference', 'platformPolicy', 'agentRequest'] as const;
+
 export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
   if (inputs === null || typeof inputs !== 'object') {
     throw new RangeError('arbitration inputs must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(inputs);
+  } catch {
+    throw new RangeError('arbitration inputs must be an object');
+  }
+  if (isArray) throw new RangeError('arbitration inputs must be an object');
+  let inputKeys: string[];
+  try {
+    inputKeys = Object.keys(inputs);
+  } catch {
+    throw new RangeError('arbitration inputs must be a readable object');
+  }
+  for (const key of inputKeys) {
+    // A misspelled key (userPrefernce) must not silently fall through to the
+    // conservative default as if no preference was supplied.
+    if (!(ARBITRATION_INPUT_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`arbitration inputs has unknown key "${key}" (known: ${ARBITRATION_INPUT_KEYS.join(', ')})`);
+    }
   }
   // fail-closed：非法 confirmation 字符串（宿主/Agent 运行时脏值）若静默透传，
   // ProposalSession.commit 只把 'user-confirm' 当需确认 → 任意拼写错误都会绕过确认。
