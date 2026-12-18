@@ -369,7 +369,7 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
     if (rawIsArray) throw new RangeError(`bench: tasks[${i}] must be an own data object`);
     let rawKeys: string[];
     try {
-      rawKeys = Object.keys(raw);
+      rawKeys = Object.getOwnPropertyNames(raw);
     } catch {
       throw new RangeError(`bench: tasks[${i}] must be an own data object`);
     }

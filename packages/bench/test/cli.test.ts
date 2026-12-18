@@ -392,6 +392,19 @@ describe('genui-bench CLI multi-round submissions', () => {
     ).toThrow(/expectedVerdict must be a valid VerdictAction/);
   });
 
+  it('rejects non-enumerable unknown keys in CLI tasks', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    const hiddenTask = { ...original } as unknown as Record<string, unknown>;
+    Object.defineProperty(hiddenTask, 'expectedRuleId', {
+      value: original.expectedRuleIds,
+      enumerable: false,
+    });
+    expect(() =>
+      runBenchCli(['--list'], io, VERSION, [hiddenTask as unknown as BenchTask]),
+    ).toThrow(/unknown key "expectedRuleId"/);
+  });
+
   it('rejects array-backed CLI io instead of accepting named methods', () => {
     const { io } = makeIo();
     const arrayIo = Object.assign([], io) as unknown as CliIo;
