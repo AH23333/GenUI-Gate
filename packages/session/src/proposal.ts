@@ -103,7 +103,7 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
   if (isArray) throw new RangeError('arbitration request must be an object');
   let requestKeys: string[];
   try {
-    requestKeys = Object.keys(request);
+    requestKeys = Object.getOwnPropertyNames(request);
   } catch {
     throw new RangeError('arbitration request must be a readable object');
   }
@@ -181,7 +181,7 @@ function assertGateResultShape(gateResult: unknown): void {
   if (isArray) throw new RangeError('gateResult must be an object');
   let keys: string[];
   try {
-    keys = Object.keys(gateResult);
+    keys = Object.getOwnPropertyNames(gateResult);
   } catch {
     throw new RangeError('gateResult keys are not readable');
   }
@@ -257,7 +257,7 @@ export class ProposalSession {
     if (isArrayOptions) throw new RangeError('ProposalSession options must be an object');
     let optionKeys: string[];
     try {
-      optionKeys = Object.keys(options);
+      optionKeys = Object.getOwnPropertyNames(options);
     } catch {
       throw new RangeError('ProposalSession options keys are not readable');
     }
@@ -411,7 +411,7 @@ export class ProposalSession {
     if (isArrayOptions) throw new RangeError('commit options must be an object');
     let commitOptionKeys: string[];
     try {
-      commitOptionKeys = Object.keys(options);
+      commitOptionKeys = Object.getOwnPropertyNames(options);
     } catch {
       throw new RangeError('commit options keys are not readable');
     }

@@ -1005,6 +1005,30 @@ describe('commit options hostile descriptors', () => {
     expect(events.map((event) => event.kind)).toEqual(['staged']);
   });
 
+  it('rejects non-enumerable unknown option, request, gateResult, and commit keys', () => {
+    const hiddenOptions: Record<string, unknown> = { forensic: false };
+    Object.defineProperty(hiddenOptions, 'forensik', { value: true, enumerable: false });
+    expect(() => new ProposalSession(hiddenOptions as never)).toThrow(/unknown key "forensik"/);
+
+    const { session, events } = newSession();
+    const hiddenRequest: Record<string, unknown> = { agentRequest: 'auto' };
+    Object.defineProperty(hiddenRequest, 'userPrefernce', { value: 'never', enumerable: false });
+    expect(() => session.stage('z', mkGate(T1, 'pass'), hiddenRequest as never)).toThrow(
+      /unknown key "userPrefernce"/,
+    );
+
+    const hiddenGate = { ...mkGate(T1, 'pass') } as Record<string, unknown>;
+    Object.defineProperty(hiddenGate, 'extra', { value: 1, enumerable: false });
+    expect(() => session.stage('z', hiddenGate as never)).toThrow(/unknown key "extra"/);
+    expect(events).toEqual([]);
+
+    session.stage('z', mkGate(T1, 'pass'), {});
+    const hiddenCommit: Record<string, unknown> = { confirmed: true };
+    Object.defineProperty(hiddenCommit, 'confirm', { value: true, enumerable: false });
+    expect(() => session.commit('z', hiddenCommit as never)).toThrow(/unknown key "confirm"/);
+    expect(session.getStaged('z')).not.toBeNull();
+  });
+
   it('validates commit options even when no proposal is staged', () => {
     const { session, events } = newSession();
     expect(() => session.commit('z', null as never)).toThrow(RangeError);
