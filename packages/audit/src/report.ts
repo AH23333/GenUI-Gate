@@ -50,7 +50,9 @@ function asString(value: unknown, label: string): string {
 }
 
 function asNumber(value: unknown, label: string): number {
-  if (typeof value !== 'number') throw new RangeError(`${label} must be a number`);
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`${label} must be a finite number`);
+  }
   return value;
 }
 

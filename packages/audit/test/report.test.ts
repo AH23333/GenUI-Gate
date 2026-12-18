@@ -198,3 +198,19 @@ describe('renderers hostile report descriptors', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('audit report numeric validation', () => {
+  it('rejects NaN and Infinity in report numbers so renderers never emit invalid JSON', () => {
+    const badRoot = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    badRoot.surfaceCount = Number.NaN;
+    expect(() => renderJson(badRoot)).toThrow(RangeError);
+    expect(() => renderText(badRoot)).toThrow(RangeError);
+    expect(() => renderHtml(badRoot)).toThrow(RangeError);
+    expect(() => renderGithub(badRoot, 'spec.json')).toThrow(RangeError);
+
+    const badNested = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    badNested.surfaces[0]!.a11y.nodes = Number.POSITIVE_INFINITY;
+    expect(() => renderJson(badNested)).toThrow(RangeError);
+    expect(() => renderJson({ ...passingReport(), inputBytes: Number.NEGATIVE_INFINITY })).toThrow(RangeError);
+  });
+});
