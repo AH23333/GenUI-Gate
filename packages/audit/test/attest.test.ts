@@ -364,6 +364,27 @@ describe('audit attestation bundles', () => {
     expect(reads).toBe(0);
     expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({ ok: true });
   });
+  it('snapshots the report in verifyBundleAgainstReport without running getters', () => {
+    const run = runAudit(PASSING_SPEC);
+    const bundle = signRun(run);
+    let reads = 0;
+    for (const field of ['inputSha256', 'surfaces'] as const) {
+      const hostile = structuredClone(run.report);
+      Object.defineProperty(hostile, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return run.report[field];
+        },
+      });
+      expect(() => verifyBundleAgainstReport(bundle, hostile)).toThrow(RangeError);
+    }
+    const { proxy: revoked, revoke } = Proxy.revocable(run.report, {});
+    revoke();
+    expect(() => verifyBundleAgainstReport(bundle, revoked as unknown as typeof run.report)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(verifyBundleAgainstReport(bundle, run.report)).toMatchObject({ ok: true, verifiedCount: 1 });
+  });
   it('rejects bundles and entries whose fields are only inherited from a prototype', () => {
     const signed = signRun(runAudit(PASSING_SPEC));
     expect(isAuditBundle(Object.create(signed))).toBe(false);

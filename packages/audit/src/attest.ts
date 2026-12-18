@@ -1,6 +1,7 @@
 import { isAttestation, signVerdict, verifyAttestation } from '@genui/attest';
 import type { VerdictAttestation } from '@genui/attest';
 import { runAudit } from './analyze';
+import { snapshotAuditReport } from './report';
 import type { AuditRun } from './analyze';
 import type { PolicyEvaluator } from '@genui/gate';
 import type { AuditReport, PolicyMeta } from './types';
@@ -222,7 +223,7 @@ export function verifyBundleAgainstReport(
   if (snapshot === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
   }
-  return verifySnapshotAgainstReport(snapshot, report);
+  return verifySnapshotAgainstReport(snapshot, snapshotAuditReport(report));
 }
 
 function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: AuditReport): AuditBundleCheck {
