@@ -465,6 +465,29 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects request fields with invalid types instead of throwing or emitting invalid traces', () => {
+    const valid = request({ nodePath: '<root>' });
+    const invalid: unknown[] = [
+      { ...valid, nodePath: 5 },
+      { ...valid, severity: 'bogus' },
+      { ...valid, severity: 3 },
+      { ...valid, ruleId: 1 },
+      { ...valid, fixer: {} },
+      { ...valid, message: null },
+    ];
+    for (const requestValue of invalid) {
+      const result = applyFixes(root, [requestValue as FixRequest], FIXERS);
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace).toHaveLength(1);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'fix.unreadable-request',
+        severity: 'error',
+        action: 'block',
+      });
+    }
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};

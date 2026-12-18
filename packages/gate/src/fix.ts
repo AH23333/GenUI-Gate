@@ -244,6 +244,21 @@ function degrade(request: FixRequest, reason: string): TraceEntry {
 }
 
 const FIX_REQUEST_KEYS = ['ruleId', 'severity', 'nodePath', 'fixer', 'message'] as const;
+const FIX_REQUEST_SEVERITIES: readonly Severity[] = ['info', 'warn', 'error', 'critical'];
+const FIX_REQUEST_STRING_KEYS = ['ruleId', 'nodePath', 'fixer', 'message'] as const;
+
+/**
+ * A request is only usable when its fields have the declared types: a non-string
+ * nodePath would make `parseNodePath` throw TypeError out of applyFixes (breaking
+ * the fail-closed contract), and an unknown severity would leak an invalid value
+ * into the gate trace, which downstream consumers treat as a closed enum.
+ */
+function isUsableFixRequest(copy: Record<string, unknown>): boolean {
+  for (const key of FIX_REQUEST_STRING_KEYS) {
+    if (typeof copy[key] !== 'string') return false;
+  }
+  return FIX_REQUEST_SEVERITIES.includes(copy['severity'] as Severity);
+}
 
 function snapshotFixRequests(raw: unknown): FixRequest[] | null {
   let isArray = false;
@@ -275,6 +290,7 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
       if (!fieldRead.ok || !fieldRead.present) return null;
       copy[key] = fieldRead.value;
     }
+    if (!isUsableFixRequest(copy)) return null;
     requests.push(copy as unknown as FixRequest);
   }
   return requests;
