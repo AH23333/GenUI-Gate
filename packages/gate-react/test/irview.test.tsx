@@ -254,4 +254,45 @@ describe('IrView（IR′ → React 渲染）', () => {
       errorSpy.mockRestore();
     }
   });
+  it('reads IrView and IrNodesView props via own descriptors without running getters', () => {
+    let reads = 0;
+    const tree = n('a', 'Label', { text: 'hi' });
+    for (const prop of ['node', 'catalog', 'onSkip'] as const) {
+      const hostile: Record<string, unknown> = { node: tree, catalog, onSkip: undefined };
+      Object.defineProperty(hostile, prop, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return prop === 'node' ? tree : prop === 'catalog' ? catalog : undefined;
+        },
+      });
+      expect(() => IrView(hostile as never), prop).toThrow(/own data/);
+    }
+    const revoked = Proxy.revocable({ node: tree, catalog }, {});
+    revoked.revoke();
+    expect(() => IrView(revoked.proxy as never)).toThrow(/own data/);
+    expect(() => IrView(null as never)).toThrow(/own data/);
+    expect(() => IrView({ node: tree, catalog, onSkip: 'nope' } as never)).toThrow(/own data/);
+    expect(() => IrView({ node: tree, catalog, onSkip: 123 } as never)).toThrow(/own data/);
+
+    const hostileNodes: Record<string, unknown> = {};
+    Object.defineProperty(hostileNodes, 'nodes', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [tree];
+      },
+    });
+    expect(() => IrNodesView(hostileNodes as never)).toThrow(/own data/);
+    const revokedNodes = Proxy.revocable({ nodes: [tree] }, {});
+    revokedNodes.revoke();
+    expect(() => IrNodesView(revokedNodes.proxy as never)).toThrow(/own data/);
+    expect(() => IrNodesView(null as never)).toThrow(/own data/);
+    expect(reads).toBe(0);
+    const normal = render(<IrView node={tree} catalog={catalog} onSkip={() => undefined} />);
+    expect(normal.container.textContent).toContain('hi');
+    cleanup();
+    const empty = render(<IrNodesView nodes={[]} />);
+    expect(empty.container.textContent).toBe('');
+  });
 });

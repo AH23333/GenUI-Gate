@@ -150,8 +150,32 @@ function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
   return out;
 }
 
+function readIrViewProp(props: unknown, key: string): unknown {
+  if (props === null || typeof props !== 'object') {
+    throw new RangeError('ir-view: props must be an object with own data properties');
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(props, key);
+  } catch {
+    throw new RangeError(`ir-view: props.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) return undefined;
+  if (!('value' in descriptor)) {
+    throw new RangeError(`ir-view: props.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
 /** IR′ → React 渲染入口（v2 §6.3：渲染器只消费 Gate 产物） */
-export function IrView({ node, catalog, onSkip }: IrViewProps): ReactElement {
+export function IrView(rawProps: IrViewProps): ReactElement {
+  const node = readIrViewProp(rawProps, 'node') as IRNode;
+  const catalog = readIrViewProp(rawProps, 'catalog') as ComponentCatalog;
+  const onSkipRaw = readIrViewProp(rawProps, 'onSkip');
+  if (onSkipRaw !== undefined && typeof onSkipRaw !== 'function') {
+    throw new RangeError('ir-view: props.onSkip must be an own data function');
+  }
+  const onSkip = onSkipRaw as IrViewProps['onSkip'];
   return (
     <IrContext.Provider value={{ catalog, onSkip, ancestors: EMPTY_ANCESTORS }}>
       <IrNodeView node={node} />
@@ -160,7 +184,8 @@ export function IrView({ node, catalog, onSkip }: IrViewProps): ReactElement {
 }
 
 /** 槽位子树渲染（catalog 组件内可用它渲染具名槽位，catalog 经上下文透传） */
-export function IrNodesView({ nodes }: IrNodesViewProps): ReactElement {
+export function IrNodesView(rawProps: IrNodesViewProps): ReactElement {
+  const nodes = readIrViewProp(rawProps, 'nodes') as readonly IRNode[];
   let isArray: boolean;
   try {
     isArray = Array.isArray(nodes);
