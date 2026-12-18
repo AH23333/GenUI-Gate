@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memo } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { IRNode, JsonObject } from '@genui/ir';
 import { IrNodesView, IrView } from '../src/IrView';
-import type { ComponentCatalog, IrSkipReason } from '../src/IrView';
+import type { CatalogComponentProps, ComponentCatalog, IrSkipReason } from '../src/IrView';
 
 afterEach(cleanup);
 
@@ -231,6 +232,29 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(second.container.textContent).toBe('');
     expect(onSkip2).toHaveBeenCalledWith('catalog-missing', node);
     expect(reads).toBe(0);
+  });
+
+  it('catalog 值不是组件（字符串/数字/null）→ catalog-missing 跳过，绝不渲染成宿主 DOM 标签', () => {
+    const node = n('nf', 'Label', { text: 'x' });
+    for (const value of ['div', 42, null, {}, true]) {
+      const bad = { Panel: catalog['Panel'], Label: value } as unknown as ComponentCatalog;
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const { container } = render(<IrView node={node} catalog={bad} onSkip={onSkip} />);
+      // React 会把字符串类型当成原生宿主标签（'div' → 真 <div>），数字/对象则抛错；
+      // 两者都必须落到 catalog-missing 的 fail-closed 跳过。
+      expect(container.innerHTML).toBe('');
+      expect(onSkip).toHaveBeenCalledWith('catalog-missing', node);
+      cleanup();
+    }
+  });
+
+  it('memo/forwardRef 组件对象（$$typeof 标记）仍可渲染', () => {
+    const MemoLabel = memo(({ node: inner }: CatalogComponentProps) => (
+      <span data-testid={`memo-${inner.id}`}>{String(inner.props.text ?? '')}</span>
+    ));
+    const memoCatalog: ComponentCatalog = { Label: MemoLabel };
+    render(<IrView node={n('m1', 'Label', { text: 'memo' })} catalog={memoCatalog} />);
+    expect(screen.getByTestId('memo-m1').textContent).toBe('memo');
   });
 
   it('IrNodesView 脱离 provider 渲染为空（不崩溃）', () => {

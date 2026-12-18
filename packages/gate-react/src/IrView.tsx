@@ -75,7 +75,16 @@ function readCatalogComponent(
   if (typeof catalog !== 'object' || catalog === null) return undefined;
   const read = readOwnData(catalog, type);
   if (!read.ok) return undefined;
-  return read.value as ComponentType<CatalogComponentProps> | undefined;
+  const value = read.value;
+  // A string entry would be rendered by React as a host DOM tag ('div' → a real
+  // <div>); numbers/booleans/null crash createElement. Only functions and the
+  // $$typeof-tagged component objects (memo/forwardRef/lazy) are components.
+  if (typeof value === 'function') return value as ComponentType<CatalogComponentProps>;
+  if (typeof value === 'object' && value !== null) {
+    const tag = readOwnData(value as object, '$$typeof');
+    if (tag.ok && typeof tag.value === 'symbol') return value as ComponentType<CatalogComponentProps>;
+  }
+  return undefined;
 }
 
 function readRenderableShape(node: unknown): IrNodeShape | null {
