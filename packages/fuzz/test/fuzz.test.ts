@@ -364,6 +364,12 @@ describe('fuzz harness descriptor boundaries', () => {
     const { proxy: revokedOptions, revoke: revokeOptions } = Proxy.revocable(baseOptions, {});
     revokeOptions();
     expect(() => runFuzzTarget(baseTarget, revokedOptions)).toThrow(RangeError);
+    const arrayTarget = Object.assign([], baseTarget) as unknown as FuzzTarget;
+    const arrayOptions = Object.assign([], baseOptions) as unknown as RunOptions;
+    expect(() => runFuzzTarget(arrayTarget, baseOptions)).toThrow(RangeError);
+    expect(() => makeIterationInput(arrayTarget, baseOptions, 0)).toThrow(RangeError);
+    expect(() => runFuzzTarget(baseTarget, arrayOptions)).toThrow(RangeError);
+    expect(() => makeIterationInput(baseTarget, arrayOptions, 0)).toThrow(RangeError);
     const rejects = (fn: () => unknown): void => {
       expect(fn).toThrow(RangeError);
     };

@@ -69,6 +69,19 @@ export interface RunResult {
 
 type OwnField = { present: true; value: unknown } | { present: false };
 
+function assertRecordObject(value: unknown, label: string): void {
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError(`${label} must be an object`);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be an object`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object`);
+}
+
 function readOwnField(target: unknown, key: string, label: string): OwnField {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -132,6 +145,7 @@ interface SnapshotRunOptions {
 }
 
 function snapshotTarget(target: FuzzTarget): SnapshotTarget {
+  assertRecordObject(target, 'fuzz target');
   const name = readRequiredField(target, 'name', 'fuzz target');
   if (typeof name !== 'string') throw new RangeError('fuzz target.name must be a string');
   // Artifact filenames embed target.name; keep it a single traversal-free segment.
@@ -201,6 +215,7 @@ function assertKnownRunOptionKeys(options: unknown): void {
 }
 
 function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
+  assertRecordObject(options, 'fuzz options');
   assertKnownRunOptionKeys(options);
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
@@ -245,6 +260,7 @@ function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
 }
 
 function snapshotDerivationOptions(options: RunOptions): Pick<SnapshotRunOptions, 'seed' | 'corpusTexts'> {
+  assertRecordObject(options, 'fuzz options');
   assertKnownRunOptionKeys(options);
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
