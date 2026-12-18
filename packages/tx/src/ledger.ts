@@ -152,19 +152,81 @@ function entryHash(entry: Omit<TxLedgerEntry, 'hash'>): string {
  * seq = 下标 + 1、每条 hash 重算匹配、prevHash 链接前条。空链 ok。
  */
 export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerification {
+  let length: number;
+  try {
+    if (!Array.isArray(entries)) return { ok: false, firstBrokenIndex: 0 };
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(entries as object, 'length');
+    if (
+      lengthDescriptor === undefined ||
+      !('value' in lengthDescriptor) ||
+      typeof lengthDescriptor.value !== 'number' ||
+      !Number.isSafeInteger(lengthDescriptor.value) ||
+      lengthDescriptor.value < 0
+    ) {
+      return { ok: false, firstBrokenIndex: 0 };
+    }
+    length = lengthDescriptor.value;
+  } catch {
+    return { ok: false, firstBrokenIndex: 0 };
+  }
   let prevHash = '';
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i]!;
-    const expected = {
-      seq: i + 1,
-      kind: entry.kind,
-      payload: entry.payload,
-      prevHash: prevHash,
-    };
-    if (entry.seq !== i + 1 || entry.prevHash !== prevHash || entry.hash !== entryHash(expected)) {
+  for (let i = 0; i < length; i++) {
+    let raw: unknown;
+    try {
+      const entryDescriptor = Object.getOwnPropertyDescriptor(entries as object, String(i));
+      if (entryDescriptor === undefined || !('value' in entryDescriptor)) {
+        return { ok: false, firstBrokenIndex: i };
+      }
+      raw = entryDescriptor.value;
+    } catch {
       return { ok: false, firstBrokenIndex: i };
     }
-    prevHash = entry.hash;
+    if (raw === null || typeof raw !== 'object') return { ok: false, firstBrokenIndex: i };
+    let seq: unknown;
+    let kind: unknown;
+    let payload: unknown;
+    let entryPrevHash: unknown;
+    let hash: unknown;
+    try {
+      const record = raw as Record<string, unknown>;
+      const seqRead = readOwnDataProperty(record, 'seq');
+      const kindRead = readOwnDataProperty(record, 'kind');
+      const payloadRead = readOwnDataProperty(record, 'payload');
+      const prevHashRead = readOwnDataProperty(record, 'prevHash');
+      const hashRead = readOwnDataProperty(record, 'hash');
+      if (
+        !seqRead.present ||
+        !kindRead.present ||
+        !payloadRead.present ||
+        !prevHashRead.present ||
+        !hashRead.present
+      ) {
+        return { ok: false, firstBrokenIndex: i };
+      }
+      seq = seqRead.value;
+      kind = kindRead.value;
+      payload = payloadRead.value;
+      entryPrevHash = prevHashRead.value;
+      hash = hashRead.value;
+    } catch {
+      return { ok: false, firstBrokenIndex: i };
+    }
+    if (seq !== i + 1 || entryPrevHash !== prevHash) {
+      return { ok: false, firstBrokenIndex: i };
+    }
+    let expectedHash: string;
+    try {
+      expectedHash = entryHash({
+        seq: i + 1,
+        kind: kind as string,
+        payload: payload as JsonValue,
+        prevHash,
+      });
+    } catch {
+      return { ok: false, firstBrokenIndex: i };
+    }
+    if (hash !== expectedHash) return { ok: false, firstBrokenIndex: i };
+    prevHash = expectedHash;
   }
   return { ok: true, firstBrokenIndex: null };
 }

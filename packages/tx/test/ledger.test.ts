@@ -334,3 +334,41 @@ describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () =>
     for (let i = 0; i < 50; i++) expect(run()).toBe(golden);
   });
 });
+
+describe('verifyChain hostile descriptors', () => {
+  it('reads chain entries and fields via own descriptors without invoking getters', () => {
+    let reads = 0;
+    const ledger = new TxLedger();
+    ledger.append('op', { i: 1 });
+    ledger.append('op', { i: 2 });
+    const base = ledger.getEntries();
+
+    const hostileEntry: Record<string, unknown> = { ...base[0] };
+    Object.defineProperty(hostileEntry, 'seq', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 1;
+      },
+    });
+    expect(verifyChain([hostileEntry, ...base.slice(1)] as unknown as TxLedgerEntry[])).toEqual({
+      ok: false,
+      firstBrokenIndex: 0,
+    });
+
+    const accessorArray = base.slice();
+    Object.defineProperty(accessorArray, '1', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base[1];
+      },
+    });
+    expect(verifyChain(accessorArray)).toEqual({ ok: false, firstBrokenIndex: 1 });
+
+    const { proxy: revoked, revoke } = Proxy.revocable(base, {});
+    revoke();
+    expect(verifyChain(revoked as unknown as readonly TxLedgerEntry[])).toEqual({ ok: false, firstBrokenIndex: 0 });
+    expect(reads).toBe(0);
+  });
+});
