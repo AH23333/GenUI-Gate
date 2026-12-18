@@ -323,4 +323,11 @@ describe('checkLimits', () => {
     );
     expect(() => checkLimits(ir, Object.assign([], DEFAULT_LIMITS) as never)).toThrow(RangeError);
   });
+
+  it('rejects non-enumerable unknown limit keys', () => {
+    const ir = wide(65);
+    const limits: Record<string, unknown> = { ...DEFAULT_LIMITS };
+    Object.defineProperty(limits, 'maxNode', { value: 1, enumerable: false });
+    expect(() => checkLimits(ir, limits as never)).toThrow(/unknown key "maxNode"/);
+  });
 });

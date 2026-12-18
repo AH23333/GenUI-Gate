@@ -170,7 +170,7 @@ function snapshotLimits(limits: Limits): Limits {
   if (isArray) throw new RangeError('limits must be an object');
   let keys: string[];
   try {
-    keys = Object.keys(limits);
+    keys = Object.getOwnPropertyNames(limits);
   } catch {
     throw new RangeError('limits must be a readable object');
   }
