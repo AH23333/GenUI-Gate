@@ -15,6 +15,69 @@ function asObject(value: unknown, label: string): object {
   return value;
 }
 
+function assertKnownKeys(value: unknown, allowed: readonly string[], label: string): void {
+  const target = asObject(value, label);
+  let isArray = false;
+  try {
+    isArray = Array.isArray(target);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object`);
+  let keys: string[];
+  try {
+    keys = Object.keys(target);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  for (const key of keys) {
+    // A misspelled key must not silently disappear when renderers snapshot the report.
+    if (!allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${key}" (known: ${allowed.join(', ')})`);
+    }
+  }
+}
+
+const REPORT_KEYS = [
+  'inputSha256',
+  'inputBytes',
+  'policy',
+  'surfaceCount',
+  'liveSurfaceCount',
+  'blockedSurfaceCount',
+  'totalComponents',
+  'totalNodes',
+  'parseError',
+  'adapterIssueCount',
+  'adapterIssues',
+  'surfaces',
+] as const;
+const POLICY_KEYS = ['policyHash', 'ruleCount'] as const;
+const A11Y_KEYS = [
+  'nodes',
+  'withAccessibility',
+  'withLabel',
+  'withDescription',
+  'withLive',
+  'withHidden',
+] as const;
+const SAMPLE_KEYS = ['nodePath', 'message'] as const;
+const RULE_HIT_KEYS = ['ruleId', 'severity', 'action', 'count', 'samples', 'shadow', 'shadowAction'] as const;
+const SURFACE_KEYS = [
+  'surfaceId',
+  'catalogId',
+  'deleted',
+  'componentCount',
+  'irHash',
+  'nodeCount',
+  'maxDepth',
+  'verdict',
+  'blocked',
+  'ruleHits',
+  'a11y',
+] as const;
+const ISSUE_GROUP_KEYS = ['code', 'count', 'samples'] as const;
+
 function ownData(value: unknown, key: string, label: string): unknown {
   const target = asObject(value, label);
   let descriptor: PropertyDescriptor | undefined;
@@ -129,6 +192,7 @@ function arrayField(value: unknown, key: string, label: string): unknown[] {
 }
 
 function snapshotA11y(value: unknown, label: string): A11yBaseline {
+  assertKnownKeys(value, A11Y_KEYS, label);
   return {
     nodes: numberField(value, 'nodes', label),
     withAccessibility: numberField(value, 'withAccessibility', label),
@@ -140,6 +204,7 @@ function snapshotA11y(value: unknown, label: string): A11yBaseline {
 }
 
 function snapshotPolicy(value: unknown, label: string): PolicyMeta {
+  assertKnownKeys(value, POLICY_KEYS, label);
   return {
     policyHash: stringField(value, 'policyHash', label),
     ruleCount: numberField(value, 'ruleCount', label),
@@ -147,6 +212,7 @@ function snapshotPolicy(value: unknown, label: string): PolicyMeta {
 }
 
 function snapshotSample(value: unknown, label: string): RuleHitSample {
+  assertKnownKeys(value, SAMPLE_KEYS, label);
   return {
     nodePath: stringField(value, 'nodePath', label),
     message: stringField(value, 'message', label),
@@ -154,6 +220,7 @@ function snapshotSample(value: unknown, label: string): RuleHitSample {
 }
 
 function snapshotRuleHit(value: unknown, label: string): RuleHit {
+  assertKnownKeys(value, RULE_HIT_KEYS, label);
   const shadow = optionalBooleanField(value, 'shadow', label);
   const shadowAction = optionalStringField(value, 'shadowAction', label);
   return {
@@ -170,6 +237,7 @@ function snapshotRuleHit(value: unknown, label: string): RuleHit {
 }
 
 function snapshotSurface(value: unknown, label: string): SurfaceAudit {
+  assertKnownKeys(value, SURFACE_KEYS, label);
   const catalogId = optionalStringField(value, 'catalogId', label);
   const irHash = optionalStringField(value, 'irHash', label);
   return {
@@ -190,6 +258,7 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
 }
 
 function snapshotIssueGroup(value: unknown, label: string): IssueGroup {
+  assertKnownKeys(value, ISSUE_GROUP_KEYS, label);
   return {
     code: stringField(value, 'code', label) as IssueGroup['code'],
     count: numberField(value, 'count', label),
@@ -206,6 +275,7 @@ function snapshotIssueGroup(value: unknown, label: string): IssueGroup {
  */
 export function snapshotAuditReport(report: AuditReport): AuditReport {
   const label = 'audit report';
+  assertKnownKeys(report, REPORT_KEYS, label);
   const policyRaw = ownOptional(report, 'policy', label);
   const policy = policyRaw === undefined ? undefined : snapshotPolicy(policyRaw, 'audit report.policy');
   const surfaceCount = numberField(report, 'surfaceCount', label);

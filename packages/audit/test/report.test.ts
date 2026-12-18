@@ -265,3 +265,50 @@ describe('audit report numeric validation', () => {
     expect(renderJson(base)).toContain('"surfaceCount"');
   });
 });
+
+describe('audit report key validation', () => {
+  it('rejects unknown keys and array records in reports instead of silently dropping them', () => {
+    const base = passingReport();
+    const surface = base.surfaces[0]!;
+    expect(() => renderJson({ ...base, extra: true } as unknown as AuditReport)).toThrow(
+      /unknown key "extra"/,
+    );
+    expect(() =>
+      renderJson({ ...base, surfaces: [{ ...surface, extra: true }] } as unknown as AuditReport),
+    ).toThrow(/unknown key "extra"/);
+    const ruleHit = { ruleId: 'r', severity: 'warn', action: 'pass', count: 1, samples: [] };
+    expect(() =>
+      renderJson({
+        ...base,
+        surfaces: [{ ...surface, ruleHits: [{ ...ruleHit, extra: true }] }],
+      } as unknown as AuditReport),
+    ).toThrow(/unknown key "extra"/);
+    expect(() =>
+      renderJson({
+        ...base,
+        surfaces: [{ ...surface, a11y: { ...surface.a11y, extra: true } }],
+      } as unknown as AuditReport),
+    ).toThrow(/unknown key "extra"/);
+    expect(() =>
+      renderJson({ ...base, policy: { policyHash: 'x', ruleCount: 1, extra: true } } as unknown as AuditReport),
+    ).toThrow(/unknown key "extra"/);
+    expect(() =>
+      renderJson({
+        ...base,
+        adapterIssueCount: 1,
+        adapterIssues: [{ code: 'parse-error', count: 1, samples: ['x'], extra: true }],
+      } as unknown as AuditReport),
+    ).toThrow(/unknown key "extra"/);
+    const arraySurface = Object.assign([], surface);
+    expect(() =>
+      renderJson({ ...base, surfaces: [arraySurface] } as unknown as AuditReport),
+    ).toThrow(/must be an object/);
+    const arraySample = Object.assign([], { nodePath: '<root>', message: 'm' });
+    expect(() =>
+      renderJson({
+        ...base,
+        surfaces: [{ ...surface, ruleHits: [{ ...ruleHit, samples: [arraySample] }] }],
+      } as unknown as AuditReport),
+    ).toThrow(/must be an object/);
+  });
+});
