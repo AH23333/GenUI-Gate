@@ -309,6 +309,19 @@ describe('audit: report totals', () => {
     expect(report.policy).toEqual({ policyHash: hash, ruleCount: 3 });
   });
 
+  it('rejects unknown audit option keys instead of silently skipping the stage they name', () => {
+    // `policiy` (or `policyMetа` with a homoglyph) used to be ignored: the run
+    // produced an unaudited report while the host believed policy evaluation ran.
+    expect(() =>
+      audit('{}', { policiy: () => ({ entries: [], fixRequests: [] }) } as unknown as never),
+    ).toThrow(/unknown key "policiy"/);
+    expect(() => audit('{}', { policyMetadata: {} } as unknown as never)).toThrow(
+      /unknown key "policyMetadata"/,
+    );
+    // Known keys keep working, including an explicit undefined.
+    expect(audit('{}', { policy: undefined }).surfaceCount).toBe(0);
+  });
+
   it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);

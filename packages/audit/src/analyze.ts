@@ -49,12 +49,29 @@ function readOwnField(record: object, key: string): OwnRead {
   }
 }
 
+const AUDIT_OPTION_KEYS: readonly (keyof AuditOptions)[] = ['policy', 'policyMeta'];
+
 function snapshotAuditOptions(options: AuditOptions): {
   policy?: PolicyEvaluator;
   policyMeta?: PolicyMeta;
 } {
   if (options === null || typeof options !== 'object') {
     throw new RangeError('audit options must be an object');
+  }
+  let optionKeys: string[];
+  try {
+    optionKeys = Object.keys(options);
+  } catch {
+    throw new RangeError('audit options must be a readable object');
+  }
+  for (const key of optionKeys) {
+    // A misspelled option name (policyMetadata / policiy) used to be dropped:
+    // the host believed policy evaluation ran while the report showed none.
+    if (!(AUDIT_OPTION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `audit options has unknown key "${key}" (known: ${AUDIT_OPTION_KEYS.join(', ')})`,
+      );
+    }
   }
   const policyRead = readOwnField(options, 'policy');
   if (policyRead.kind === 'unreadable') {
