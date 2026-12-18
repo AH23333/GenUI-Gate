@@ -24,7 +24,11 @@ function readOwnDataDescriptor(value: unknown, key: string, label: string): { va
 
 function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): unknown {
   if (value === null) return null;
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError(`${label} must be a finite number`);
+    return value;
+  }
   if (typeof value !== 'object') throw new RangeError(`${label} must be a JSON value`);
   let isArray = false;
   try {
@@ -33,6 +37,17 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
     throw new RangeError(`${label} must be an own data value`);
   }
   const target = value as object;
+  if (!isArray) {
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(target);
+    } catch {
+      throw new RangeError(`${label} must be an own data value`);
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError(`${label} must be a JSON object`);
+    }
+  }
   if (stack.has(target)) throw new RangeError(`${label} must be acyclic`);
   stack.add(target);
   try {

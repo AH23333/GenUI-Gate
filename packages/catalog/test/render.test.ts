@@ -90,6 +90,18 @@ describe('catalog rendering', () => {
     cyclic['self'] = cyclic;
     expect(() => renderCatalogJson(cyclic as unknown as Catalog)).toThrow(RangeError);
     expect(() => renderCatalogJson({ Text: undefined } as unknown as Catalog)).toThrow(RangeError);
+    expect(() => renderCatalogJson({ Text: { propsSchema: { const: Number.NaN } } } as unknown as Catalog)).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      renderCatalogJson({ Text: { propsSchema: { const: Number.POSITIVE_INFINITY } } } as unknown as Catalog),
+    ).toThrow(RangeError);
+    expect(() => renderCatalogJson(new Date() as unknown as Catalog)).toThrow(RangeError);
+    expect(() => renderCatalogJson(new Map() as unknown as Catalog)).toThrow(RangeError);
+    expect(() => renderCatalogJson(Object.create({ Text: {} }) as Catalog)).toThrow(RangeError);
+    expect(
+      renderCatalogJson(Object.assign(Object.create(null), { Text: { propsSchema: { const: null } } }) as Catalog),
+    ).toContain('"const": null');
     const { proxy: revoked, revoke } = Proxy.revocable(catalog, {});
     revoke();
     expect(() => renderCatalogJson(revoked as unknown as Catalog)).toThrow(RangeError);
