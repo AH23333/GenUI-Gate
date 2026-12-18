@@ -341,6 +341,21 @@ describe('audit: report totals', () => {
     expect(audit('{}', { policy: undefined }).surfaceCount).toBe(0);
   });
 
+  it('rejects non-enumerable unknown audit option and policyMeta keys', () => {
+    const hiddenOptions: Record<string, unknown> = {};
+    Object.defineProperty(hiddenOptions, 'policiy', {
+      value: () => ({ entries: [], fixRequests: [] }),
+      enumerable: false,
+    });
+    expect(() => audit('{}', hiddenOptions as never)).toThrow(/unknown key "policiy"/);
+    const hiddenMeta: Record<string, unknown> = { policyHash: 'a'.repeat(64), ruleCount: 1 };
+    Object.defineProperty(hiddenMeta, 'rulecount', {
+      value: 2,
+      enumerable: false,
+    });
+    expect(() => audit('{}', { policyMeta: hiddenMeta } as never)).toThrow(/unknown key "rulecount"/);
+  });
+
   it('rejects array audit options and unknown or array policyMeta keys', () => {
     expect(() => audit('{}', [] as unknown as never)).toThrow(/audit options must be an object/);
     expect(() =>

@@ -68,7 +68,7 @@ function snapshotAuditOptions(options: AuditOptions): {
   if (optionsIsArray) throw new RangeError('audit options must be an object');
   let optionKeys: string[];
   try {
-    optionKeys = Object.keys(options);
+    optionKeys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('audit options must be a readable object');
   }
@@ -111,7 +111,7 @@ function snapshotAuditOptions(options: AuditOptions): {
     if (metaIsArray) throw new RangeError('audit options.policyMeta must be an object');
     let metaKeys: string[];
     try {
-      metaKeys = Object.keys(rawMeta);
+      metaKeys = Object.getOwnPropertyNames(rawMeta);
     } catch {
       throw new RangeError('audit options.policyMeta must be a readable object');
     }
