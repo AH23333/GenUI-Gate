@@ -295,6 +295,18 @@ describe('corpus manifest', () => {
     } as unknown as CorpusSpecimen;
     expect(() => buildManifest([badKind])).toThrow(RangeError);
   });
+
+  it('rejects unknown specimen/source keys and array specimens instead of silently dropping provenance', () => {
+    const base = structuredClone(specimens[0]!);
+    expect(() =>
+      buildManifest([{ ...structuredClone(base), extra: true } as unknown as CorpusSpecimen]),
+    ).toThrow(/unknown key "extra"/);
+    const badSource = structuredClone(base);
+    (badSource.source as unknown as Record<string, unknown>)['licence'] = 'MIT';
+    expect(() => buildManifest([badSource])).toThrow(/unknown key "licence"/);
+    const arraySpecimen = Object.assign([], structuredClone(base)) as unknown as CorpusSpecimen;
+    expect(() => buildManifest([arraySpecimen])).toThrow(/must be an object/);
+  });
   it('locks the committed manifest.json byte-for-byte (drift guard)', () => {
     const committed = readFileSync(join(packageDir, 'manifest.json'), 'utf8');
     expect(committed).toBe(renderManifestJson(buildManifest(specimens)));

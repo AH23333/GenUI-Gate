@@ -87,6 +87,34 @@ function readOptionalString(value: unknown, key: string, label: string): string 
 }
 
 const SOURCE_KINDS = ['a2ui-official', 'community'] as const;
+const SOURCE_KEYS = ['kind', 'name', 'url', 'license', 'capturedAt'] as const;
+const SPECIMEN_KEYS = ['id', 'group', 'file', 'title', 'source', 'raw', 'report'] as const;
+
+function assertKnownKeys(value: unknown, allowed: readonly string[], label: string): void {
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError(`${label} must be an object`);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be an object`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object`);
+  let keys: string[];
+  try {
+    keys = Object.keys(value);
+  } catch {
+    throw new RangeError(`${label} must be a readable object`);
+  }
+  for (const key of keys) {
+    // A misspelled key (licence vs license, capturedat vs capturedAt) must not
+    // silently drop provenance from the published manifest.
+    if (!allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${key}" (known: ${allowed.join(', ')})`);
+    }
+  }
+}
 
 function readSourceKind(value: unknown, label: string): CorpusSpecimen['source']['kind'] {
   if (typeof value !== 'string' || !(SOURCE_KINDS as readonly string[]).includes(value)) {
@@ -96,6 +124,7 @@ function readSourceKind(value: unknown, label: string): CorpusSpecimen['source']
 }
 
 function snapshotSpecimenSource(value: unknown, label: string): SnapshotSpecimenSource {
+  assertKnownKeys(value, SOURCE_KEYS, label);
   const url = readOptionalString(value, 'url', label);
   const capturedAt = readOptionalString(value, 'capturedAt', label);
   return {
@@ -108,6 +137,7 @@ function snapshotSpecimenSource(value: unknown, label: string): SnapshotSpecimen
 }
 
 function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
+  assertKnownKeys(value, SPECIMEN_KEYS, label);
   const reportRaw = readOwnField(value, 'report', label);
   return {
     id: readRequiredString(value, 'id', label),
