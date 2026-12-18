@@ -484,3 +484,36 @@ describe('stepDiffs', () => {
     expect(() => stepDiffs([], 0, 0)).toThrow(RangeError);
   });
 });
+
+describe('snapshot field descriptors', () => {
+  it('reads snapshot display and integrity fields via own descriptors without invoking getters', () => {
+    let reads = 0;
+    const valid = commitAll([T1])[0]!;
+    const hostile: Record<string, unknown> = { ...valid };
+    for (const key of ['irPrime', 'irPrimeHash', 'id', 'zone', 'seq', 'committedSeq', 'verdict', 'trace', 'focusHint']) {
+      Object.defineProperty(hostile, key, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          throw new Error(`snapshot ${key} getter must not run`);
+        },
+      });
+    }
+    const timeline = buildTimeline([hostile as unknown as CommittedProposal]);
+    expect(timeline.tampered).toBe(true);
+    expect(timeline.entries).toHaveLength(1);
+    expect(timeline.entries[0]).toMatchObject({
+      proposalId: '',
+      zone: '',
+      seq: 0,
+      committedSeq: 0,
+      verdict: 'block',
+      irPrimeHash: '',
+      integrity: 'tampered',
+      flaggedTrace: 0,
+      shadowTrace: 0,
+      focusHint: null,
+    });
+    expect(reads).toBe(0);
+  });
+});

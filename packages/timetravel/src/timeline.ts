@@ -67,9 +67,21 @@ const ZERO_COUNTS: TimelineDiffCounts = Object.freeze({ added: 0, removed: 0, ch
  * 快照完整性对账：specHash 要求 irPrime 是 JSON 值；被投毒的 irPrime 可能含
  * NaN/函数/循环引用，canonicalize 抛错同样归为 tampered（不能把整条时间线打崩）。
  */
-function integrityOf(snap: CommittedProposal): 'verified' | 'tampered' {
+function integrityOf(snap: unknown): 'verified' | 'tampered' {
   try {
-    return specHash(snap.irPrime) === snap.irPrimeHash ? 'verified' : 'tampered';
+    if (snap === null || typeof snap !== 'object') return 'tampered';
+    const irPrime = readOwnField(snap, 'irPrime');
+    const irPrimeHash = readOwnField(snap, 'irPrimeHash');
+    if (
+      !irPrime.ok ||
+      !irPrime.present ||
+      !irPrimeHash.ok ||
+      !irPrimeHash.present ||
+      typeof irPrimeHash.value !== 'string'
+    ) {
+      return 'tampered';
+    }
+    return specHash(irPrime.value as IRNode) === irPrimeHash.value ? 'verified' : 'tampered';
   } catch {
     return 'tampered';
   }
@@ -92,22 +104,18 @@ function snapshotRecord(value: unknown): Partial<CommittedProposal> {
   return value !== null && typeof value === 'object' ? (value as Partial<CommittedProposal>) : {};
 }
 
-/** Poisoned snapshots may throw from getters; a display field must not crash the timeline. */
-function readRecordField(record: Partial<CommittedProposal>, key: keyof CommittedProposal): unknown {
-  try {
-    return (record as Record<string, unknown>)[key];
-  } catch {
-    return undefined;
-  }
+/** Poisoned snapshots may define throwing getters; display fields only read own data descriptors. */
+function readRecordField(record: object, key: string): unknown {
+  const read = readOwnField(record, key);
+  return read.ok && read.present ? read.value : undefined;
 }
 
 function irPrimeOf(snap: unknown): IRNode | null {
-  try {
-    const value = (snap as { irPrime?: unknown } | null | undefined)?.irPrime;
-    return value !== null && typeof value === 'object' ? (value as IRNode) : null;
-  } catch {
-    return null;
-  }
+  if (snap === null || typeof snap !== 'object') return null;
+  const read = readOwnField(snap, 'irPrime');
+  if (!read.ok || !read.present) return null;
+  const value = read.value;
+  return value !== null && typeof value === 'object' ? (value as IRNode) : null;
 }
 
 interface OwnFieldRead {
