@@ -316,26 +316,26 @@ function toFinding(
   error: unknown,
 ): Finding {
   const inputText = serializeInput(input);
-  if (error instanceof InvariantViolation) {
+  if (safeInstanceOf(error, InvariantViolation)) {
     return {
       target: target.name,
       index,
       kind: 'invariant',
-      message: error.message,
-      errorName: error.name,
-      errorStack: error.stack,
+      message: readThrownField(error as object, 'message') ?? 'Error',
+      errorName: readThrownField(error as object, 'name') ?? 'Error',
+      errorStack: readThrownField(error as object, 'stack'),
       inputText,
       inputHash: hashInput(inputText),
     };
   }
-  if (error instanceof Error) {
+  if (safeInstanceOf(error, Error)) {
     return {
       target: target.name,
       index,
       kind: 'unexpected-throw',
-      message: error.message,
-      errorName: error.name,
-      errorStack: error.stack,
+      message: readThrownField(error as object, 'message') ?? 'Error',
+      errorName: readThrownField(error as object, 'name') ?? 'Error',
+      errorStack: readThrownField(error as object, 'stack'),
       inputText,
       inputHash: hashInput(inputText),
     };
@@ -344,7 +344,7 @@ function toFinding(
     target: target.name,
     index,
     kind: 'unexpected-throw',
-    message: `non-Error thrown: ${String(error)}`,
+    message: `non-Error thrown: ${describeThrownValue(error)}`,
     errorName: typeof error,
     inputText,
     inputHash: hashInput(inputText),
@@ -385,12 +385,12 @@ function runSnapshotTarget(target: SnapshotTarget, options: SnapshotRunOptions):
     try {
       target.run(input, { index });
     } catch (error) {
-      if (error instanceof InvariantViolation) {
+      if (safeInstanceOf(error, InvariantViolation)) {
         findings.push(toFinding(target, index, input, error));
         continue;
       }
       const allowed =
-        error instanceof Error && target.allowedErrors.some((ctor) => error instanceof ctor);
+        safeInstanceOf(error, Error) && target.allowedErrors.some((ctor) => safeInstanceOf(error, ctor));
       if (!allowed) findings.push(toFinding(target, index, input, error));
     }
   }
@@ -456,4 +456,49 @@ export function runAllTargets(
     results.push(result);
   }
   return results;
+}
+
+function safeInstanceOf(value: unknown, ctor: new (...args: never[]) => object): boolean {
+  try {
+    return value instanceof ctor;
+  } catch {
+    return false;
+  }
+}
+
+function readThrownField(error: object, key: 'message' | 'name' | 'stack'): string | undefined {
+  let current: object | null = error;
+  for (let depth = 0; current !== null && depth < 64; depth += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, key);
+    } catch {
+      return undefined;
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) return undefined;
+      return typeof descriptor.value === 'string' ? descriptor.value : undefined;
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function describeThrownValue(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint') return String(error);
+  if (typeof error === 'symbol') {
+    try {
+      return error.toString();
+    } catch {
+      return '<symbol>';
+    }
+  }
+  if (error === null) return 'null';
+  if (error === undefined) return 'undefined';
+  return `<${typeof error}>`;
 }

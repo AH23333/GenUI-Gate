@@ -169,6 +169,74 @@ describe('harness mechanics', () => {
     expect(stringResult.findings[0]!.errorName).toBe('string');
   });
 
+  it('records hostile thrown values as findings without letting classification or formatting throw', () => {
+    const hostileObjectTarget: FuzzTarget = {
+      name: 'canary-hostile-object',
+      description: 'throws an object whose toString throws',
+      input: 'value',
+      allowedErrors: [],
+      run: () => {
+        throw {
+          toString() {
+            throw new Error('toString exploded');
+          },
+        };
+      },
+    };
+    const objectResult = runFuzzTarget(hostileObjectTarget, { seed: 's', iterations: 1, timeBudgetMs: 60_000 });
+    expect(objectResult.findings).toHaveLength(1);
+    expect(objectResult.findings[0]!.kind).toBe('unexpected-throw');
+    expect(objectResult.findings[0]!.errorName).toBe('object');
+    expect(objectResult.findings[0]!.message).toBe('non-Error thrown: <object>');
+
+    const hostileError = new Error('placeholder');
+    Object.defineProperty(hostileError, 'message', {
+      configurable: true,
+      get() {
+        throw new Error('message exploded');
+      },
+    });
+    Object.defineProperty(hostileError, 'name', {
+      configurable: true,
+      get() {
+        throw new Error('name exploded');
+      },
+    });
+    const errorTarget: FuzzTarget = {
+      name: 'canary-hostile-error',
+      description: 'throws an Error whose message/name getters throw',
+      input: 'value',
+      allowedErrors: [],
+      run: () => {
+        throw hostileError;
+      },
+    };
+    const errorResult = runFuzzTarget(errorTarget, { seed: 's', iterations: 1, timeBudgetMs: 60_000 });
+    expect(errorResult.findings).toHaveLength(1);
+    expect(errorResult.findings[0]!.kind).toBe('unexpected-throw');
+    expect(errorResult.findings[0]!.errorName).toBe('Error');
+    expect(errorResult.findings[0]!.message).toBe('Error');
+
+    const hostileProxy = new Proxy(new Error('proxied'), {
+      getPrototypeOf() {
+        throw new Error('prototype exploded');
+      },
+    });
+    const proxyTarget: FuzzTarget = {
+      name: 'canary-hostile-proxy',
+      description: 'throws an Error proxy whose prototype trap throws',
+      input: 'value',
+      allowedErrors: [],
+      run: () => {
+        throw hostileProxy;
+      },
+    };
+    const proxyResult = runFuzzTarget(proxyTarget, { seed: 's', iterations: 1, timeBudgetMs: 60_000 });
+    expect(proxyResult.findings).toHaveLength(1);
+    expect(proxyResult.findings[0]!.kind).toBe('unexpected-throw');
+    expect(proxyResult.findings[0]!.message).toContain('non-Error thrown');
+  });
+
   it('declared allowed errors are not findings', () => {
     const allowedCanary: FuzzTarget = {
       name: 'canary-allowed',
