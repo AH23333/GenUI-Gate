@@ -105,7 +105,7 @@ function snapshotMeta(meta: CatalogModuleMeta): CatalogModuleMeta {
   if (isArrayMeta) throw new RangeError('catalog meta must be an object');
   let metaKeys: string[];
   try {
-    metaKeys = Object.keys(meta);
+    metaKeys = Object.getOwnPropertyNames(meta);
   } catch {
     throw new RangeError('catalog meta must be an object');
   }

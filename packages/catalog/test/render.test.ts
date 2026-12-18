@@ -198,4 +198,13 @@ describe('catalog rendering', () => {
       renderCatalogModule(catalog, arrayMeta as unknown as { sourceLabel: string; mapName: string }),
     ).toThrow(RangeError);
   });
+
+  it('rejects non-enumerable unknown meta keys', () => {
+    const { catalog } = generateFromSource(CORE);
+    const meta: Record<string, unknown> = { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME };
+    Object.defineProperty(meta, 'source', { value: 'typo', enumerable: false });
+    expect(() =>
+      renderCatalogModule(catalog, meta as unknown as { sourceLabel: string; mapName: string }),
+    ).toThrow(/unknown key "source"/);
+  });
 });
