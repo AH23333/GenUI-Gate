@@ -85,6 +85,26 @@ describe('audit attestation bundles', () => {
     expect(reads).toBe(0);
     expect(buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem }).attestations).toHaveLength(1);
   });
+
+  it('rejects unknown build option keys instead of silently dropping the policy binding', () => {
+    const run = runAudit(PASSING_SPEC);
+    // "policyhash" (typo) used to be ignored: the bundle was signed without the
+    // policy binding (policyHash: null) while the host believed it was bound.
+    expect(() =>
+      buildAuditBundle(run, {
+        gateVersion: 'v-test',
+        privateKeyPem: pair.privateKeyPem,
+        policyhash: 'a'.repeat(64),
+      } as unknown as BuildBundleOptions),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildAuditBundle(run, {
+        gateVersion: 'v-test',
+        privateKeyPem: pair.privateKeyPem,
+        extra: true,
+      } as unknown as BuildBundleOptions),
+    ).toThrow(RangeError);
+  });
   it('signs one attestation per live surface with a tree', () => {
     const run = runAudit(MULTI_SURFACE_SPEC);
     const bundle = signRun(run);

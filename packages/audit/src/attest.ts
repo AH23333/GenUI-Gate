@@ -198,6 +198,20 @@ interface SnapshotBuildOptions {
 
 function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions {
   if (!isPlainRecord(options)) throw new RangeError('build options must be an object');
+  let optionKeys: string[];
+  try {
+    optionKeys = Object.keys(options);
+  } catch {
+    throw new RangeError('build options keys are not readable');
+  }
+  const knownOptionKeys = ['gateVersion', 'privateKeyPem', 'policyHash'];
+  for (const key of optionKeys) {
+    // A misspelled key ("policyhash") used to be ignored: the bundle was signed
+    // with policyHash: null while the host believed the policy was bound.
+    if (!knownOptionKeys.includes(key)) {
+      throw new RangeError(`build options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+    }
+  }
   const gateVersion = readOptionField(options, 'gateVersion', 'build options');
   const privateKeyPem = readOptionField(options, 'privateKeyPem', 'build options');
   const policyHash = readOptionField(options, 'policyHash', 'build options');
