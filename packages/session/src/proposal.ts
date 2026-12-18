@@ -322,7 +322,11 @@ export class ProposalSession {
     if (focusRead.kind === 'unreadable') {
       throw new RangeError('commit options.focusHint must be an own data property');
     }
-    const focusHint = focusRead.kind === 'data' ? ((focusRead.value as string | undefined) ?? null) : null;
+    const focusValue = focusRead.kind === 'data' ? focusRead.value : undefined;
+    if (focusValue !== undefined && focusValue !== null && typeof focusValue !== 'string') {
+      throw new RangeError('commit options.focusHint must be a string when provided');
+    }
+    const focusHint = typeof focusValue === 'string' ? focusValue : null;
 
     const previous = this.currentApplied(state);
     const committedSeq = this.nextSeq;

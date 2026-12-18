@@ -857,6 +857,21 @@ describe('commit options hostile descriptors', () => {
     expect(committed.status).toBe('committed');
     expect(committed.proposal?.focusHint).toBe('ok');
   });
+
+  it('rejects non-string focusHint values before mutating session state', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), {});
+    for (const bad of [123, true, {}, [], Symbol('hint'), new String('hint')]) {
+      expect(() => session.commit('z', { confirmed: true, focusHint: bad as never })).toThrow(RangeError);
+    }
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(session.getApplied('z')).toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+    const committed = session.commit('z', { confirmed: true, focusHint: null as never });
+    expect(committed.status).toBe('committed');
+    expect(committed.proposal?.focusHint).toBeNull();
+    expect(committed.proposal?.committedSeq).toBe(2);
+  });
 });
 
 describe('事件生命周期（全序）', () => {
