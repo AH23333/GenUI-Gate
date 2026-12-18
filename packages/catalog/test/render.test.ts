@@ -135,4 +135,21 @@ describe('catalog rendering', () => {
     expect(lines[2]).toBe("import type { Catalog } from '@genui/gate';");
     expect(text).not.toContain('\u2028');
   });
+
+  it('rejects non-string header metadata with a RangeError', () => {
+    const { catalog } = generateFromSource(CORE);
+    const cases: Array<Record<string, unknown>> = [
+      { sourceLabel: 42, mapName: DEFAULT_MAP_NAME },
+      { sourceLabel: 'src/props.ts', mapName: null },
+      { sourceLabel: undefined, mapName: DEFAULT_MAP_NAME },
+      { sourceLabel: 'src/props.ts', mapName: { toString: () => 'x' } },
+    ];
+    for (const meta of cases) {
+      // Without the guard commentText() calls .replace on a non-string and throws
+      // a raw TypeError, violating this module's descriptor-safe RangeError contract.
+      expect(() =>
+        renderCatalogModule(catalog, meta as unknown as { sourceLabel: string; mapName: string }),
+      ).toThrow(RangeError);
+    }
+  });
 });

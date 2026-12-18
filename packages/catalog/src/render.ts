@@ -85,10 +85,15 @@ function snapshotCatalog(catalog: Catalog): Catalog {
 }
 
 function snapshotMeta(meta: CatalogModuleMeta): CatalogModuleMeta {
-  return {
-    sourceLabel: readOwnDataDescriptor(meta, 'sourceLabel', 'catalog meta').value as string,
-    mapName: readOwnDataDescriptor(meta, 'mapName', 'catalog meta').value as string,
-  };
+  const sourceLabel = readOwnDataDescriptor(meta, 'sourceLabel', 'catalog meta').value;
+  if (typeof sourceLabel !== 'string') {
+    throw new RangeError('catalog meta.sourceLabel must be a string');
+  }
+  const mapName = readOwnDataDescriptor(meta, 'mapName', 'catalog meta').value;
+  if (typeof mapName !== 'string') {
+    throw new RangeError('catalog meta.mapName must be a string');
+  }
+  return { sourceLabel, mapName };
 }
 
 export function renderCatalogModule(catalog: Catalog, meta: CatalogModuleMeta): string {
