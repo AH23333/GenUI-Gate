@@ -161,13 +161,23 @@ export function nodeDeclaresLang(node: IRNode): boolean {
 
 /**
  * 文本替代"已声明"判定（media-description 专用）：prop 存在且非空串即算——
- * 字符串字面量与 `@path` 绑定信封（官方 rizzcharts/podcast 语料实测：title/description
+ * 字符串字面量与 `@path`/`path` 绑定信封（官方 rizzcharts/podcast 语料实测：title/description
  * 以绑定对象到达 IR，运行时解析为真实文本）都是声明，fail-open 不误报生态规范形态。
  * 与 field-label/image-alt 的严格 isNonEmptyString 口径刻意不同：那些规则已按严格口径锁定语料计数，
  * 绑定面校准是后续独立议题 [假设，P0 校准点]。
  */
 function isDeclaredAlternative(value: unknown): boolean {
-  return value !== undefined && value !== null && value !== '';
+  if (typeof value === 'string') return value !== '';
+  if (!isPlainObject(value)) return false;
+  let keys: string[];
+  try {
+    keys = Object.getOwnPropertyNames(value);
+  } catch {
+    return false;
+  }
+  if (keys.length !== 1 || (keys[0] !== '@path' && keys[0] !== 'path')) return false;
+  const path = ownDataValue(value, keys[0]);
+  return typeof path === 'string' && path !== '';
 }
 
 /**

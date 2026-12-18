@@ -108,6 +108,32 @@ describe('media-description (a11y depth)', () => {
     const root = column('r', [makeNode('i', 'Image', { url: 'u' }, {}), text('t', 'plain')]);
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
   });
+
+  it('treats non-string and malformed @path values as undeclared instead of exempting media', () => {
+    const declared = column('d', [
+      makeNode('a', 'Chart', { title: { '@path': '/chartTitle' } }, {}),
+      makeNode('b', 'Chart', { title: { path: '/chartTitle' } }, {}),
+    ]);
+    expect(evaluatePolicy(compilePolicy(doc), declared).entries).toEqual([]);
+    const propsList: JsonObject[] = [
+      { title: 0 },
+      { title: false },
+      { title: [] },
+      { title: {} },
+      { title: { '@path': '' } },
+      { title: { '@path': 42 } },
+      { title: { '@path': '/chartTitle', extra: true } },
+      { description: { other: '/episodeTitle' } },
+    ];
+    const root = column(
+      'r',
+      propsList.map((props, index) => makeNode(`m${index}`, 'Chart', props, {})),
+    );
+    const result = evaluatePolicy(compilePolicy(doc), root);
+    expect(result.entries.map((entry) => entry.nodePath)).toEqual(
+      propsList.map((_, index) => `<root>/slots.content[${index}]`),
+    );
+  });
 });
 
 describe('empty-text (a11y depth)', () => {
