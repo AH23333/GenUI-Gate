@@ -43,10 +43,25 @@ function cloneValue(value: unknown): JsonValue {
     return items;
   }
   const record = value as Record<string, unknown>;
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(record);
+  } catch {
+    throw new RangeError('value must be a JSON value');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('value must be a JSON value');
+  }
+  let keys: string[];
+  try {
+    keys = Object.keys(record);
+  } catch {
+    throw new RangeError('value must be a JSON value');
+  }
   const copy: Record<string, JsonValue> = {};
-  for (const key of Object.keys(record)) {
+  for (const key of keys) {
     const field = readOwnData(record, key);
-    if (!field.present) continue;
+    if (!field.present) throw new RangeError('value must be a JSON value');
     Object.defineProperty(copy, key, {
       value: cloneValue(field.value),
       writable: true,
