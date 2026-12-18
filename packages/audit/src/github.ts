@@ -77,6 +77,9 @@ function blockReasons(report: AuditReport): string[] {
  * matches annotations against the PR diff by this path).
  */
 export function renderGithub(report: AuditReport, file: string): string {
+  if (typeof file !== 'string') {
+    throw new RangeError('renderGithub file must be a string');
+  }
   const snapshot = snapshotAuditReport(report);
   const lines: string[] = [];
   const reasons = blockReasons(snapshot);

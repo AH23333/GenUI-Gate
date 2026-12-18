@@ -199,6 +199,27 @@ describe('renderers hostile report descriptors', () => {
   });
 });
 
+describe('renderGithub file argument validation', () => {
+  it('rejects non-string file arguments without coercing hostile values', () => {
+    const report = passingReport();
+    let reads = 0;
+    const hostile = {
+      replace() {
+        reads += 1;
+        return 'x';
+      },
+      toString() {
+        reads += 1;
+        return 'x';
+      },
+    };
+    for (const file of [undefined, null, 42, {}, [], hostile]) {
+      expect(() => renderGithub(report, file as unknown as string)).toThrow(RangeError);
+    }
+    expect(reads).toBe(0);
+  });
+});
+
 describe('audit report numeric validation', () => {
   it('rejects NaN and Infinity in report numbers so renderers never emit invalid JSON', () => {
     const badRoot = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
