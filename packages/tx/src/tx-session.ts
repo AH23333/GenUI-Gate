@@ -419,7 +419,10 @@ export class TxSession {
     if (ledgerRead.kind === 'unreadable') {
       throw new RangeError('options.ledger must be an own data property');
     }
-    const ledger = ledgerRead.kind === 'data' ? (ledgerRead.value as TxLedger | undefined) : undefined;
+    const ledger = ledgerRead.kind === 'data' ? ledgerRead.value : undefined;
+    if (ledger !== undefined && !(ledger instanceof TxLedger)) {
+      throw new RangeError('options.ledger must be a TxLedger');
+    }
     this.ledger = ledger ?? new TxLedger();
   }
 

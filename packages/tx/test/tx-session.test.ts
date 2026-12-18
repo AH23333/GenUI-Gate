@@ -1565,4 +1565,15 @@ describe('TxSession constructor hostile descriptors', () => {
     const ledger = new TxLedger();
     expect(new TxSession({ ledger }).getLedger()).toBe(ledger);
   });
+
+  it('rejects invalid ledger options instead of silently creating a fresh ledger', () => {
+    for (const ledger of [null, 0, 42, 'ledger', [], {}, { append() {} }]) {
+      expect(
+        () => new TxSession({ ledger: ledger as unknown as TxLedger }),
+        `ledger=${String(ledger)}`,
+      ).toThrow(RangeError);
+    }
+    const defaulted = new TxSession({ ledger: undefined });
+    expect(defaulted.getLedger()).toBeInstanceOf(TxLedger);
+  });
 });
