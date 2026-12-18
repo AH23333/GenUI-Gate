@@ -297,6 +297,14 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }
+  // Caller-side binding expectations must fail loud even when the artifact
+  // itself is malformed or badly signed; otherwise artifact content can mask
+  // a configuration typo as an in-band bad-format/bad-signature result.
+  const expectation = snapshotExpectation<VerifyExpectation>(expected, ['irHash', 'gateVersion', 'policyHash'], {
+    irHash: expectStringField,
+    gateVersion: expectStringField,
+    policyHash: expectNullableStringField,
+  });
   const attestation = snapshotAttestation(value);
   if (attestation === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed verdict attestation' };
@@ -314,11 +322,6 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  const expectation = snapshotExpectation<VerifyExpectation>(expected, ['irHash', 'gateVersion', 'policyHash'], {
-    irHash: expectStringField,
-    gateVersion: expectStringField,
-    policyHash: expectNullableStringField,
-  });
   if (expectation?.irHash !== undefined && expectation.irHash !== attestation.irHash) {
     return {
       ok: false,
@@ -466,6 +469,15 @@ export function verifyLedgerAnchor(
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }
+  const expectation = snapshotExpectation<LedgerAnchorExpectation>(expected, [
+    'tipHash',
+    'entryCount',
+    'gateVersion',
+  ], {
+    tipHash: expectStringField,
+    entryCount: expectNonNegativeSafeIntegerField,
+    gateVersion: expectStringField,
+  });
   const anchor = snapshotLedgerAnchor(value);
   if (anchor === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed ledger anchor' };
@@ -483,15 +495,6 @@ export function verifyLedgerAnchor(
   if (!valid) {
     return { ok: false, reason: 'bad-signature', message: 'signature does not match the signing payload' };
   }
-  const expectation = snapshotExpectation<LedgerAnchorExpectation>(expected, [
-    'tipHash',
-    'entryCount',
-    'gateVersion',
-  ], {
-    tipHash: expectStringField,
-    entryCount: expectNonNegativeSafeIntegerField,
-    gateVersion: expectStringField,
-  });
   if (expectation?.tipHash !== undefined && expectation.tipHash !== anchor.tipHash) {
     return {
       ok: false,

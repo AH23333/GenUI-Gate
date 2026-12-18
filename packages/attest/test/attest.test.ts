@@ -476,6 +476,46 @@ describe('verify expectation descriptors', () => {
     );
   });
 
+  it('validates expected bindings before returning malformed or badly signed artifacts', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const badAttestationFormat = { ...attestation, formatVersion: 99 };
+    const badAttestationSignature = { ...attestation, signature: 'AAAA' };
+    let reads = 0;
+    const hostileExpected: Record<string, unknown> = {};
+    Object.defineProperty(hostileExpected, 'irHash', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return attestation.irHash;
+      },
+    });
+    for (const artifact of [null, {}, badAttestationFormat, badAttestationSignature]) {
+      for (const expected of [hostileExpected, { irhash: attestation.irHash }, { irHash: 42 }]) {
+        expect(() => verifyAttestation(artifact as never, KEY.publicKeyPem, expected as never)).toThrow(RangeError);
+      }
+    }
+
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    const badAnchorFormat = { ...anchor, formatVersion: 99 };
+    const badAnchorSignature = { ...anchor, signature: 'AAAA' };
+    let anchorReads = 0;
+    const hostileAnchorExpected: Record<string, unknown> = {};
+    Object.defineProperty(hostileAnchorExpected, 'tipHash', {
+      enumerable: true,
+      get() {
+        anchorReads += 1;
+        return '';
+      },
+    });
+    for (const artifact of [null, {}, badAnchorFormat, badAnchorSignature]) {
+      for (const expected of [hostileAnchorExpected, { tiphash: '' }, { entryCount: -1 }]) {
+        expect(() => verifyLedgerAnchor(artifact as never, KEY.publicKeyPem, expected as never)).toThrow(RangeError);
+      }
+    }
+    expect(reads).toBe(0);
+    expect(anchorReads).toBe(0);
+  });
+
   it('rejects wrong-typed expected binding values before comparing or formatting them', () => {
     let reads = 0;
     const hostileValue = {
