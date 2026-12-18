@@ -211,6 +211,22 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
   const license = readOwnDataField(request, 'license', false) as string;
   const url = readOwnDataField(request, 'url', true);
   const capturedAt = readOwnDataField(request, 'capturedAt', true);
+  // Checked after the descriptor reads so a revoked proxy still reports the
+  // own-data-property error the request contract promises.
+  let requestKeys: string[];
+  try {
+    requestKeys = Object.keys(request);
+  } catch {
+    throw new Error('capture: request must be an object');
+  }
+  const knownRequestKeys = ['raw', 'file', 'group', 'name', 'license', 'url', 'capturedAt'];
+  for (const key of requestKeys) {
+    // A misspelled request key ("capturedat", "licence") used to be ignored:
+    // the specimen was written without provenance the host believed it passed.
+    if (!knownRequestKeys.includes(key)) {
+      throw new Error(`capture: request has unknown key "${key}" (known: ${knownRequestKeys.join(', ')})`);
+    }
+  }
   return {
     raw,
     file,

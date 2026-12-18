@@ -401,4 +401,17 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(() => captureSpecimen(makeIo().io, revokedRoots.proxy, makeRequest())).toThrow(/own data/);
     expect(reads).toBe(0);
   });
+
+  it('rejects unknown request keys instead of silently dropping provenance', () => {
+    const { io, files } = makeIo();
+    // "capturedat" (typo) used to be ignored: the specimen was written without
+    // its capture date, losing provenance the host believed it supplied.
+    expect(() =>
+      captureSpecimen(io, ROOTS, { ...makeRequest(), capturedat: '2026-12-16' } as unknown as CaptureRequest),
+    ).toThrow(/unknown key/);
+    expect(() =>
+      captureSpecimen(io, ROOTS, { ...makeRequest(), licence: 'MIT' } as unknown as CaptureRequest),
+    ).toThrow(/unknown key/);
+    expect(files).toEqual({});
+  });
 });
