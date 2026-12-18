@@ -99,6 +99,9 @@ export class LoopBridge implements SurfaceController {
   private snapshot: SurfaceState;
 
   readonly subscribe = (listener: () => void): (() => void) => {
+    if (typeof listener !== 'function') {
+      throw new TypeError('listener must be a function');
+    }
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);

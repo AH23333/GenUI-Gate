@@ -51,6 +51,16 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     const bridge = new LoopBridge(base);
     expect(bridge.confirm().status).toBe('no-staged');
   });
+  it('rejects non-function subscribers before they can poison sync notifications', () => {
+    const bridge = new LoopBridge(makeLoop());
+    expect(() => bridge.subscribe(null as unknown as () => void)).toThrow(TypeError);
+    expect(() => bridge.subscribe('listener' as unknown as () => void)).toThrow(TypeError);
+    const listener = vi.fn();
+    bridge.subscribe(listener);
+    bridge.lock();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('getSnapshot 缓存：无变化期间恒返回同一引用', () => {
     const bridge = new LoopBridge(makeLoop());
     expect(bridge.getSnapshot()).toBe(bridge.getSnapshot());
