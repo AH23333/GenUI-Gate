@@ -314,6 +314,13 @@ export class GateSurfaceController implements SurfaceController {
     if (options === null || typeof options !== 'object') {
       throw new TypeError('options must be an object');
     }
+    let optionsIsArray: boolean;
+    try {
+      optionsIsArray = Array.isArray(options);
+    } catch {
+      throw new TypeError('options must be an object');
+    }
+    if (optionsIsArray) throw new TypeError('options must be an object');
     let optionKeys: string[];
     try {
       optionKeys = Object.keys(options);

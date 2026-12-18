@@ -136,6 +136,13 @@ describe('constructor', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects array options instead of reading named fields off an array', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    const arrayOptions = Object.assign([], base);
+    expect(() => new GateSurfaceController(arrayOptions as unknown as GateSurfaceOptions)).toThrow(TypeError);
+  });
+
   it('reads options and session methods via descriptors without running getters', () => {
     let reads = 0;
     const session = new ProposalSession();
