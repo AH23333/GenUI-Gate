@@ -654,6 +654,53 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot()).toEqual(before);
   });
 
+  it('rejects wrong-typed event fields before mutating state or logging', () => {
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    const invalid: unknown[] = [
+      { kind: 'staged', zone: 'z', proposalId: {}, seq: 1, verdict: 'pass' },
+      { kind: 'staged', zone: 'z', proposalId: 'p1', seq: 1.5, verdict: 'pass' },
+      { kind: 'staged', zone: 'z', proposalId: 'p1', seq: Number.NaN, verdict: 'pass' },
+      { kind: 'stage-denied', zone: 'z', reason: 'blocked', seq: '1' },
+      { kind: 'staged-aborted', zone: 'z', proposalId: 1, seq: 1, reason: 'user-abort' },
+      { kind: 'staged-aborted', zone: 'z', proposalId: 'p1', seq: 1, reason: 'oops' },
+      { kind: 'committed', zone: 'z', proposalId: 1, committedSeq: 1, supersededId: null, userConfirmed: true },
+      { kind: 'committed', zone: 'z', proposalId: 'p1', committedSeq: 1.5, supersededId: null, userConfirmed: true },
+      { kind: 'committed', zone: 'z', proposalId: 'p1', committedSeq: 1, supersededId: {}, userConfirmed: true },
+      {
+        kind: 'reverted',
+        zone: 'z',
+        restoredProposalId: 1,
+        revertedProposalId: null,
+        steps: 1,
+        cancelledInflight: 0,
+      },
+      {
+        kind: 'reverted',
+        zone: 'z',
+        restoredProposalId: 'p1',
+        revertedProposalId: {},
+        steps: 1,
+        cancelledInflight: 0,
+      },
+      {
+        kind: 'reverted',
+        zone: 'z',
+        restoredProposalId: 'p1',
+        revertedProposalId: null,
+        steps: 1,
+        cancelledInflight: -1,
+      },
+      { kind: 'revert-failed', zone: 'z', reason: 'oops', steps: 1 },
+      { kind: 'snapshot-evicted', zone: 'z', proposalId: 1 },
+      { kind: 'zone-locked', zone: 'z', abortedStagedId: 1 },
+    ];
+    for (const event of invalid) {
+      expect(() => metrics.onEvent(event as SessionEvent)).toThrow(RangeError);
+    }
+    expect(metrics.snapshot()).toEqual(before);
+  });
+
   it('noteUserEdit 无 pending（竞态/宿主缺序）：仍计 zone 级编辑与交互，不归属任何提案', () => {
     const metrics = new SessionMetrics();
     metrics.noteUserEdit('z');

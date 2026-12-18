@@ -288,6 +288,30 @@ function assertPositiveSteps(steps: unknown): void {
   }
 }
 
+function assertEventString(name: string, value: unknown): void {
+  if (typeof value !== 'string') {
+    throw new RangeError(`event.${name} must be a string`);
+  }
+}
+
+function assertEventNullableString(name: string, value: unknown): void {
+  if (value !== null && typeof value !== 'string') {
+    throw new RangeError(`event.${name} must be a string or null`);
+  }
+}
+
+function assertEventInteger(name: string, value: unknown, min = Number.MIN_SAFE_INTEGER): void {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {
+    throw new RangeError(`event.${name} must be a${min === 0 ? ' non-negative' : 'n'} integer`);
+  }
+}
+
+function assertEventReason(name: string, value: unknown, allowed: readonly string[]): void {
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new RangeError(`event.${name} must be one of ${allowed.join(', ')}`);
+  }
+}
+
 /**
  * 会话本地指标聚合器（v2 §11.1/§11.2，开源版：零网络出口，仅内存聚合 + snapshot 导出）。
  *
@@ -340,27 +364,47 @@ export class SessionMetrics {
     assertZone(event.zone);
     switch (event.kind) {
       case 'staged':
+        assertEventString('proposalId', event.proposalId);
+        assertEventInteger('seq', event.seq);
         if (!VERDICT_ACTIONS.includes(event.verdict)) {
           throw new RangeError(`event.verdict must be a VerdictAction, got ${String(event.verdict)}`);
         }
         break;
       case 'stage-denied':
+        assertEventInteger('seq', event.seq);
         if (event.reason !== 'blocked' && event.reason !== 'user-lock') {
           throw new RangeError(`event.reason must be "blocked" or "user-lock", got ${String(event.reason)}`);
         }
         break;
+      case 'staged-aborted':
+        assertEventString('proposalId', event.proposalId);
+        assertEventInteger('seq', event.seq);
+        assertEventReason('reason', event.reason, ['superseded-by-newer', 'zone-locked', 'user-abort']);
+        break;
       case 'committed':
+        assertEventString('proposalId', event.proposalId);
+        assertEventInteger('committedSeq', event.committedSeq);
+        assertEventNullableString('supersededId', event.supersededId);
         if (typeof event.userConfirmed !== 'boolean') {
           throw new RangeError('event.userConfirmed must be a boolean');
         }
         break;
       case 'reverted':
-      case 'revert-failed':
+        assertEventString('restoredProposalId', event.restoredProposalId);
+        assertEventNullableString('revertedProposalId', event.revertedProposalId);
+        assertEventInteger('cancelledInflight', event.cancelledInflight, 0);
         assertPositiveSteps(event.steps);
         break;
-      case 'staged-aborted':
+      case 'revert-failed':
+        assertEventReason('reason', event.reason, ['no-snapshot', 'snapshot-corrupted']);
+        assertPositiveSteps(event.steps);
+        break;
       case 'snapshot-evicted':
+        assertEventString('proposalId', event.proposalId);
+        break;
       case 'zone-locked':
+        assertEventNullableString('abortedStagedId', event.abortedStagedId);
+        break;
       case 'zone-unlocked':
         break;
       default:
