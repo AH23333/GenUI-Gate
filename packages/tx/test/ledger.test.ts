@@ -369,6 +369,43 @@ describe('verifyChain hostile descriptors', () => {
     const { proxy: revoked, revoke } = Proxy.revocable(base, {});
     revoke();
     expect(verifyChain(revoked as unknown as readonly TxLedgerEntry[])).toEqual({ ok: false, firstBrokenIndex: 0 });
+    expect(verifyChain(null as unknown as readonly TxLedgerEntry[])).toEqual({ ok: false, firstBrokenIndex: 0 });
+    expect(verifyChain('bad' as unknown as readonly TxLedgerEntry[])).toEqual({ ok: false, firstBrokenIndex: 0 });
+    const lengthHostile = new Proxy(base, {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'length') throw new Error('length descriptor trap');
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    expect(verifyChain(lengthHostile as unknown as readonly TxLedgerEntry[])).toEqual({
+      ok: false,
+      firstBrokenIndex: 0,
+    });
+    const indexHostile = new Proxy(base, {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === '0') throw new Error('index descriptor trap');
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    expect(verifyChain(indexHostile as unknown as readonly TxLedgerEntry[])).toEqual({
+      ok: false,
+      firstBrokenIndex: 0,
+    });
+    expect(verifyChain([{ seq: 1 } as unknown as TxLedgerEntry])).toEqual({ ok: false, firstBrokenIndex: 0 });
+    const revokedEntry = Proxy.revocable({}, {});
+    revokedEntry.revoke();
+    expect(verifyChain([revokedEntry.proxy as unknown as TxLedgerEntry])).toEqual({
+      ok: false,
+      firstBrokenIndex: 0,
+    });
+    const badPayload: TxLedgerEntry = {
+      seq: 1,
+      kind: 'op',
+      payload: { bad: Number.NaN } as never,
+      prevHash: '',
+      hash: 'x',
+    };
+    expect(verifyChain([badPayload])).toEqual({ ok: false, firstBrokenIndex: 0 });
     expect(reads).toBe(0);
   });
 });

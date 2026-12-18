@@ -75,6 +75,14 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue(revoked as Partial<typeof DEFAULT_SESSION_LIMITS>)).toThrow(RangeError);
     expect(reads).toBe(0);
     expect(new PendingFrameQueue({ maxQueueFrames: 2 }).frameCount).toBe(0);
+    expect(() => new PendingFrameQueue(null as never)).toThrow(RangeError);
+    expect(() => new PendingFrameQueue('bad' as never)).toThrow(RangeError);
+    const hostileProxy = new Proxy({}, {
+      getOwnPropertyDescriptor(): never {
+        throw new Error('descriptor trap');
+      },
+    });
+    expect(() => new PendingFrameQueue(hostileProxy as never)).toThrow(RangeError);
   });
 });
 

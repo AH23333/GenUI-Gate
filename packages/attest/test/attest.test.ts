@@ -326,6 +326,25 @@ describe('signing options descriptors', () => {
     });
     expect(() => signLedgerAnchor('', 0, hostileAnchorOptions as never)).toThrow(RangeError);
 
+    const hostileKeyOptions: Record<string, unknown> = { gateVersion: '1.2.3' };
+    Object.defineProperty(hostileKeyOptions, 'privateKeyPem', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return KEY.privateKeyPem;
+      },
+    });
+    expect(() => signVerdict(gateResult(), hostileKeyOptions as never)).toThrow(RangeError);
+    const hostileAnchorKeyOptions: Record<string, unknown> = { gateVersion: 'v' };
+    Object.defineProperty(hostileAnchorKeyOptions, 'privateKeyPem', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return KEY.privateKeyPem;
+      },
+    });
+    expect(() => signLedgerAnchor('', 0, hostileAnchorKeyOptions as never)).toThrow(RangeError);
+
     const { proxy: revoked, revoke } = Proxy.revocable({}, {});
     revoke();
     expect(() => signVerdict(gateResult(), revoked as never)).toThrow(RangeError);
@@ -358,6 +377,8 @@ describe('verify expectation descriptors', () => {
       },
     });
     expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, hostileAnchorExpected as never)).toThrow(RangeError);
+    expect(() => verifyAttestation(attestation, KEY.publicKeyPem, 'bad' as never)).toThrow(RangeError);
+    expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, 42 as never)).toThrow(RangeError);
 
     const { proxy: revoked, revoke } = Proxy.revocable({}, {});
     revoke();
@@ -391,6 +412,14 @@ describe('signing payload descriptors', () => {
       },
     });
     expect(() => ledgerAnchorSigningPayload(hostileAnchor as never)).toThrow(RangeError);
+    expect(() => attestationSigningPayload(null as never)).toThrow(RangeError);
+    expect(() => ledgerAnchorSigningPayload(null as never)).toThrow(RangeError);
+    const missingAttestation: Record<string, unknown> = { ...attestation };
+    delete missingAttestation.irHash;
+    expect(() => attestationSigningPayload(missingAttestation as never)).toThrow(RangeError);
+    const missingAnchor: Record<string, unknown> = { ...anchor };
+    delete missingAnchor.tipHash;
+    expect(() => ledgerAnchorSigningPayload(missingAnchor as never)).toThrow(RangeError);
 
     const { proxy: revoked, revoke } = Proxy.revocable({}, {});
     revoke();

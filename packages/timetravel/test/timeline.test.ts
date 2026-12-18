@@ -515,5 +515,46 @@ describe('snapshot field descriptors', () => {
       focusHint: null,
     });
     expect(reads).toBe(0);
+
+    const { proxy: revokedSnap, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const revokedTimeline = buildTimeline([revokedSnap as unknown as CommittedProposal]);
+    expect(revokedTimeline.tampered).toBe(true);
+    expect(revokedTimeline.entries[0]!.integrity).toBe('tampered');
+
+    const descriptorHostile = new Proxy({}, {
+      getOwnPropertyDescriptor(): never {
+        throw new Error('descriptor trap');
+      },
+    });
+    expect(() => diffAt('not-array' as unknown as readonly CommittedProposal[], 0)).toThrow(RangeError);
+    const lengthHostile = new Proxy([valid], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'length') throw new Error('length descriptor trap');
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    }) as unknown as readonly CommittedProposal[];
+    expect(() => diffAt(lengthHostile, 0)).toThrow(RangeError);
+    const indexHostile = new Proxy([valid], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === '0') throw new Error('index descriptor trap');
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    }) as unknown as readonly CommittedProposal[];
+    expect(buildTimeline(indexHostile).tampered).toBe(true);
+    expect(() => diffAt([descriptorHostile as unknown as CommittedProposal], 0)).toThrow(RangeError);
+    expect(() => diffAt([{} as unknown as CommittedProposal], 0)).toThrow(RangeError);
+    expect(() => diffAt([{ irPrime: null } as unknown as CommittedProposal], 0)).toThrow(RangeError);
+
+    const traceIndexThrows = new Proxy([{ action: 'block' }], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === '0') throw new Error('trace index descriptor trap');
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    const tracedThrow = buildTimeline([
+      { ...valid, trace: traceIndexThrows as never } as unknown as CommittedProposal,
+    ]);
+    expect(tracedThrow.entries[0]!.flaggedTrace).toBe(0);
   });
 });
