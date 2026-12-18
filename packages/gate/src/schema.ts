@@ -759,7 +759,9 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
     const slots = slotsRead.value;
     let slotNames: string[];
     try {
-      slotNames = Object.keys(slots);
+      // Every own slot name must be walked, including hidden non-enumerable
+      // ones, so schema validation cannot be skipped for a hidden child.
+      slotNames = Object.getOwnPropertyNames(slots);
     } catch {
       violations.push(unreadableNodeTrace(path, 'unreadable slot names'));
       continue;

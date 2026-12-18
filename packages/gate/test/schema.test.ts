@@ -572,6 +572,25 @@ describe('checkSchema (IR walk)', () => {
     expect(violations[1]).toMatchObject({ ruleId: 'schema.required', nodePath: '<root>/slots.default[1].props.content' });
   });
 
+  it('traverses non-enumerable slots and validates hidden children', () => {
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: [leaf('h1', 'Text', { content: 42 })],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const ir: IRNode = { id: 'root', type: 'Row', props: {}, slots };
+    const violations = checkSchema(ir, catalog);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'schema.type',
+      severity: 'error',
+      action: 'block',
+      nodePath: '<root>/slots.hidden[0].props.content',
+    });
+  });
+
   it('skips components without a catalog entry (whitelist stage owns unknowns)', () => {
     expect(checkSchema(leaf('r', 'Row', { anything: 1 }), catalog)).toEqual([]);
   });
