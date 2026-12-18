@@ -90,7 +90,12 @@ const SOURCE_KINDS = ['a2ui-official', 'community'] as const;
 const SOURCE_KEYS = ['kind', 'name', 'url', 'license', 'capturedAt'] as const;
 const SPECIMEN_KEYS = ['id', 'group', 'file', 'title', 'source', 'raw', 'report'] as const;
 
-function assertKnownKeys(value: unknown, allowed: readonly string[], label: string): void {
+function assertKnownKeys(
+  value: unknown,
+  allowed: readonly string[],
+  label: string,
+  allowHiddenToJSON = false,
+): void {
   if (value === null || typeof value !== 'object') {
     throw new RangeError(`${label} must be an object`);
   }
@@ -102,12 +107,17 @@ function assertKnownKeys(value: unknown, allowed: readonly string[], label: stri
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
   let keys: string[];
+  let enumerableKeys: string[];
   try {
-    keys = Object.keys(value);
+    keys = Object.getOwnPropertyNames(value);
+    enumerableKeys = Object.keys(value);
   } catch {
     throw new RangeError(`${label} must be a readable object`);
   }
   for (const key of keys) {
+    // A hidden non-enumerable toJSON helper is allowed on the manifest itself
+    // and must never be invoked; it is not part of the JSON shape.
+    if (allowHiddenToJSON && key === 'toJSON' && !enumerableKeys.includes(key)) continue;
     // A misspelled key (licence vs license, capturedat vs capturedAt) must not
     // silently drop provenance from the published manifest.
     if (!allowed.includes(key)) {
@@ -298,7 +308,7 @@ function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEnt
 }
 
 function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
-  assertKnownKeys(manifest, MANIFEST_KEYS, 'corpus manifest');
+  assertKnownKeys(manifest, MANIFEST_KEYS, 'corpus manifest', true);
   const version = readOwnField(manifest, 'version', 'corpus manifest');
   if (version !== 1) throw new RangeError('corpus manifest.version must be 1');
   const specimenCount = readOwnField(manifest, 'specimenCount', 'corpus manifest');
