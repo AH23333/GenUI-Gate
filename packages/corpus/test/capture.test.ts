@@ -281,4 +281,52 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
       /already exists: community-root\/agent-run\.json\.meta\.json/,
     );
   });
+  it('reads capture io methods and roots via own data descriptors without running getters', () => {
+    let reads = 0;
+    const accessorIo: Record<string, unknown> = { ...makeIo().io };
+    Object.defineProperty(accessorIo, 'exists', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => false;
+      },
+    });
+    expect(() => captureSpecimen(accessorIo as unknown as CaptureIo, ROOTS, makeRequest())).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const accessorWrite: Record<string, unknown> = { ...makeIo().io };
+    Object.defineProperty(accessorWrite, 'write', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => undefined;
+      },
+    });
+    expect(() => captureSpecimen(accessorWrite as unknown as CaptureIo, ROOTS, makeRequest())).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const revoked = Proxy.revocable(makeIo().io, {});
+    revoked.revoke();
+    expect(() => captureSpecimen(revoked.proxy, ROOTS, makeRequest())).toThrow(/own data/);
+
+    const badIo = makeIo();
+    expect(() => captureSpecimen({ ...badIo.io, exists: 'nope' } as unknown as CaptureIo, ROOTS, makeRequest())).toThrow(/own data/);
+    expect(() => captureSpecimen({ read: badIo.io.read, list: badIo.io.list, exists: badIo.io.exists, write: badIo.io.write } as unknown as CaptureIo, { ...ROOTS, communityRoot: 123 } as unknown as CorpusRoots, makeRequest())).toThrow(/own data/);
+
+    for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
+      const hostileRoots: Record<string, unknown> = { ...ROOTS };
+      Object.defineProperty(hostileRoots, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return ROOTS[field];
+        },
+      });
+      expect(() => captureSpecimen(makeIo().io, hostileRoots as unknown as CorpusRoots, makeRequest()), field).toThrow(/own data/);
+    }
+    const revokedRoots = Proxy.revocable({ ...ROOTS }, {});
+    revokedRoots.revoke();
+    expect(() => captureSpecimen(makeIo().io, revokedRoots.proxy, makeRequest())).toThrow(/own data/);
+    expect(reads).toBe(0);
+  });
 });

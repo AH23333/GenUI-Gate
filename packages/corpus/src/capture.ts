@@ -80,24 +80,81 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
  * against the loaded corpus — callers that care should preload and compare
  * with `captureSpecimenId`.
  */
+
+function snapshotCaptureIo(io: CaptureIo): CaptureIo {
+  if (io === null || typeof io !== 'object') {
+    throw new RangeError('capture: io must be an object');
+  }
+  const readMethod = (key: 'read' | 'list' | 'exists' | 'write'): (...args: unknown[]) => unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(io as object, key);
+    } catch {
+      throw new RangeError(`capture: io.${key} must be an own data function`);
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'function') {
+      throw new RangeError(`capture: io.${key} must be an own data function`);
+    }
+    return descriptor.value as (...args: unknown[]) => unknown;
+  };
+  const read = readMethod('read');
+  const list = readMethod('list');
+  const exists = readMethod('exists');
+  const write = readMethod('write');
+  return {
+    read: (path: string) => read.call(io, path) as string,
+    list: (dir: string) => list.call(io, dir) as string[],
+    exists: (path: string) => exists.call(io, path) as boolean,
+    write: (path: string, content: string) => {
+      write.call(io, path, content);
+    },
+  };
+}
+
+function snapshotCaptureRoots(roots: CorpusRoots): CorpusRoots {
+  if (roots === null || typeof roots !== 'object') {
+    throw new RangeError('capture: roots must be an object');
+  }
+  const readRoot = (key: keyof CorpusRoots): string => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(roots as object, key);
+    } catch {
+      throw new RangeError(`capture: roots.${key} must be an own data string`);
+    }
+    if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+      throw new RangeError(`capture: roots.${key} must be an own data string`);
+    }
+    return descriptor.value;
+  };
+  return {
+    officialRoot: readRoot('officialRoot'),
+    communityRoot: readRoot('communityRoot'),
+    officialDisplay: readRoot('officialDisplay'),
+    communityDisplay: readRoot('communityDisplay'),
+  };
+}
+
 export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: CaptureRequest): CaptureResult {
+  const safeIo = snapshotCaptureIo(io);
+  const safeRoots = snapshotCaptureRoots(roots);
   const safeRequest = snapshotCaptureRequest(request);
   validateCaptureRequest(safeRequest);
-  const dir = safeRequest.group === undefined ? roots.communityRoot : `${roots.communityRoot}/${safeRequest.group}`;
+  const dir = safeRequest.group === undefined ? safeRoots.communityRoot : `${safeRoots.communityRoot}/${safeRequest.group}`;
   const specimenPath = `${dir}/${safeRequest.file}`;
   const sidecarPath = `${specimenPath}.meta.json`;
-  if (io.exists(specimenPath)) {
+  if (safeIo.exists(specimenPath)) {
     throw new Error(`capture target already exists: ${specimenPath} (refusing to overwrite; pick another file name or group)`);
   }
-  if (io.exists(sidecarPath)) {
+  if (safeIo.exists(sidecarPath)) {
     throw new Error(`capture target already exists: ${sidecarPath} (refusing to overwrite)`);
   }
   // Sidecar first: if the specimen write then fails, the leftover sidecar is
 // ignored by the loader (isSpecimenFile excludes *.meta.json) and the corpus
 // still loads; the reverse order leaves a specimen without provenance, which
 // breaks every corpus command until manual cleanup.
-  io.write(sidecarPath, renderSidecar(safeRequest));
-  io.write(specimenPath, safeRequest.raw);
+  safeIo.write(sidecarPath, renderSidecar(safeRequest));
+  safeIo.write(specimenPath, safeRequest.raw);
   return {
     specimenPath,
     sidecarPath,
