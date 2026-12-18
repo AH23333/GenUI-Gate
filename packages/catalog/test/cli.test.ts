@@ -119,6 +119,27 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('rejects duplicate value flags instead of silently using the last one', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const entry = join(dir, 'entry.ts');
+    const cases: Array<[string[], string]> = [
+      [[entry, '--map', 'GenuiCatalogProps', '--map', 'OtherMap'], '--map'],
+      [[entry, '--out', join(dir, 'a.json'), '--out', join(dir, 'b.json')], '--out'],
+      [
+        [entry, '--tsconfig', join(dir, 'tsconfig.json'), '--tsconfig', join(dir, 'tsconfig2.json')],
+        '--tsconfig',
+      ],
+    ];
+    for (const [argv, flag] of cases) {
+      const { io, captured } = makeIo();
+      expect(runCatalogCli(argv, io, '0.1.0'), flag).toBe(1);
+      expect(captured.stderrText, flag).toContain(`error: duplicate option ${flag}`);
+      expect(captured.stdoutText, flag).toBe('');
+      expect(captured.written.size, flag).toBe(0);
+    }
+  });
+
   it('prints help and version', () => {
     const help = makeIo();
     expect(runCatalogCli(['--help'], help.io, '0.1.0')).toBe(0);

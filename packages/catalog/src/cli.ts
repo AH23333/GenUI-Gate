@@ -115,6 +115,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
   let json = false;
   let strict = true;
   let tsconfigPath: string | undefined;
+  const seenValueOptions = new Set<string>();
   for (let i = 0; i < safeArgv.length; i += 1) {
     const arg = safeArgv[i]!;
     switch (arg) {
@@ -139,6 +140,11 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
           safeIo.stderr(`error: ${arg} requires a value\n${USAGE}`);
           return 1;
         }
+        if (seenValueOptions.has(arg)) {
+          safeIo.stderr(`error: duplicate option ${arg}\n${USAGE}`);
+          return 1;
+        }
+        seenValueOptions.add(arg);
         i += 1;
         if (arg === '--map') mapName = value;
         else if (arg === '--out') out = value;
