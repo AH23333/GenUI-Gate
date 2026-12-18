@@ -189,6 +189,13 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
       return { ok: false, firstBrokenIndex: i };
     }
     if (rawIsArray) return { ok: false, firstBrokenIndex: i };
+    let rawProto: object | null;
+    try {
+      rawProto = Object.getPrototypeOf(raw as object);
+    } catch {
+      return { ok: false, firstBrokenIndex: i };
+    }
+    if (rawProto !== Object.prototype && rawProto !== null) return { ok: false, firstBrokenIndex: i };
     let seq: unknown;
     let kind: unknown;
     let payload: unknown;

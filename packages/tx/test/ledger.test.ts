@@ -111,6 +111,24 @@ describe('verifyChain', () => {
     });
   });
 
+  it('rejects entries with custom prototypes even when their fields and hashes match', () => {
+    const ledger = new TxLedger();
+    ledger.append('op', { a: 1 });
+    const [entry] = ledger.getEntries();
+    const custom = Object.create({ inherited: true }) as Record<string, unknown>;
+    for (const key of ['seq', 'kind', 'payload', 'prevHash', 'hash'] as const) {
+      Object.defineProperty(custom, key, {
+        value: entry![key],
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    expect(verifyChain([custom as unknown as TxLedgerEntry])).toEqual({ ok: false, firstBrokenIndex: 0 });
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, entry);
+    expect(verifyChain([nullProto as unknown as TxLedgerEntry]).ok).toBe(true);
+  });
+
   it('截断链（后缀）从创世口径判 broken——取证语义：无头链不可全信', () => {
     const ledger = new TxLedger();
     for (let i = 0; i < 4; i++) ledger.append('op', { i });
