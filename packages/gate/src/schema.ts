@@ -54,6 +54,39 @@ const ALLOWED_KEYWORDS = new Set([
 
 const SCHEMA_TYPES = new Set<SchemaType>(['object', 'array', 'string', 'number', 'boolean', 'null']);
 
+const KEYWORD_SUBSET_HINT =
+  'subset: type/const/enum/required/properties/additionalProperties/minimum/maximum/minLength/maxLength/maxItems';
+
+function assertKnownSchemaKeywords(schema: unknown, depth = 0): void {
+  if (depth > MAX_SCHEMA_DEPTH || !isPlainObject(schema)) return;
+  let keys: string[];
+  try {
+    keys = Object.keys(schema);
+  } catch {
+    return;
+  }
+  for (const key of keys) {
+    if (!ALLOWED_KEYWORDS.has(key)) {
+      // validateCatalog rejects unknown keywords, but validateProps/checkSchema
+      // are public entry points: a misspelled keyword ("typ", "requird") must
+      // not silently disable validation for callers that bypassed catalog compile.
+      throw new Error(`schema has unsupported keyword "${key}" (${KEYWORD_SUBSET_HINT})`);
+    }
+  }
+  const propertiesRead = readOwnDataField(schema, 'properties');
+  if (propertiesRead.kind !== 'data' || !isPlainObject(propertiesRead.value)) return;
+  let propertyKeys: string[];
+  try {
+    propertyKeys = Object.keys(propertiesRead.value);
+  } catch {
+    return;
+  }
+  for (const key of propertyKeys) {
+    const child = readOwnDataField(propertiesRead.value, key);
+    if (child.kind === 'data') assertKnownSchemaKeywords(child.value, depth + 1);
+  }
+}
+
 function isArrayValue(value: unknown): boolean {
   try {
     return Array.isArray(value);
@@ -536,6 +569,7 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
 export function validateProps(schema: JsonSchemaSubset, props: JsonObject): SchemaIssue[] {
   const issues: SchemaIssue[] = [];
   try {
+    assertKnownSchemaKeywords(schema);
     if (!isPlainObject(props)) {
       issues.push({ path: '', keyword: 'type', message: 'props must be a JSON object' });
       return issues;

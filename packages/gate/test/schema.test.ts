@@ -741,6 +741,20 @@ describe('deep-test properties (fast-check, >=100 runs)', () => {
     }
   });
 
+  it('validateProps and checkSchema fail closed on unknown schema keywords that bypassed validateCatalog', () => {
+    const schema = {
+      type: 'object',
+      properties: { a: { typ: 'string' } },
+    } as unknown as JsonSchemaSubset;
+    const issues = validateProps(schema, { a: 1 });
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues[0]!.message).toContain('unsupported keyword "typ"');
+    const ir: IRNode = { id: 'root', type: 'Widget', props: { a: 1 }, slots: {} };
+    const violations = checkSchema(ir, { Widget: { propsSchema: schema } });
+    expect(violations.some((v) => v.ruleId === 'schema.type' && v.action === 'block')).toBe(true);
+    expect(violations[0]!.message).toContain('unsupported keyword "typ"');
+  });
+
   it('reports a keyword-level schema error for non-finite const/enum on schemas that bypassed validateCatalog', () => {
     // validateCatalog rejects these, but validateProps is a public entry point:
     // cloning NaN/Infinity reached canonicalize and surfaced as an opaque
