@@ -292,7 +292,7 @@ function assertKnownEventKeys(event: SessionEvent): void {
   }
 }
 
-/** Snapshot an event once from own enumerable data descriptors (no getters / revoked proxies). */
+/** Snapshot an event once from own data descriptors (no getters / revoked proxies). */
 function snapshotEvent(value: unknown): SessionEvent {
   if (value === null || typeof value !== 'object') {
     throw new RangeError('event must be an object');
@@ -306,7 +306,7 @@ function snapshotEvent(value: unknown): SessionEvent {
   if (isArray) throw new RangeError('event must be an object');
   let keys: string[];
   try {
-    keys = Object.keys(value);
+    keys = Object.getOwnPropertyNames(value);
   } catch {
     throw new RangeError('event keys are not readable');
   }

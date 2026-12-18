@@ -811,6 +811,15 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot().eventLog).toHaveLength(1);
   });
 
+  it('rejects non-enumerable unknown event keys', () => {
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    const hiddenEvent = { kind: 'zone-unlocked', zone: 'z' } as unknown as Record<string, unknown>;
+    Object.defineProperty(hiddenEvent, 'extra', { value: { mutable: true }, enumerable: false });
+    expect(() => metrics.onEvent(hiddenEvent as unknown as SessionEvent)).toThrow(/unknown key "extra"/);
+    expect(metrics.snapshot()).toEqual(before);
+  });
+
   it('noteUserEdit 无 pending（竞态/宿主缺序）：仍计 zone 级编辑与交互，不归属任何提案', () => {
     const metrics = new SessionMetrics();
     metrics.noteUserEdit('z');
