@@ -347,6 +347,63 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
     expect(state.denied?.message).toContain('Gate staging failed:');
   });
 
+  it('hostile non-Error threw values and error message getters never run during quarantine', () => {
+    let reads = 0;
+    const hostile = {
+      toString() {
+        reads += 1;
+        throw new Error('toString must not run');
+      },
+      valueOf() {
+        reads += 1;
+        throw new Error('valueOf must not run');
+      },
+      [Symbol.toPrimitive]() {
+        reads += 1;
+        throw new Error('toPrimitive must not run');
+      },
+    };
+    const controller = new GateSurfaceController({
+      zone: 'main',
+      session: new ProposalSession(),
+      evaluate: (): GateResult => {
+        throw hostile;
+      },
+    });
+    controller.ingestFrame(frame(1, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(controller.getSnapshot().denied).toEqual({
+      reason: 'gate-error',
+      message: 'Gate evaluation failed: <object>',
+    });
+    expect(controller.getSnapshot().queueFrames).toBe(0);
+    expect(reads).toBe(0);
+
+    let messageReads = 0;
+    class HostileError extends Error {}
+    Object.defineProperty(HostileError.prototype, 'message', {
+      get() {
+        messageReads += 1;
+        throw new Error('message getter must not run');
+      },
+    });
+    const second = new GateSurfaceController({
+      zone: 'main',
+      session: new ProposalSession(),
+      evaluate: (): GateResult => {
+        throw new HostileError();
+      },
+    });
+    second.ingestFrame(frame(1, 'pass'));
+    expect(() => second.processQueue()).not.toThrow();
+    expect(second.getSnapshot().denied).toEqual({
+      reason: 'gate-error',
+      message: 'Gate evaluation failed: Error',
+    });
+    expect(second.getSnapshot().queueFrames).toBe(0);
+    expect(messageReads).toBe(0);
+  });
+
   it('非 Error 抛出物也有确定性信息', () => {
     const session = new ProposalSession();
     const controller = new GateSurfaceController({
