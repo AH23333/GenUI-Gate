@@ -88,6 +88,14 @@ describe('catalog generation errors', () => {
     expect(() => generateCatalog({ source, entrypath: 'x.ts' } as unknown as GenerateOptions)).toThrow(RangeError);
   });
 
+  it('rejects non-enumerable unknown generate option keys', () => {
+    const options: Record<string, unknown> = {
+      source: 'export type GenuiCatalogProps = { Text: { text: string } };',
+    };
+    Object.defineProperty(options, 'tsconfig', { value: 'tsconfig.json', enumerable: false });
+    expect(() => generateCatalog(options as unknown as GenerateOptions)).toThrow(/unknown key "tsconfig"/);
+  });
+
   it('rejects a missing tsconfig', () => {
     expect(() =>
       generateCatalog({ source: 'export type GenuiCatalogProps = {};', tsconfigPath: 'does/not/exist.json' }),

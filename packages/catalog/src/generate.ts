@@ -364,7 +364,7 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
   if (isArray) throw new RangeError('catalog options must be an object');
   let optionKeys: string[];
   try {
-    optionKeys = Object.keys(options);
+    optionKeys = Object.getOwnPropertyNames(options);
   } catch {
     throw new RangeError('catalog options keys are not readable');
   }
