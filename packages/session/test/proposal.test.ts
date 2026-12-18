@@ -215,6 +215,19 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects null, primitive, and array arbitration requests instead of defaulting', () => {
+    const { session, events } = newSession();
+    for (const request of [null, 0, 42, 'auto', true, [], Symbol('request')]) {
+      expect(
+        () => session.stage('z', mkGate(T1, 'pass'), request as unknown as ArbitrationRequest),
+        String(request),
+      ).toThrow(RangeError);
+      expect(session.getStaged('z')).toBeNull();
+    }
+    expect(events).toEqual([]);
+    expect(session.stage('z', mkGate(T1, 'pass')).status).toBe('staged');
+  });
+
   it('同一 zone 至多一个 staged：新 stage 使旧 staged aborted（superseded-by-newer）', () => {
     const { session, events } = newSession();
     const first = session.stage('z', mkGate(T1, 'pass'), {});

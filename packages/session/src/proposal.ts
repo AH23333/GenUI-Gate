@@ -89,8 +89,18 @@ function readAbortMethod(token: unknown): ((this: AbortToken) => unknown) | null
   return null;
 }
 
-function snapshotArbitrationRequest(request: ArbitrationRequest): ArbitrationRequest {
-  if (request === null || typeof request !== 'object') return {};
+function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
+  if (request === undefined) return {};
+  if (request === null || typeof request !== 'object') {
+    throw new RangeError('arbitration request must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(request);
+  } catch {
+    throw new RangeError('arbitration request must be an object');
+  }
+  if (isArray) throw new RangeError('arbitration request must be an object');
   const snapshot: {
     userPreference?: ConfirmationPolicy;
     platformPolicy?: ConfirmationPolicy;
@@ -230,9 +240,10 @@ export class ProposalSession {
 
   stage(zone: string, gateResult: GateResult, request: ArbitrationRequest = {}): StageResult {
     assertZone(zone);
+    const requestSnapshot = snapshotArbitrationRequest(request);
     const state = this.zoneState(zone);
     // Session 锁状态后置展开 = 权威来源：宿主无法经 request 覆盖 lock（防御性，TS 类型已挡、JS 宿主也挡）
-    const arbitration = arbitrate({ ...snapshotArbitrationRequest(request), userLock: state.locked });
+    const arbitration = arbitrate({ ...requestSnapshot, userLock: state.locked });
 
     if (!arbitration.allowed) {
       this.emit({ kind: 'stage-denied', zone, reason: 'user-lock', seq: this.nextSeq });
