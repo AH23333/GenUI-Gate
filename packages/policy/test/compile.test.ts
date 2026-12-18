@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_CHECKS, PolicyCompileError, compilePolicy } from '../src/index';
-import type { PolicyDocument, PolicyRuleData } from '../src/index';
+import type { CompilePolicyOptions, PolicyDocument, PolicyRuleData } from '../src/index';
 import type { Severity, VerdictAction } from '@genui/gate';
 
 function expectIssue(doc: PolicyDocument, fragment: string): PolicyCompileError {
@@ -331,5 +331,41 @@ describe('compilePolicy', () => {
       baseline: [{ id: 'r', match: { props: { present: accessorPresent } }, severity: 'info', action: 'pass', message: 'm' }],
     } as unknown as PolicyDocument)).toThrow(PolicyCompileError);
     expect(reads).toBe(0);
+  });
+});
+
+describe('compilePolicy hostile options descriptors', () => {
+  it('fails closed on hostile compile options without invoking accessors', () => {
+    let reads = 0;
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'r', check: 'customCheck', severity: 'info', action: 'pass', message: 'm' }],
+    };
+    const checks: Record<string, unknown> = {};
+    Object.defineProperty(checks, 'customCheck', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => true;
+      },
+    });
+    expect(() => compilePolicy(doc, { checks: checks as never })).toThrow(PolicyCompileError);
+
+    const options: Record<string, unknown> = {};
+    Object.defineProperty(options, 'checks', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return { customCheck: () => true };
+      },
+    });
+    expect(() => compilePolicy(doc, options as unknown as CompilePolicyOptions)).toThrow(PolicyCompileError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => compilePolicy({ baseline: [] }, revoked as CompilePolicyOptions)).toThrow(PolicyCompileError);
+    expect(reads).toBe(0);
+
+    const valid = compilePolicy(doc, { checks: { customCheck: () => true } });
+    expect(valid.rules[0]!.checkFn).toBeTypeOf('function');
   });
 });

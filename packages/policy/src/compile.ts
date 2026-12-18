@@ -419,6 +419,78 @@ export interface CompilePolicyOptions {
  * - 编译产物 = 索引化谓词表（按组件分桶），policyHash = 合并后规则集 canonical JSON 的 sha256；
  * - 任何校验失败 fail-closed 抛 PolicyCompileError（收集全部 issue），不产出半成品。
  */
+function copyBuiltinChecks(): Record<string, unknown> {
+  const checks: Record<string, unknown> = {};
+  for (const key of Object.getOwnPropertyNames(BUILTIN_CHECKS)) {
+    Object.defineProperty(checks, key, {
+      value: (BUILTIN_CHECKS as Record<string, unknown>)[key],
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return checks;
+}
+
+function snapshotCompileChecks(options: unknown, collector: Collector): CheckRegistry {
+  const checks = copyBuiltinChecks();
+  if (options === null || typeof options !== 'object') {
+    collector.add(null, null, 'compile options must be an object');
+    return checks as CheckRegistry;
+  }
+  let optionsDescriptor: PropertyDescriptor | undefined;
+  try {
+    optionsDescriptor = Object.getOwnPropertyDescriptor(options, 'checks');
+  } catch {
+    collector.add(null, null, 'compile options.checks could not be read safely');
+    return checks as CheckRegistry;
+  }
+  if (optionsDescriptor === undefined) return checks as CheckRegistry;
+  if (!('value' in optionsDescriptor)) {
+    collector.add(null, null, 'compile options.checks must not be an accessor property');
+    return checks as CheckRegistry;
+  }
+  const host = optionsDescriptor.value as unknown;
+  if (host === undefined || host === null) return checks as CheckRegistry;
+  if (typeof host !== 'object') {
+    collector.add(null, null, 'compile options.checks must be an object');
+    return checks as CheckRegistry;
+  }
+  let keys: string[];
+  try {
+    keys = Object.getOwnPropertyNames(host);
+  } catch {
+    collector.add(null, null, 'compile options.checks could not be read safely');
+    return checks as CheckRegistry;
+  }
+  for (const key of keys) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(host, key);
+    } catch {
+      collector.add(null, null, 'compile options.checks could not be read safely');
+      return checks as CheckRegistry;
+    }
+    if (descriptor === undefined) {
+      collector.add(null, null, 'compile options.checks could not be read safely');
+      return checks as CheckRegistry;
+    }
+    if (!descriptor.enumerable) continue;
+    if (!('value' in descriptor)) {
+      collector.add(null, null, `compile options.checks.${key} must not be an accessor property`);
+      return checks as CheckRegistry;
+    }
+    if (Object.hasOwn(BUILTIN_CHECKS, key)) continue;
+    Object.defineProperty(checks, key, {
+      value: descriptor.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return checks as CheckRegistry;
+}
+
 export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions = {}): CompiledPolicy {
   const collector = makeCollector();
   const rawDoc: unknown = doc;
@@ -434,7 +506,7 @@ export function compilePolicy(doc: PolicyDocument, options: CompilePolicyOptions
     }
   }
   // 宿主注册的 check 只能「扩充」：内置项后展开占位，宿主无法以同名覆盖/移除内置谓词
-  const checks: CheckRegistry = { ...options.checks, ...BUILTIN_CHECKS };
+  const checks: CheckRegistry = snapshotCompileChecks(options, collector);
   const rules: CompiledRule[] = [];
   const byId = new Map<string, CompiledRule>();
 
