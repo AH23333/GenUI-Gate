@@ -820,6 +820,17 @@ describe('ProposalSession constructor hostile descriptors', () => {
     expect(reads).toBe(0);
     expect(new ProposalSession({ ringSize: 2, forensic: true })).toBeInstanceOf(ProposalSession);
   });
+
+  it('rejects non-function onEvent data values at construction', () => {
+    for (const bad of [null, 123, 'nope', {}, [], true]) {
+      expect(() => new ProposalSession({ onEvent: bad as never }), String(bad)).toThrow(RangeError);
+    }
+    let events = 0;
+    const session = new ProposalSession({ onEvent: () => { events += 1; } });
+    session.stage('z', mkGate(T1, 'pass'), {});
+    expect(events).toBeGreaterThan(0);
+    expect(new ProposalSession({ onEvent: undefined })).toBeInstanceOf(ProposalSession);
+  });
 });
 
 describe('commit options hostile descriptors', () => {

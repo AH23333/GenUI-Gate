@@ -201,7 +201,11 @@ export class ProposalSession {
       throw new RangeError('options.forensic must be an own data property');
     }
     this.ringSize = ringSize;
-    this.onEvent = onEventRead.kind === 'data' ? (onEventRead.value as ProposalSessionOptions['onEvent']) : undefined;
+    const onEventValue = onEventRead.kind === 'data' ? onEventRead.value : undefined;
+    if (onEventValue !== undefined && typeof onEventValue !== 'function') {
+      throw new RangeError('options.onEvent must be a function when provided');
+    }
+    this.onEvent = onEventValue as ProposalSessionOptions['onEvent'];
     this.forensic = forensicRead.kind === 'data' && forensicRead.value === true ? new TxLedger() : null;
   }
 
