@@ -140,6 +140,18 @@ describe('corpus manifest', () => {
     expect(renderManifestJson(buildManifest(specimens))).toBe(renderManifestJson(manifest));
   });
 
+  it('rejects unsafe or duplicate specimen ids instead of writing outside specimens/', () => {
+    const base = structuredClone(specimens[0]!);
+    for (const id of ['../escape', 'a/b', '..', '', 'sp ace', 'nul\u0000']) {
+      const hostile = { ...structuredClone(base), id };
+      expect(() => buildManifest([hostile])).toThrow(RangeError);
+    }
+    expect(() => buildSite([{ ...structuredClone(base), id: '../escape' }])).toThrow(RangeError);
+    // duplicate ids would collapse two specimens onto one site page / manifest row
+    expect(() => buildManifest([structuredClone(base), structuredClone(base)])).toThrow(RangeError);
+    expect(() => buildSite([structuredClone(base), structuredClone(base)])).toThrow(RangeError);
+  });
+
   it('reads manifest specimen fields via own data descriptors without running getters', () => {
     const base = structuredClone(specimens[0]!);
     let reads = 0;

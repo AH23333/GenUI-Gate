@@ -119,6 +119,14 @@ function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
   };
 }
 
+/**
+ * Specimen ids become `specimens/<id>.html` site paths and manifest keys, so
+ * they must be a single safe path segment: `../` or `/` in an id would write
+ * outside the site directory, and duplicates would collapse two specimens
+ * onto one page (and one manifest row).
+ */
+const SPECIMEN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecimen[] {
   let isArray = false;
   try {
@@ -132,9 +140,20 @@ function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecim
     throw new RangeError('corpus specimens.length must be a non-negative integer');
   }
   const snapshots: SnapshotSpecimen[] = [];
+  const seen = new Set<string>();
   for (let index = 0; index < length; index += 1) {
     const raw = readOwnField(specimens, String(index), 'corpus specimens');
-    snapshots.push(snapshotSpecimen(raw, `corpus specimens[${index}]`));
+    const snapshot = snapshotSpecimen(raw, `corpus specimens[${index}]`);
+    if (!SPECIMEN_ID_RE.test(snapshot.id)) {
+      throw new RangeError(
+        `corpus specimens[${index}].id must be a single safe path segment ([A-Za-z0-9][A-Za-z0-9._-]*): ${JSON.stringify(snapshot.id)}`,
+      );
+    }
+    if (seen.has(snapshot.id)) {
+      throw new RangeError(`corpus specimens[${index}].id is a duplicate: ${JSON.stringify(snapshot.id)}`);
+    }
+    seen.add(snapshot.id);
+    snapshots.push(snapshot);
   }
   return snapshots;
 }
