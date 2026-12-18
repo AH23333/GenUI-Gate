@@ -1300,6 +1300,50 @@ describe('TxSession.registerInflight（切片 5：in-flight 取消，KAN-041）'
     expect(() => session.registerInflight('t1', 42 as unknown as AbortToken)).toThrow(RangeError);
   });
 
+  it('reads inflight token.abort via descriptor-safe lookup without running getters', async () => {
+    let reads = 0;
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'a' }).action);
+    await session.commit();
+
+    const accessorToken: Record<string, unknown> = {};
+    Object.defineProperty(accessorToken, 'abort', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => {};
+      },
+    });
+    expect(() => session.registerInflight('t1', accessorToken as unknown as AbortToken)).toThrow(RangeError);
+
+    const proto: Record<string, unknown> = {};
+    Object.defineProperty(proto, 'abort', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => {};
+      },
+    });
+    expect(() =>
+      session.registerInflight('t1', Object.create(proto) as unknown as AbortToken),
+    ).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => session.registerInflight('t1', revoked as unknown as AbortToken)).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const controller = new AbortController();
+    const callLog: string[] = [];
+    session.registerInflight('t1', controller as unknown as AbortToken);
+    session.registerInflight('t1', makeAbortToken(callLog, 'ok'));
+    const result = await session.rollback();
+    expect(result.status).toBe('rolled-back');
+    expect(result.cancelledInflight).toBe(2);
+    expect(controller.signal.aborted).toBe(true);
+    expect(callLog).toContain('abort:ok');
+  });
+
   it('commit 进行中注册 → RangeError（单写者把门延伸到注册面）', async () => {
     let release!: (value: void) => void;
     const gate = new Promise<void>((resolve) => {

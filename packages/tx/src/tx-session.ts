@@ -355,6 +355,54 @@ const SESSION_ENTRY_KINDS = new Set([
 
 /** 批内全部动作都补偿完成才算单元出栈 */
 
+type OwnRead = { kind: 'data'; value: unknown } | { kind: 'missing' } | { kind: 'unreadable' };
+
+function readOwnField(record: object, key: string): OwnRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
+function readAbortMethod(token: unknown): ((this: AbortToken) => unknown) | null {
+  if (token === null || typeof token !== 'object') return null;
+  const own = readOwnField(token as object, 'abort');
+  if (own.kind === 'unreadable') return null;
+  if (own.kind === 'data') {
+    return typeof own.value === 'function' ? (own.value as (this: AbortToken) => unknown) : null;
+  }
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(token);
+  } catch {
+    return null;
+  }
+  for (let depth = 0; proto !== null && depth < 64; depth++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(proto, 'abort');
+    } catch {
+      return null;
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) return null;
+      return typeof descriptor.value === 'function'
+        ? (descriptor.value as (this: AbortToken) => unknown)
+        : null;
+    }
+    try {
+      proto = Object.getPrototypeOf(proto);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export class TxSession {
   private readonly ledger: TxLedger;
   private nextTxNumber = 1;
@@ -813,7 +861,8 @@ export class TxSession {
     if (typeof txId !== 'string' || txId === '') {
       throw new RangeError('txId must be a non-empty string');
     }
-    if (token === null || typeof token !== 'object' || typeof token.abort !== 'function') {
+    const abort = readAbortMethod(token);
+    if (abort === null) {
       throw new RangeError('inflight token must expose an abort() function');
     }
     if (this.mutating) {
@@ -823,7 +872,11 @@ export class TxSession {
     if (slot === undefined) {
       throw new RangeError(`no committed transaction with id ${txId}`);
     }
-    slot.inflight.push(token);
+    slot.inflight.push({
+      abort: () => {
+        abort.call(token);
+      },
+    });
   }
 
   isLocked(): boolean {
