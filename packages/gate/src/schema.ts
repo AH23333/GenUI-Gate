@@ -308,10 +308,15 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
   if (
     value === null ||
     typeof value === 'string' ||
-    typeof value === 'boolean' ||
-    typeof value === 'number'
+    typeof value === 'boolean'
   ) {
     return value as JsonValue;
+  }
+  if (typeof value === 'number') {
+    // NaN/Infinity are not JSON: cloning them would defer the failure to
+    // canonicalize() and surface as an opaque "schema is not readable" issue.
+    if (!Number.isFinite(value)) throw new Error(`${label} must be a JSON value`);
+    return value;
   }
   if (isArrayValue(value)) {
     const lengthRead = readOwnDataField(value as object, 'length');

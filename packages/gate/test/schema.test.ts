@@ -740,4 +740,26 @@ describe('deep-test properties (fast-check, >=100 runs)', () => {
       expect(issues[0]!.keyword).toBe('type');
     }
   });
+
+  it('reports a keyword-level schema error for non-finite const/enum on schemas that bypassed validateCatalog', () => {
+    // validateCatalog rejects these, but validateProps is a public entry point:
+    // cloning NaN/Infinity reached canonicalize and surfaced as an opaque
+    // "schema is not readable (canonicalization failed ...)" issue.
+    const constSchema = {
+      type: 'object',
+      properties: { x: { const: Number.NaN } },
+    } as unknown as JsonSchemaSubset;
+    const constIssues = validateProps(constSchema, { x: 1 });
+    expect(constIssues.length).toBeGreaterThan(0);
+    expect(constIssues[0]!.message).toContain('schema.const');
+    expect(constIssues[0]!.message).not.toContain('canonicalization');
+
+    const enumSchema = {
+      type: 'object',
+      properties: { x: { enum: [Number.POSITIVE_INFINITY] } },
+    } as unknown as JsonSchemaSubset;
+    const enumIssues = validateProps(enumSchema, { x: 1 });
+    expect(enumIssues.length).toBeGreaterThan(0);
+    expect(enumIssues[0]!.message).toContain('schema.enum[0]');
+  });
 });
