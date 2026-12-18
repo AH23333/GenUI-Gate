@@ -258,9 +258,17 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   const rawLog = readOwnDataField(rawSnapshot, 'eventLog', 'devtools snapshot');
   const rawGlobal = readOwnDataField(rawSnapshot, 'global', 'devtools snapshot');
   const rawZones = readOwnDataField(rawSnapshot, 'zones', 'devtools snapshot');
-  const eventLog = snapshotData(rawLog, 'devtools snapshot.eventLog', new Set()) as readonly EventLogEntry[];
-  const global = snapshotData(rawGlobal, 'devtools snapshot.global', new Set()) as ZoneReport;
-  const zones = snapshotData(rawZones, 'devtools snapshot.zones', new Set()) as readonly ZoneReport[];
+  const eventLogValue = snapshotData(rawLog, 'devtools snapshot.eventLog', new Set());
+  const globalValue = snapshotData(rawGlobal, 'devtools snapshot.global', new Set());
+  const zonesValue = snapshotData(rawZones, 'devtools snapshot.zones', new Set());
+  if (!Array.isArray(eventLogValue)) throw new RangeError('devtools snapshot.eventLog must be an array');
+  if (globalValue === null || typeof globalValue !== 'object' || Array.isArray(globalValue)) {
+    throw new RangeError('devtools snapshot.global must be an object');
+  }
+  if (!Array.isArray(zonesValue)) throw new RangeError('devtools snapshot.zones must be an array');
+  const eventLog = eventLogValue as readonly EventLogEntry[];
+  const global = globalValue as ZoneReport;
+  const zones = zonesValue as readonly ZoneReport[];
   const rawSurface = readOwnField(props, 'surface', 'devtools props');
   let surface: SnapshotSurface | null = null;
   if (rawSurface.present && rawSurface.value !== undefined && rawSurface.value !== null) {

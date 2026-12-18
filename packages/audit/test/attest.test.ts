@@ -438,6 +438,26 @@ describe('audit attestation bundles', () => {
     const { proxy: revoked, revoke } = Proxy.revocable(base, {});
     revoke();
     expect(() => buildAuditBundle(revoked as unknown as AuditRun, options)).toThrow(RangeError);
+    expect(() => buildAuditBundle({ ...base, report: null } as unknown as AuditRun, options)).toThrow(RangeError);
+    const missingReport = { ...base } as Record<string, unknown>;
+    delete missingReport['report'];
+    expect(() => buildAuditBundle(missingReport as unknown as AuditRun, options)).toThrow(RangeError);
+    const missingGateResults = { ...base } as Record<string, unknown>;
+    delete missingGateResults['gateResults'];
+    expect(() => buildAuditBundle(missingGateResults as unknown as AuditRun, options)).toThrow(RangeError);
+    expect(() => buildAuditBundle({ ...base, gateResults: null } as unknown as AuditRun, options)).toThrow(RangeError);
+    expect(() =>
+      buildAuditBundle({ ...base, gateResults: { length: 0 } } as unknown as AuditRun, options),
+    ).toThrow(RangeError);
+    const { proxy: revokedArray, revoke: revokeArray } = Proxy.revocable([], {});
+    revokeArray();
+    expect(() => buildAuditBundle({ ...base, gateResults: revokedArray } as unknown as AuditRun, options)).toThrow(
+      RangeError,
+    );
+    const sparse: unknown[] = [];
+    sparse.length = 2;
+    sparse[0] = base.gateResults[0];
+    expect(() => buildAuditBundle({ ...base, gateResults: sparse as never }, options)).toThrow(RangeError);
     expect(reads).toBe(0);
     expect(buildAuditBundle(base, options)).toEqual(signRun(base));
   });  it('snapshots the report in verifyBundleAgainstReport without running getters', () => {

@@ -344,9 +344,72 @@ describe('fuzz harness descriptor boundaries', () => {
     const { proxy: revokedOptions, revoke: revokeOptions } = Proxy.revocable(baseOptions, {});
     revokeOptions();
     expect(() => runFuzzTarget(baseTarget, revokedOptions)).toThrow(RangeError);
+    const rejects = (fn: () => unknown): void => {
+      expect(fn).toThrow(RangeError);
+    };
+    rejects(() => runFuzzTarget({ ...baseTarget, name: 123 } as unknown as FuzzTarget, baseOptions));
+    rejects(() => runFuzzTarget({ ...baseTarget, input: 'bad' } as unknown as FuzzTarget, baseOptions));
+    rejects(() => runFuzzTarget({ ...baseTarget, allowedErrors: null } as unknown as FuzzTarget, baseOptions));
+    rejects(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: { length: 0 } } as unknown as FuzzTarget, baseOptions),
+    );
+    const { proxy: revokedErrors, revoke: revokeErrors } = Proxy.revocable([], {});
+    revokeErrors();
+    rejects(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: revokedErrors } as unknown as FuzzTarget, baseOptions),
+    );
+    rejects(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: ['not-ctor'] } as unknown as FuzzTarget, baseOptions),
+    );
+    const sparseErrors: unknown[] = [];
+    sparseErrors.length = 1;
+    rejects(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: sparseErrors } as unknown as FuzzTarget, baseOptions),
+    );
+    rejects(() => runFuzzTarget({ ...baseTarget, run: 42 } as unknown as FuzzTarget, baseOptions));
+    const missingName = { ...baseTarget } as Record<string, unknown>;
+    delete missingName['name'];
+    rejects(() => runFuzzTarget(missingName as unknown as FuzzTarget, baseOptions));
+    rejects(() => makeIterationInput({ ...baseTarget, name: 123 } as unknown as FuzzTarget, baseOptions, 0));
+    rejects(() => makeIterationInput(baseTarget, null as unknown as RunOptions, 0));
+    rejects(() => makeIterationInput(baseTarget, { ...baseOptions, seed: 42 } as unknown as RunOptions, 0));
+    rejects(() =>
+      makeIterationInput(baseTarget, { ...baseOptions, corpusTexts: 'x' } as unknown as RunOptions, 0),
+    );
+    rejects(() =>
+      makeIterationInput(baseTarget, { ...baseOptions, corpusTexts: [42] } as unknown as RunOptions, 0),
+    );
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, iterations: Number.NaN }));
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, iterations: '1' } as unknown as RunOptions));
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, timeBudgetMs: Number.NaN }));
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, timeBudgetMs: '1' } as unknown as RunOptions));
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: 42 } as unknown as RunOptions));
+    expect(
+      runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: '/tmp/genui-unused', corpusTexts: ['seed'] }).iterations,
+    ).toBe(1);
+    expect(
+      runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: undefined, corpusTexts: undefined }).iterations,
+    ).toBe(1);
+    expect(makeIterationInput(baseTarget, { ...baseOptions, corpusTexts: ['seed'] }, 0)).toBeTypeOf('string');
+    rejects(() => runAllTargets(null as unknown as FuzzTarget[], baseOptions));
+    rejects(() => runAllTargets({} as unknown as FuzzTarget[], baseOptions));
+    const { proxy: revokedTargets, revoke: revokeTargets } = Proxy.revocable([], {});
+    revokeTargets();
+    rejects(() => runAllTargets(revokedTargets as unknown as FuzzTarget[], baseOptions));
+    const sparseTargets: FuzzTarget[] = [];
+    sparseTargets.length = 1;
+    rejects(() => runAllTargets(sparseTargets, baseOptions));
+    rejects(() =>
+      runAllTargets([baseTarget], baseOptions, 'x' as unknown as (result: unknown) => void),
+    );
     expect(reads).toBe(0);
     expect(runFuzzTarget(baseTarget, baseOptions).iterations).toBe(1);
     expect(runAllTargets([baseTarget], baseOptions)).toHaveLength(1);
+    expect(
+      runAllTargets([baseTarget], baseOptions, (result) => {
+        expect(result.target).toBe('desc-target');
+      }),
+    ).toHaveLength(1);
     expect(typeof makeIterationInput(baseTarget, baseOptions, 0)).toBe('string');
   });
 });

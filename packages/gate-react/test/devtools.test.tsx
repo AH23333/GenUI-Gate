@@ -260,6 +260,51 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     const { proxy: revoked, revoke } = Proxy.revocable(snap, {});
     revoke();
     expect(() => call({ snapshot: revoked })).toThrow(RangeError);
+    const rejects = (props: unknown): void => {
+      expect(() => call(props as Record<string, unknown>)).toThrow(RangeError);
+    };
+    rejects({ snapshot: null });
+    rejects({ snapshot: 42 });
+    rejects({ snapshot: snap, surface: 'bad' });
+    const badSurfaces: Record<string, unknown>[] = [
+      { ...SURFACE, zone: 1 },
+      { ...SURFACE, locked: 'yes' },
+      { ...SURFACE, queueFrames: '2' },
+      { ...SURFACE, resyncRequired: 'no' },
+      { ...SURFACE, denied: 'blocked' },
+      { ...SURFACE, denied: { reason: 1 } },
+    ];
+    for (const badSurface of badSurfaces) {
+      rejects({ snapshot: snap, surface: badSurface });
+    }
+    rejects({ snapshot: snap, eventLimit: '1' });
+    rejects({ snapshot: { ...snap, eventLog: null } });
+    rejects({ snapshot: { ...snap, eventLog: {} } });
+    rejects({ snapshot: { ...snap, global: [] } });
+    rejects({ snapshot: { ...snap, global: null } });
+    rejects({ snapshot: { ...snap, zones: {} } });
+    rejects({ snapshot: { ...snap, global: { ...snap.global, extra: () => 1 } } });
+    const cyclicZone = { ...snap.global } as Record<string, unknown>;
+    cyclicZone['self'] = cyclicZone;
+    rejects({ snapshot: { ...snap, zones: [cyclicZone] } });
+    const { proxy: revokedChild, revoke: revokeChild } = Proxy.revocable({}, {});
+    revokeChild();
+    rejects({ snapshot: { ...snap, zones: [revokedChild] } });
+    const throwingKeys = new Proxy(
+      {},
+      {
+        ownKeys() {
+          throw new Error('hostile keys');
+        },
+      },
+    );
+    rejects({ snapshot: { ...snap, zones: [throwingKeys] } });
+    const sparseLog: unknown[] = [];
+    sparseLog.length = 1;
+    rejects({ snapshot: { ...snap, eventLog: sparseLog } });
     expect(reads).toBe(0);
     expect(call({ snapshot: snap })).toBeDefined();
-  });});
+    expect(call({ snapshot: snap, surface: { ...SURFACE, denied: baseDenied }, eventLimit: 1 })).toBeDefined();
+    expect(call({ snapshot: snap, surface: undefined })).toBeDefined();
+  });
+});

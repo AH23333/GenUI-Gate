@@ -496,6 +496,15 @@ describe('corpus loader descriptor boundaries', () => {
     const { proxy: revokedRoots, revoke: revokeRoots } = Proxy.revocable(FAKE_ROOTS, {});
     revokeRoots();
     expect(() => loadCorpus(io, revokedRoots)).toThrow(RangeError);
+    expect(() => loadCorpus({ ...io, read: 'not-a-function' } as unknown as CorpusIo, FAKE_ROOTS)).toThrow(RangeError);
+    expect(() => loadCorpus({ ...io, list: null } as unknown as CorpusIo, FAKE_ROOTS)).toThrow(RangeError);
+    expect(() => loadCorpus({ ...io, exists: 42 } as unknown as CorpusIo, FAKE_ROOTS)).toThrow(RangeError);
+    const missingIo = { ...io } as Record<string, unknown>;
+    delete missingIo['read'];
+    expect(() => loadCorpus(missingIo as unknown as CorpusIo, FAKE_ROOTS)).toThrow(RangeError);
+    for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
+      expect(() => loadCorpus(io, { ...FAKE_ROOTS, [field]: 42 } as unknown as CorpusRoots)).toThrow(RangeError);
+    }
     expect(reads).toBe(0);
     expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
   });

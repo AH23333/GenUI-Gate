@@ -1137,6 +1137,37 @@ describe('audit CLI descriptor boundaries', () => {
     const { proxy: revokedIo, revoke: revokeIo } = Proxy.revocable(new RecordingIo(), {});
     revokeIo();
     expect(() => runCli(['--version'], revokedIo, 'v-test')).toThrow(RangeError);
+    expect(() => runCli(['--version'], null as unknown as CliIo, 'v-test')).toThrow(RangeError);
+    expect(() => runCli(['--version'], {} as unknown as CliIo, 'v-test')).toThrow(RangeError);
+    const badMethodIo = new RecordingIo() as unknown as Record<string, unknown>;
+    badMethodIo['read'] = 42;
+    expect(() => runCli(['--version'], badMethodIo as unknown as CliIo, 'v-test')).toThrow(RangeError);
+    const missingMethodIo = new RecordingIo();
+    Object.defineProperty(missingMethodIo, 'size', { value: undefined, enumerable: true });
+    expect(() => runCli(['--version'], missingMethodIo, 'v-test')).toThrow(RangeError);
+    const optionalIo = new RecordingIo();
+    const minimalIo: CliIo = {
+      size: () => 0,
+      read: () => '',
+      write: () => {},
+      stdout: () => {},
+      stderr: () => {},
+    };
+    expect(runCli(['--version'], minimalIo, '1.0.0')).toBe(0);
+    expect(runCli(['--version'], { ...minimalIo, exists: undefined }, '1.0.1')).toBe(0);
+    expect(runCli(['--version'], optionalIo, '1.0.2')).toBe(0);
+    expect(() => runCli(null as unknown as string[], io, 'v-test')).toThrow(RangeError);
+    expect(() => runCli({} as unknown as string[], io, 'v-test')).toThrow(RangeError);
+    expect(() => runCli([42] as unknown as string[], io, 'v-test')).toThrow(RangeError);
+    const throwingArgv = new Proxy([] as string[], {
+      getOwnPropertyDescriptor() {
+        throw new Error('hostile descriptor');
+      },
+    });
+    expect(() => runCli(throwingArgv, io, 'v-test')).toThrow(RangeError);
+    const sparseArgv: string[] = [];
+    sparseArgv.length = 1;
+    expect(() => runCli(sparseArgv, io, 'v-test')).toThrow(RangeError);
     expect(reads).toBe(0);
     const ok = new RecordingIo();
     expect(runCli(['--version'], ok, '9.9.9')).toBe(0);

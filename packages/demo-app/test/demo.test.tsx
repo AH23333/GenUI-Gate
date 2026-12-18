@@ -219,8 +219,16 @@ describe('demo catalog descriptor boundaries', () => {
     for (const name of ['Column', 'Row', 'Card', 'Text'] as const) {
       const component = demoCatalog[name]!;
       const element = (component as unknown as DirectComponent)({ node: node as unknown as IRNode });
-      expect(element.props['data-ir-id']).toBeUndefined();
+      const props = element.props as Record<string, unknown>;
+      expect(props['data-ir-id']).toBeUndefined();
     }
     expect(reads).toBe(0);
+    const component = demoCatalog.Column as unknown as DirectComponent;
+    const { proxy: revoked, revoke } = Proxy.revocable({ id: 'gone' }, {});
+    revoke();
+    const revokedElement = component({ node: revoked as unknown as IRNode });
+    expect((revokedElement.props as Record<string, unknown>)['data-ir-id']).toBeUndefined();
+    const nullElement = component({ node: null as unknown as IRNode });
+    expect((nullElement.props as Record<string, unknown>)['data-ir-id']).toBeUndefined();
   });
 });
