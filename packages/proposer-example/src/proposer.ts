@@ -56,7 +56,7 @@ function snapshotRuleList(rules: unknown): unknown[] {
       descriptor === undefined ||
       !('value' in descriptor) ||
       typeof descriptor.value !== 'number' ||
-      !Number.isInteger(descriptor.value) ||
+      !Number.isSafeInteger(descriptor.value) ||
       descriptor.value < 0
     ) {
       throw new TypeError('rules must be an array of ProposerRule');

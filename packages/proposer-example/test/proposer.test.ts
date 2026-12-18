@@ -74,6 +74,29 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects unsafe rule array length descriptors before probing entries', () => {
+    let indexReads = 0;
+    const proxy = new Proxy([] as unknown[], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'length') {
+          return {
+            value: Number.MAX_SAFE_INTEGER + 1,
+            writable: true,
+            enumerable: false,
+            configurable: false,
+          };
+        }
+        if (prop === '0') {
+          indexReads += 1;
+          throw new Error('must not probe entry zero');
+        }
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    expect(() => new RuleProposer(proxy as unknown as readonly ProposerRule[])).toThrow(TypeError);
+    expect(indexReads).toBe(0);
+  });
+
   it('fails closed on hostile proxies and never invokes accessors', () => {
     let reads = 0;
     const accessorRule = CHIP_RULE();
