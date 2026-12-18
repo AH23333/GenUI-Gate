@@ -116,6 +116,20 @@ describe('constructor', () => {
     expect(controller.getSnapshot().staged?.confirmation).toBe('auto');
   });
 
+  it('rejects invalid arbitration policy values at construction', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    for (const key of ['userPreference', 'platformPolicy', 'agentRequest'] as const) {
+      for (const bad of ['yes', '', 'never ', 1, null, true]) {
+        expect(() =>
+          new GateSurfaceController(
+            Object.assign({}, base, { arbitration: { [key]: bad } as unknown as ArbitrationRequest }),
+          ),
+        ).toThrow(RangeError);
+      }
+    }
+  });
+
   it('rejects unknown option keys and unknown arbitration keys instead of ignoring them', () => {
     const session = new ProposalSession();
     const base = { zone: 'main', session, evaluate: specEvaluate };

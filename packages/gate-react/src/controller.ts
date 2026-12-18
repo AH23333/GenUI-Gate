@@ -165,7 +165,15 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   const copy: Record<string, unknown> = {};
   for (const key of ARBITRATION_KEYS) {
     const field = readOwnData(value, key, 'arbitration');
-    if (field !== undefined) copy[key] = field;
+    if (field !== undefined) {
+      // Invalid policy values would otherwise sit in the snapshot until
+      // session.stage() rejects every frame as gate-error instead of failing
+      // loud at controller construction like ProposalSession/arbitrate.
+      if (field !== 'user-confirm' && field !== 'auto' && field !== 'never') {
+        throw new RangeError(`arbitration.${key} must be "user-confirm", "auto", or "never"`);
+      }
+      copy[key] = field;
+    }
   }
   return copy as ArbitrationRequest;
 }
