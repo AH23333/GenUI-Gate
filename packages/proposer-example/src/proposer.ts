@@ -136,6 +136,17 @@ export class RuleProposer {
     if (!isJsonObject(goal)) {
       throw new TypeError('goal must be an object');
     }
+    let goalKeys: string[];
+    try {
+      goalKeys = Object.keys(goal);
+    } catch {
+      throw new TypeError('goal must be a readable object');
+    }
+    for (const key of goalKeys) {
+      if (key !== 'ruleId' && key !== 'params') {
+        throw new RangeError(`goal has unknown key "${key}" (known: ruleId, params)`);
+      }
+    }
     const ruleIdField = readOwnField(goal, 'ruleId');
     if (!ruleIdField.readable || typeof ruleIdField.value !== 'string' || ruleIdField.value === '') {
       throw new RangeError('goal.ruleId must be a non-empty string');

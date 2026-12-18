@@ -196,6 +196,19 @@ describe('RuleProposer.propose 校验（fail-loud，不静默降级）', () => {
     expect(() => proposer.propose({ ruleId: 'add-filter-chip', params: [1] as unknown as ProposerGoal['params'] })).toThrow(RangeError);
   });
 
+  it('rejects unknown goal keys instead of silently dropping a typoed params field', () => {
+    expect(() =>
+      proposer.propose({ ruleId: 'blocked-deep-chain', parmas: { label: 'Open now' } } as unknown as ProposerGoal),
+    ).toThrow(RangeError);
+    expect(() =>
+      proposer.propose({
+        ruleId: 'add-filter-chip',
+        params: { label: 'Open now' },
+        extra: true,
+      } as unknown as ProposerGoal),
+    ).toThrow(RangeError);
+  });
+
   it('未知规则抛 RangeError', () => {
     expect(() => proposer.propose({ ruleId: 'no-such-rule' })).toThrow(/unknown rule/u);
   });
