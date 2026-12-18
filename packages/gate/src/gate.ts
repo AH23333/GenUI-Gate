@@ -418,7 +418,7 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
     const slots = slotsRead.value;
     let slotNames: string[];
     try {
-      slotNames = Object.keys(slots);
+      slotNames = Object.getOwnPropertyNames(slots);
     } catch {
       return {
         cyclePath: null,

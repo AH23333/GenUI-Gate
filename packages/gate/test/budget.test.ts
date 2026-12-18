@@ -336,6 +336,30 @@ describe('gate pipeline with budget stage', () => {
     expect(result.trace[0]).toMatchObject({ ruleId: 'limits.tree-cycle', action: 'block' });
   });
 
+  it('gate rejects cyclic hidden non-enumerable slots before policy traversal', () => {
+    const a = node('a', {});
+    const hiddenSlots: Record<string, IRNode[]> = {};
+    Object.defineProperty(hiddenSlots, 'hidden', {
+      value: [a],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    a.slots = hiddenSlots;
+    let policyCalls = 0;
+    const result = gate(a, {
+      catalog: { Text: { propsSchema: { type: 'object' } } },
+      policy: () => {
+        policyCalls += 1;
+        return { entries: [], fixRequests: [] };
+      },
+    });
+    expect(result.verdict).toBe('block');
+    expect(policyCalls).toBe(0);
+    expect(result.trace).toHaveLength(1);
+    expect(result.trace[0]).toMatchObject({ ruleId: 'limits.tree-cycle', action: 'block' });
+  });
+
   it('budgets are configurable through gate options', () => {
     const ir = node('n1', { content: 'hello' });
     expect(gate(ir, { budget: { maxTextLength: 3 } }).verdict).toBe('block');
