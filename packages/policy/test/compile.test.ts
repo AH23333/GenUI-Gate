@@ -230,6 +230,30 @@ describe('compilePolicy', () => {
     expect(compiled.rules[0]!.checkFn).toBe(BUILTIN_CHECKS['always']);
   });
 
+  it('rejects host checks whose values are not functions', () => {
+    // 修复前：非函数值被原样装进 checks，规则 checkFn 拿到不可调用值——
+    // 编译阶段静默通过，evaluatePolicy 在 gate 里才抛 TypeError（fail-open 的编译边界）。
+    for (const bad of ['nope', 42, null, {}, []]) {
+      expect(
+        () =>
+          compilePolicy(
+            {
+              baseline: [{ id: 'r', check: 'customCheck', severity: 'info', action: 'pass', message: 'm' }],
+            },
+            { checks: { customCheck: bad } as never },
+          ),
+        String(bad),
+      ).toThrow(PolicyCompileError);
+    }
+    const valid = compilePolicy(
+      {
+        baseline: [{ id: 'r', check: 'customCheck', severity: 'info', action: 'pass', message: 'm' }],
+      },
+      { checks: { customCheck: () => true } },
+    );
+    expect(typeof valid.rules[0]!.checkFn).toBe('function');
+  });
+
   it('rejects prototype-method check names instead of silently matching them', () => {
     // 修复前：`checks['toString']` 等命中原型链非 undefined → 编译静默通过，
     // 且 `rule.checkFn(...)` 方法调用形态 this=rule → 原型方法恒真 → 规则全树命中

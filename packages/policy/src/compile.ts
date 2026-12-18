@@ -488,6 +488,12 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
       collector.add(null, null, `compile options.checks.${key} must not be an accessor property`);
       return checks as CheckRegistry;
     }
+    // 宿主注册项是代码：非函数值装进 checks 后会让 rule.checkFn 不可调用，
+    // 编译静默通过、求值期才抛 TypeError——编译边界必须 fail-closed。
+    if (typeof descriptor.value !== 'function') {
+      collector.add(null, null, `compile options.checks.${key} must be a function`);
+      return checks as CheckRegistry;
+    }
     if (Object.hasOwn(BUILTIN_CHECKS, key)) continue;
     Object.defineProperty(checks, key, {
       value: descriptor.value,
