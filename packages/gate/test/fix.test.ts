@@ -465,6 +465,37 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
+    let reads = 0;
+    const nested: Record<string, unknown> = {};
+    Object.defineProperty(nested, 'secret', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 1;
+      },
+    });
+    const invalidValues: unknown[] = [undefined, Number.NaN, Number.POSITIVE_INFINITY, () => 1, new Date(0), nested];
+    for (const bad of invalidValues) {
+      const result = applyFixes(
+        root,
+        [request({ nodePath: '<root>', fixer: 'bad' })],
+        { bad: () => ({ node: root, before: bad, after: null }) as never },
+      );
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace[0]).toMatchObject({ action: 'block' });
+      const reverse = applyFixes(
+        root,
+        [request({ nodePath: '<root>', fixer: 'bad' })],
+        { bad: () => ({ node: root, before: null, after: bad }) as never },
+      );
+      expect(reverse.applied).toBe(0);
+      expect(reverse.trace[0]).toMatchObject({ action: 'block' });
+    }
+    expect(reads).toBe(0);
+  });
+
   it('degrades unreadable or malformed fixer results without running getters', () => {
     let reads = 0;
     const invalidResults: unknown[] = [undefined, 0, 'bad', [], {}, { node: root, before: null }, { node: null, before: null, after: null }];

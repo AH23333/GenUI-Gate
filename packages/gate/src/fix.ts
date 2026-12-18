@@ -1,4 +1,5 @@
 import type { IRNode, JsonValue } from '@genui/ir';
+import { isJsonValue } from '@genui/ir';
 import type { Severity, TraceEntry } from './types';
 
 /** 单帧 fix 链应用次数上限（v2 §6.6），超次降级 block */
@@ -140,6 +141,7 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   const afterRead = readOwnField(result, 'after');
   if (!nodeRead.ok || !nodeRead.present) return null;
   if (!beforeRead.ok || !beforeRead.present || !afterRead.ok || !afterRead.present) return null;
+  if (!isJsonValue(beforeRead.value) || !isJsonValue(afterRead.value)) return null;
   const node = nodeRead.value;
   if (node === null || typeof node !== 'object') return null;
   try {
