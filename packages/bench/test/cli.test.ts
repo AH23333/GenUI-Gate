@@ -392,6 +392,14 @@ describe('genui-bench CLI multi-round submissions', () => {
     ).toThrow(/expectedVerdict must be a valid VerdictAction/);
   });
 
+  it('rejects duplicate task ids in CLI tasks before listing or self-testing them', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    expect(() =>
+      runBenchCli(['--list'], io, VERSION, [original, { ...original }]),
+    ).toThrow(`duplicate bench task id "${original.id}"`);
+  });
+
   it('runs modes on the snapshotted io and tasks instead of the raw proxy objects', () => {
     const { io, captured } = makeIo();
     const task = CORPUS[0]!;

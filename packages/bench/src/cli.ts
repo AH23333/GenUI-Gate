@@ -336,6 +336,7 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
     throw new RangeError('bench: tasks must be an array of own data objects');
   }
   const snapshot: BenchTask[] = [];
+  const seenIds = new Set<string>();
   for (let i = 0; i < length; i++) {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -421,6 +422,10 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       expectedRuleIds.push(rulesDescriptor.value);
     }
     const id = stringField('id');
+    if (seenIds.has(id)) {
+      throw new RangeError(`duplicate bench task id "${id}"`);
+    }
+    seenIds.add(id);
     const category = stringField('category');
     if (!(CATEGORY_ORDER as readonly string[]).includes(category)) {
       throw new RangeError(`bench: tasks[${i}].category must be a valid BenchCategory`);

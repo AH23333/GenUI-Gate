@@ -541,4 +541,13 @@ describe('bench scoring hostile descriptors', () => {
     expect(report.results[0]!.status).toBe('scored');
     expect(reads).toBe(0);
   });
+
+  it('scoreCorpus rejects duplicate task ids before scoring any duplicate', () => {
+    const original = CORPUS[0]!;
+    const duplicate = { ...original };
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+    expect(() => scoreCorpus([original, duplicate], rounds)).toThrow(
+      `duplicate bench task id "${original.id}"`,
+    );
+  });
 });
