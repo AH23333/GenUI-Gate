@@ -112,6 +112,69 @@ describe('constructor', () => {
     expect(controller.getSnapshot().zone).toBe('main');
   });
 
+  it('snapshots queue methods and metrics via descriptors without running getters', () => {
+    let reads = 0;
+    const session = new ProposalSession();
+    const baseQueue = new PendingFrameQueue();
+    const hostileProto = Object.create(PendingFrameQueue.prototype);
+    for (const name of ['ingest', 'takeOldest', 'clear'] as const) {
+      Object.defineProperty(hostileProto, name, {
+        get() {
+          reads += 1;
+          return baseQueue[name];
+        },
+      });
+    }
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: Object.create(hostileProto) as PendingFrameQueue,
+        }),
+    ).toThrow(RangeError);
+
+    const hostileMetric = Object.create(PendingFrameQueue.prototype) as PendingFrameQueue;
+    Object.defineProperty(hostileMetric, 'frameCount', {
+      get() {
+        reads += 1;
+        return 0;
+      },
+    });
+    expect(
+      () => new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate, queue: hostileMetric }),
+    ).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable(baseQueue, {});
+    revoke();
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: revoked as unknown as PendingFrameQueue,
+        }),
+    ).toThrow(RangeError);
+    expect(
+      () =>
+        new GateSurfaceController({
+          zone: 'main',
+          session,
+          evaluate: specEvaluate,
+          queue: {} as unknown as PendingFrameQueue,
+        }),
+    ).toThrow(TypeError);
+    expect(reads).toBe(0);
+
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate, queue: baseQueue });
+    expect(controller.ingestFrame(frame(1, 'pass')).status).toBe('queued');
+    expect(controller.getSnapshot().queueFrames).toBe(1);
+    expect(controller.processQueue()).toBe(1);
+    controller.clearQueue();
+    expect(controller.getSnapshot().queueFrames).toBe(0);
+  });
   it('初始快照字段 + 引用稳定', () => {
     const { controller } = wired();
     const state = controller.getSnapshot();

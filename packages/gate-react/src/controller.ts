@@ -127,6 +127,64 @@ function readMethodDescriptor(target: object, name: string): MethodLookup {
   return { kind: 'invalid' };
 }
 
+interface QueueOps {
+  ingest(payload: unknown): ReturnType<PendingFrameQueue['ingest']>;
+  takeOldest(): ReturnType<PendingFrameQueue['takeOldest']>;
+  clear(): void;
+  frameCount(): number;
+  resyncRequired(): boolean;
+}
+
+function readQueueMetric(target: object, name: 'frameCount' | 'resyncRequired'): MethodLookup {
+  let current: object | null = target;
+  for (let depth = 0; current !== null && depth < 64; depth += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, name);
+    } catch {
+      return { kind: 'unreadable' };
+    }
+    if (descriptor !== undefined) {
+      if (depth === 0) return { kind: !('value' in descriptor) ? 'unreadable' : 'invalid' };
+      if ('value' in descriptor) return { kind: 'invalid' };
+      if (typeof descriptor.get !== 'function') return { kind: 'unreadable' };
+      return { kind: 'function', fn: descriptor.get as (...args: never[]) => unknown };
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      return { kind: 'unreadable' };
+    }
+  }
+  return { kind: 'invalid' };
+}
+
+function bindQueueMember(member: MethodLookup, queue: object, label: string): (...args: unknown[]) => unknown {
+  if (member.kind === 'unreadable') throw new RangeError(`queue.${label} is not readable`);
+  if (member.kind !== 'function') throw new TypeError('queue must be a PendingFrameQueue');
+  return member.fn.bind(queue) as (...args: unknown[]) => unknown;
+}
+
+function snapshotQueue(queue: PendingFrameQueue): QueueOps {
+  if (queue === null || typeof queue !== 'object') {
+    throw new TypeError('queue must be a PendingFrameQueue');
+  }
+  const ingest = bindQueueMember(readMethodDescriptor(queue, 'ingest'), queue, 'ingest');
+  const takeOldest = bindQueueMember(readMethodDescriptor(queue, 'takeOldest'), queue, 'takeOldest');
+  const clear = bindQueueMember(readMethodDescriptor(queue, 'clear'), queue, 'clear');
+  const frameCount = bindQueueMember(readQueueMetric(queue, 'frameCount'), queue, 'frameCount');
+  const resyncRequired = bindQueueMember(readQueueMetric(queue, 'resyncRequired'), queue, 'resyncRequired');
+  return {
+    ingest: (payload) => ingest(payload) as ReturnType<PendingFrameQueue['ingest']>,
+    takeOldest: () => takeOldest() as ReturnType<PendingFrameQueue['takeOldest']>,
+    clear: () => {
+      clear();
+    },
+    frameCount: () => frameCount() as number,
+    resyncRequired: () => resyncRequired() as boolean,
+  };
+}
+
 const SESSION_METHODS = [
   'stage',
   'commit',
@@ -161,7 +219,7 @@ const SESSION_METHODS = [
 export class GateSurfaceController implements SurfaceController {
   private readonly zone: string;
   private readonly session: ProposalSession;
-  private readonly queue: PendingFrameQueue;
+  private readonly queue: QueueOps;
   private readonly evaluate: (frame: JsonValue) => GateResult;
   private readonly autoCommit: boolean;
   private readonly arbitration?: ArbitrationRequest;
@@ -209,7 +267,7 @@ export class GateSurfaceController implements SurfaceController {
     }
     this.zone = zone;
     this.session = sessionProxy as unknown as ProposalSession;
-    this.queue = (queue as PendingFrameQueue | undefined) ?? new PendingFrameQueue();
+    this.queue = snapshotQueue((queue as PendingFrameQueue | null | undefined) ?? new PendingFrameQueue());
     this.evaluate = evaluate as (frame: JsonValue) => GateResult;
     this.autoCommit = autoCommit === true;
     this.arbitration = arbitration as ArbitrationRequest | undefined;
@@ -336,8 +394,8 @@ export class GateSurfaceController implements SurfaceController {
       staged: this.session.getStaged(this.zone),
       denied: this.denied,
       locked: this.session.isZoneLocked(this.zone),
-      queueFrames: this.queue.frameCount,
-      resyncRequired: this.queue.resyncRequired,
+      queueFrames: this.queue.frameCount(),
+      resyncRequired: this.queue.resyncRequired(),
     });
   }
 
