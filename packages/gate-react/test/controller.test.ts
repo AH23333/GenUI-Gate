@@ -116,6 +116,26 @@ describe('constructor', () => {
     expect(controller.getSnapshot().staged?.confirmation).toBe('auto');
   });
 
+  it('rejects unknown option keys and unknown arbitration keys instead of ignoring them', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    // "autoComit" / "zoneName" typos used to be ignored: the controller silently
+    // stayed in manual-confirm mode on the default zone.
+    expect(() => new GateSurfaceController(Object.assign({}, base, { autoComit: true }))).toThrow(RangeError);
+    expect(() => new GateSurfaceController(Object.assign({}, base, { zoneName: 'panel' }))).toThrow(RangeError);
+    // "userPrefernce" (typo) used to be dropped, so the platform policy applied.
+    expect(() =>
+      new GateSurfaceController(
+        Object.assign({}, base, { arbitration: { userPrefernce: 'never' } as unknown as ArbitrationRequest }),
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      new GateSurfaceController(
+        Object.assign({}, base, { arbitration: { platformPolicy: 'auto', extra: true } as unknown as ArbitrationRequest }),
+      ),
+    ).toThrow(RangeError);
+  });
+
   it('reads options and session methods via descriptors without running getters', () => {
     let reads = 0;
     const session = new ProposalSession();

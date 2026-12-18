@@ -149,6 +149,19 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
     throw new RangeError('arbitration must be an object');
   }
   if (isArray) throw new RangeError('arbitration must be an object');
+  let ownKeys: string[];
+  try {
+    ownKeys = Object.keys(value);
+  } catch {
+    throw new RangeError('arbitration keys are not readable');
+  }
+  for (const key of ownKeys) {
+    // A misspelled arbitration key ("userPrefernce") used to be dropped, so the
+    // platform policy applied while the host believed user preference won.
+    if (!(ARBITRATION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`arbitration has unknown key "${key}" (known: ${ARBITRATION_KEYS.join(', ')})`);
+    }
+  }
   const copy: Record<string, unknown> = {};
   for (const key of ARBITRATION_KEYS) {
     const field = readOwnData(value, key, 'arbitration');
@@ -300,6 +313,20 @@ export class GateSurfaceController implements SurfaceController {
   constructor(options: GateSurfaceOptions) {
     if (options === null || typeof options !== 'object') {
       throw new TypeError('options must be an object');
+    }
+    let optionKeys: string[];
+    try {
+      optionKeys = Object.keys(options);
+    } catch {
+      throw new RangeError('options keys are not readable');
+    }
+    const knownOptionKeys = ['zone', 'session', 'queue', 'evaluate', 'autoCommit', 'arbitration'];
+    for (const key of optionKeys) {
+      // A misspelled option key ("autoComit", "zoneName") used to be ignored:
+      // the controller stayed in manual-confirm mode on the default zone.
+      if (!knownOptionKeys.includes(key)) {
+        throw new RangeError(`options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+      }
     }
     const zone = readOwnOption(options, 'zone');
     const session = readOwnOption(options, 'session');
