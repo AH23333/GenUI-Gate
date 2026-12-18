@@ -215,7 +215,7 @@ function snapshotData(value: unknown, label: string, seen: Set<object>): unknown
     }
     let keys: string[];
     try {
-      keys = Object.keys(value as object);
+      keys = Object.getOwnPropertyNames(value as object);
     } catch {
       throw new RangeError(`${label} must be plain data`);
     }

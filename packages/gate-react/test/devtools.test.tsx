@@ -321,6 +321,25 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(call({ snapshot: snap, surface: undefined })).toBeDefined();
   });
 
+  it('snapshotData 保留隐藏非枚举自有数据字段而不静默丢弃', () => {
+    const metrics = drive(staged(1, 'pass'), committed(1, true));
+    const snap = metrics.snapshot() as unknown as Record<string, unknown>;
+    const globalRaw = snap['global'] as Record<string, unknown>;
+    const hiddenGlobal: Record<string, unknown> = { ...globalRaw };
+    delete hiddenGlobal['counts'];
+    Object.defineProperty(hiddenGlobal, 'counts', {
+      value: globalRaw['counts'],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const hiddenSnapshot = { ...snap, global: hiddenGlobal } as unknown as Parameters<
+      typeof DevtoolsPanel
+    >[0]['snapshot'];
+    render(<DevtoolsPanel snapshot={hiddenSnapshot} />);
+    expect(textOf('devtools-count-proposals')).toBe('proposals 1');
+  });
+
   it('rejects non-JSON primitives and non-finite numbers in injected snapshot data', () => {
     const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
     const call = (props: Record<string, unknown>): unknown =>
