@@ -303,6 +303,18 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
   });
 
+  it('rejects array-backed and unknown-key gate results before any state/event mutation', () => {
+    const { session, events } = newSession();
+    const arrayGate = Object.assign([], mkGate(T1, 'pass')) as unknown as GateResult;
+    const extraGate = { ...mkGate(T1, 'pass'), confidence: 0.9 } as unknown as GateResult;
+    for (const bad of [arrayGate, extraGate]) {
+      expect(() => session.stage('z', bad, { agentRequest: 'auto' })).toThrow(RangeError);
+      expect(session.getStaged('z')).toBeNull();
+      expect(events).toEqual([]);
+    }
+    expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
+  });
+
   it('reads gate result fields via own data descriptors without running getters', () => {
     const { session, events } = newSession();
     let reads = 0;

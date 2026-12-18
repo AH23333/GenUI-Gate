@@ -166,6 +166,34 @@ function snapshotTraceEntries(raw: unknown): TraceEntry[] {
   return trace;
 }
 
+const GATE_RESULT_KEYS = ['ir', 'verdict', 'trace'] as const;
+
+function assertGateResultShape(gateResult: unknown): void {
+  if (gateResult === null || typeof gateResult !== 'object') {
+    throw new RangeError('gateResult must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(gateResult);
+  } catch {
+    throw new RangeError('gateResult must be an object');
+  }
+  if (isArray) throw new RangeError('gateResult must be an object');
+  let keys: string[];
+  try {
+    keys = Object.keys(gateResult);
+  } catch {
+    throw new RangeError('gateResult keys are not readable');
+  }
+  for (const key of keys) {
+    if (!(GATE_RESULT_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `gateResult has unknown key "${key}" (known: ${GATE_RESULT_KEYS.join(', ')})`,
+      );
+    }
+  }
+}
+
 /** 仲裁轨迹 → gate TraceEntry（v2 §9.2「结果进 trace」：统一由 trace 渲染，禁 LLM 解释） */
 function arbitrationTraceEntries(zone: string, arbitration: ArbitrationResult): TraceEntry[] {
   return arbitration.trace.map(
@@ -288,6 +316,7 @@ export class ProposalSession {
   stage(zone: string, gateResult: GateResult, request: ArbitrationRequest = {}): StageResult {
     assertZone(zone);
     const requestSnapshot = snapshotArbitrationRequest(request);
+    assertGateResultShape(gateResult);
     const state = this.zoneState(zone);
     // Session 锁状态后置展开 = 权威来源：宿主无法经 request 覆盖 lock（防御性，TS 类型已挡、JS 宿主也挡）
     const arbitration = arbitrate({ ...requestSnapshot, userLock: state.locked });
