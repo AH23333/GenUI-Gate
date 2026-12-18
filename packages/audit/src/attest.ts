@@ -189,23 +189,41 @@ export function isAuditBundle(value: unknown): value is AuditAttestationBundle {
  * (deleted surfaces are protocol outcomes, not rendered UI — they carry no
  * proof). Deterministic: the same run and key always produce the same bundle.
  */
+interface SnapshotBuildOptions {
+  gateVersion: string;
+  privateKeyPem: string;
+  policyHash?: string;
+}
+
+function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions {
+  const gateVersion = readOptionField(options, 'gateVersion', 'build options');
+  const privateKeyPem = readOptionField(options, 'privateKeyPem', 'build options');
+  const policyHash = readOptionField(options, 'policyHash', 'build options');
+  return {
+    gateVersion: gateVersion.present ? (gateVersion.value as string) : (undefined as unknown as string),
+    privateKeyPem: privateKeyPem.present ? (privateKeyPem.value as string) : (undefined as unknown as string),
+    ...(policyHash.present && policyHash.value !== undefined ? { policyHash: policyHash.value as string } : {}),
+  };
+}
+
 export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): AuditAttestationBundle {
+  const safeOptions = snapshotBuildOptions(options);
   const entries: SurfaceAttestationEntry[] = [];
   run.report.surfaces.forEach((surface, index) => {
     const gateResult = run.gateResults[index];
     if (surface.deleted || surface.irHash === undefined || gateResult === undefined) return;
     const attestation = signVerdict(gateResult, {
-      gateVersion: options.gateVersion,
-      privateKeyPem: options.privateKeyPem,
-      ...(options.policyHash !== undefined ? { policyHash: options.policyHash } : {}),
+      gateVersion: safeOptions.gateVersion,
+      privateKeyPem: safeOptions.privateKeyPem,
+      ...(safeOptions.policyHash !== undefined ? { policyHash: safeOptions.policyHash } : {}),
     });
     entries.push({ surfaceId: surface.surfaceId, irHash: surface.irHash, attestation });
   });
   return {
     formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
-    gateVersion: options.gateVersion,
+    gateVersion: safeOptions.gateVersion,
     inputSha256: run.report.inputSha256,
-    policyHash: options.policyHash ?? null,
+    policyHash: safeOptions.policyHash ?? null,
     attestations: entries,
   };
 }

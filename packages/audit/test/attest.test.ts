@@ -14,7 +14,7 @@ import {
   verifyAuditBundle,
   verifyBundleAgainstReport,
 } from '../src/attest';
-import type { AuditAttestationBundle, VerifyBundleOptions } from '../src/attest';
+import type { AuditAttestationBundle, BuildBundleOptions, VerifyBundleOptions } from '../src/attest';
 import type { PolicyMeta } from '../src/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +61,28 @@ describe('audit attestation bundles', () => {
     });
   }
 
+  it('reads build options via own data descriptors without running getters', () => {
+    const run = runAudit(PASSING_SPEC);
+    let reads = 0;
+    for (const field of ['gateVersion', 'privateKeyPem', 'policyHash'] as const) {
+      const options: Record<string, unknown> = {};
+      Object.defineProperty(options, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          if (field === 'gateVersion') return 'v-test';
+          if (field === 'privateKeyPem') return pair.privateKeyPem;
+          return 'a'.repeat(64);
+        },
+      });
+      expect(() => buildAuditBundle(run, options as unknown as BuildBundleOptions)).toThrow(RangeError);
+    }
+    const { proxy: revoked, revoke } = Proxy.revocable({ gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem }, {});
+    revoke();
+    expect(() => buildAuditBundle(run, revoked as unknown as BuildBundleOptions)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem }).attestations).toHaveLength(1);
+  });
   it('signs one attestation per live surface with a tree', () => {
     const run = runAudit(MULTI_SURFACE_SPEC);
     const bundle = signRun(run);
