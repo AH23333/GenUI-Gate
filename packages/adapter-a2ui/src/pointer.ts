@@ -14,6 +14,9 @@ export class PointerError extends Error {
 }
 
 export function pointerTokens(pointer: string): string[] {
+  if (typeof pointer !== 'string') {
+    throw new PointerError('pointer must be a string');
+  }
   if (pointer === '') return [];
   if (!pointer.startsWith('/')) {
     throw new PointerError(`pointer must be empty or start with "/": ${pointer}`);

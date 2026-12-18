@@ -26,6 +26,30 @@ describe('pointerTokens', () => {
     expect(() => pointerTokens('noslash')).toThrow(PointerError);
   });
 
+  it('rejects non-string pointer values without coercing them', () => {
+    let reads = 0;
+    const hostile = {
+      startsWith() {
+        reads += 1;
+        return true;
+      },
+      toString() {
+        reads += 1;
+        return '/a';
+      },
+      valueOf() {
+        reads += 1;
+        return '/a';
+      },
+    };
+    for (const value of [null, undefined, 42, new String('/a'), hostile]) {
+      expect(() => pointerTokens(value as unknown as string)).toThrow(PointerError);
+    }
+    expect(() => pointerGet({}, hostile as unknown as string)).toThrow(PointerError);
+    expect(() => pointerSet({}, hostile as unknown as string, 1)).toThrow(PointerError);
+    expect(reads).toBe(0);
+  });
+
   it('rejects malformed RFC 6901 escape sequences instead of preserving them literally', () => {
     expect(() => pointerTokens('/a~2b')).toThrow(PointerError);
     expect(() => pointerTokens('/a~')).toThrow(PointerError);
