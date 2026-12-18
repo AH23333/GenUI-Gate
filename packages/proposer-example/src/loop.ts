@@ -85,6 +85,22 @@ function cloneMessage(message: A2UIMessage): A2UIMessage {
   return JSON.parse(JSON.stringify(message)) as A2UIMessage;
 }
 
+type OwnRead =
+  | { kind: 'data'; value: unknown }
+  | { kind: 'missing' }
+  | { kind: 'unreadable' };
+
+function readOwnField(record: object, key: string): OwnRead {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) return { kind: 'missing' };
+    if (!('value' in descriptor)) return { kind: 'unreadable' };
+    return { kind: 'data', value: descriptor.value };
+  } catch {
+    return { kind: 'unreadable' };
+  }
+}
+
 /**
  * 闭环测量装置（v2 §17-P0 出口③）：提议 → Gate → 预览 → 确认 → 应用 → 回滚，
  * 全程无人工兜底、无 LLM、无时钟无随机——同一操作序列恒得同一状态。
@@ -128,29 +144,61 @@ export class ClosedLoop {
     if (typeof options !== 'object' || options === null) {
       throw new TypeError('options must be an object');
     }
-    if (typeof options.surfaceId !== 'string' || options.surfaceId === '') {
+    const surfaceRead = readOwnField(options, 'surfaceId');
+    if (surfaceRead.kind === 'unreadable') {
+      throw new RangeError('options.surfaceId must be an own data property');
+    }
+    const surfaceId = surfaceRead.kind === 'data' ? surfaceRead.value : undefined;
+    if (typeof surfaceId !== 'string' || surfaceId === '') {
       throw new RangeError('options.surfaceId must be a non-empty string');
     }
-    const zone = options.zone ?? 'main';
+    const zoneRead = readOwnField(options, 'zone');
+    if (zoneRead.kind === 'unreadable') {
+      throw new RangeError('options.zone must be an own data property');
+    }
+    const zone = (zoneRead.kind === 'data' ? (zoneRead.value as string | undefined) : undefined) ?? 'main';
     if (typeof zone !== 'string' || zone === '') {
       throw new RangeError('zone must be a non-empty string');
     }
     if (zone === '*') {
       throw new RangeError('zone "*" is reserved for the global aggregate report');
     }
-    if (!Array.isArray(options.rules)) {
+    const rulesRead = readOwnField(options, 'rules');
+    if (rulesRead.kind === 'unreadable') {
+      throw new TypeError('options.rules must be an own data property');
+    }
+    const rulesValue = rulesRead.kind === 'data' ? rulesRead.value : undefined;
+    let rulesIsArray = false;
+    try {
+      rulesIsArray = Array.isArray(rulesValue);
+    } catch {
+      rulesIsArray = false;
+    }
+    if (!rulesIsArray) {
       throw new TypeError('options.rules must be an array of ProposerRule');
     }
-    this.surfaceId = options.surfaceId;
+    const rules = rulesValue as readonly ProposerRule[];
+    const readOptional = (key: string): unknown => {
+      const read = readOwnField(options, key);
+      if (read.kind === 'unreadable') {
+        throw new RangeError(`options.${key} must be an own data property`);
+      }
+      return read.kind === 'data' ? read.value : undefined;
+    };
+    const gateOptions = readOptional('gateOptions');
+    const arbitration = readOptional('arbitration');
+    const metricsOptions = readOptional('metricsOptions');
+    const ringSize = readOptional('ringSize');
+    this.surfaceId = surfaceId;
     this.zone = zone;
-    this.gateOptions = options.gateOptions ?? {};
-    this.arbitration = options.arbitration;
-    this.metrics = new SessionMetrics(options.metricsOptions ?? {});
+    this.gateOptions = (gateOptions ?? {}) as GateOptions;
+    this.arbitration = arbitration as ArbitrationRequest | undefined;
+    this.metrics = new SessionMetrics((metricsOptions ?? {}) as SessionMetricsOptions);
     this.session = new ProposalSession({
-      ...(options.ringSize !== undefined ? { ringSize: options.ringSize } : {}),
+      ...(ringSize !== undefined ? { ringSize: ringSize as number } : {}),
       onEvent: this.metrics.onEvent,
     });
-    this.proposer = new RuleProposer(options.rules);
+    this.proposer = new RuleProposer(rules);
   }
 
   /** 规则 id 列表（注册序） */

@@ -131,6 +131,55 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
   it('rules 非数组抛 TypeError', () => {
     expect(() => new ClosedLoop({ rules: 'nope' as unknown as readonly ProposerRule[], surfaceId: 'x' })).toThrow(TypeError);
   });
+
+  it('reads options via own data descriptors without running getters', () => {
+    let reads = 0;
+    const surfaceGetter: Record<string, unknown> = { rules: [] };
+    Object.defineProperty(surfaceGetter, 'surfaceId', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    expect(() => new ClosedLoop(surfaceGetter as never)).toThrow(RangeError);
+
+    const rulesGetter: Record<string, unknown> = { surfaceId: 'x' };
+    Object.defineProperty(rulesGetter, 'rules', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return [];
+      },
+    });
+    expect(() => new ClosedLoop(rulesGetter as never)).toThrow(TypeError);
+
+    const metricsGetter: Record<string, unknown> = { surfaceId: 'x', rules: [] };
+    Object.defineProperty(metricsGetter, 'metricsOptions', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return {};
+      },
+    });
+    expect(() => new ClosedLoop(metricsGetter as never)).toThrow(RangeError);
+
+    const ringGetter: Record<string, unknown> = { surfaceId: 'x', rules: [] };
+    Object.defineProperty(ringGetter, 'ringSize', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 5;
+      },
+    });
+    expect(() => new ClosedLoop(ringGetter as never)).toThrow(RangeError);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => new ClosedLoop(revoked as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(new ClosedLoop({ surfaceId: 'x', rules: [] })).toBeInstanceOf(ClosedLoop);
+  });
 });
 
 describe('stage 异常单帧隔离', () => {
