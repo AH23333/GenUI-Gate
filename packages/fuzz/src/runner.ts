@@ -134,6 +134,10 @@ interface SnapshotRunOptions {
 function snapshotTarget(target: FuzzTarget): SnapshotTarget {
   const name = readRequiredField(target, 'name', 'fuzz target');
   if (typeof name !== 'string') throw new RangeError('fuzz target.name must be a string');
+  // Artifact filenames embed target.name; keep it a single traversal-free segment.
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || name === '.' || name === '..') {
+    throw new RangeError('fuzz target.name must be a safe file-name segment');
+  }
   const input = readRequiredField(target, 'input', 'fuzz target');
   if (input !== 'text' && input !== 'value') {
     throw new RangeError('fuzz target.input must be "text" or "value"');

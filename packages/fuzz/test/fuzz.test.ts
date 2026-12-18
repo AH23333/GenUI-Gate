@@ -461,4 +461,32 @@ describe('fuzz harness descriptor boundaries', () => {
       makeIterationInput(passive, { ...baseOptions, corpusText: ['seed'] } as unknown as RunOptions, 0),
     ).toThrow(RangeError);
   });
+
+  it('rejects target names that could escape artifactDir before writing artifacts', () => {
+    const baseTarget: FuzzTarget = {
+      name: 'safe-target',
+      description: 'fails every iteration',
+      input: 'text',
+      allowedErrors: [],
+      run: () => {
+        throw new InvariantViolation('boom');
+      },
+    };
+    const root = mkdtempSync(join(tmpdir(), 'genui-fuzz-name-'));
+    try {
+      const artifactDir = join(root, 'artifacts');
+      for (const badName of ['../escape', 'nested/name', 'nested\\name', '..', '']) {
+        const target = { ...baseTarget, name: badName };
+        expect(() =>
+          runFuzzTarget(target, { seed: 'safety', iterations: 1, timeBudgetMs: 60_000, artifactDir }),
+        ).toThrow(RangeError);
+        expect(() =>
+          makeIterationInput(target, { seed: 'safety', iterations: 1, timeBudgetMs: 60_000 }, 0),
+        ).toThrow(RangeError);
+      }
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
