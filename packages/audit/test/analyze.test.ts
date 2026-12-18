@@ -273,6 +273,25 @@ describe('audit: report totals', () => {
       auditExitCode({ ...report, blockedSurfaceCount: report.surfaceCount + 1 } as AuditReport),
     ).toThrow(RangeError);
   });
+
+  it('validates report consistency before returning an exit code', () => {
+    const blocked = auditSpec(createSurface('s', [{ id: 'lonely', component: 'Text' }]));
+    expect(blocked.blockedSurfaceCount).toBe(1);
+    expect(blocked.surfaces[0]?.blocked).toBe(true);
+    expect(() => auditExitCode({ ...blocked, blockedSurfaceCount: 0 })).toThrow(RangeError);
+    const passing = audit(readOfficial('basic-v1', '00_simple-text.json'));
+    expect(auditExitCode(passing)).toBe(0);
+    expect(() =>
+      auditExitCode({
+        ...passing,
+        adapterIssues: [{ code: 'parse-error', count: 1, samples: ['bad line'] }],
+      } as AuditReport),
+    ).toThrow(/parseError/);
+    expect(() =>
+      auditExitCode({ ...passing, extra: true } as unknown as AuditReport),
+    ).toThrow(/unknown key/);
+  });
+
   it('rejects non-string rawInput before touching its properties', () => {
     let reads = 0;
     const hostile = {

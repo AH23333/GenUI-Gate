@@ -14,6 +14,7 @@ import type {
   SurfaceAudit,
 } from './types';
 import type { PolicyEvaluator } from '@genui/gate';
+import { snapshotAuditReport } from './report';
 
 const SAMPLES_MAX = 3;
 
@@ -364,36 +365,20 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
  *   protocol outcome, not a failure).
  * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
  */
-function readExitField(report: AuditReport, key: 'parseError' | 'surfaceCount' | 'blockedSurfaceCount'): unknown {
-  let descriptor: PropertyDescriptor | undefined;
-  try {
-    descriptor = Object.getOwnPropertyDescriptor(report, key);
-  } catch {
-    throw new RangeError(`audit report.${key} must be an own data property`);
-  }
-  if (descriptor === undefined || !('value' in descriptor)) {
-    throw new RangeError(`audit report.${key} must be an own data property`);
-  }
-  return descriptor.value;
-}
-
+/**
+ * Audit-layer exit code (fail-closed):
+ * - 2 on any parse error, zero surfaces at all, or any blocked live surface;
+ * - 0 otherwise (a stream whose surfaces all ended deleted is a valid
+ *   protocol outcome, not a failure).
+ * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
+ */
 export function auditExitCode(report: AuditReport): 0 | 2 {
-  const parseError = readExitField(report, 'parseError');
-  if (typeof parseError !== 'boolean') throw new RangeError('audit report.parseError must be a boolean');
-  const readCount = (key: 'surfaceCount' | 'blockedSurfaceCount'): number => {
-    const value = readExitField(report, key);
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-      throw new RangeError(`audit report.${key} must be a non-negative safe integer`);
-    }
-    return value;
-  };
-  const surfaceCount = readCount('surfaceCount');
-  const blockedSurfaceCount = readCount('blockedSurfaceCount');
-  if (blockedSurfaceCount > surfaceCount) {
-    throw new RangeError('audit report.blockedSurfaceCount cannot exceed surfaceCount');
-  }
-  if (parseError) return 2;
-  if (surfaceCount === 0) return 2;
-  if (blockedSurfaceCount > 0) return 2;
+  // Validate the whole report, not just three fields: a tampered/desynced
+  // report (e.g. blockedSurfaceCount 0 beside a blocked surface, or a
+  // parse-error issue group with parseError false) must not yield PASS.
+  const snapshot = snapshotAuditReport(report);
+  if (snapshot.parseError) return 2;
+  if (snapshot.surfaceCount === 0) return 2;
+  if (snapshot.blockedSurfaceCount > 0) return 2;
   return 0;
 }
