@@ -665,6 +665,24 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.ir?.props).toEqual({ text: { user: 'Ada' } });
   });
 
+  it('ignores non-string message versions so versions stays string[] and never aliases caller objects', () => {
+    const version = { forged: true };
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+      version: version as unknown as string,
+    });
+    session.apply({
+      kind: 'updateComponents',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+      version: 7 as unknown as string,
+    });
+    const snapshot = session.snapshot();
+    expect(snapshot.surfaces[0]!.versions).toEqual([]);
+    expect(snapshot.issues).toEqual([]);
+    expect(version).toEqual({ forged: true });
+  });
   it('reports revoked proxy messages as invalid-message-payload without throwing', () => {
     const revocable = Proxy.revocable({ kind: 'deleteSurface', payload: { surfaceId: 's' } }, {});
     revocable.revoke();

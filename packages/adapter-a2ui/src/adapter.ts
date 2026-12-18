@@ -447,7 +447,7 @@ export class A2UISession {
     const safeMessage: A2UIMessage = {
       kind: kind as A2UIMessage['kind'],
       payload: payload as Record<string, unknown>,
-      ...(version !== undefined ? { version: version as string } : {}),
+      ...(typeof version === 'string' ? { version } : {}),
       ...(typeof messageIndex === 'number' ? { messageIndex } : {}),
     };
     switch (kind) {
