@@ -402,7 +402,11 @@ function schemaRequired(schema: unknown): string[] {
 function schemaNumberKeyword(schema: unknown, key: string): number | undefined {
   const { value } = readSchemaKeyword(schema, key);
   if (value === undefined) return undefined;
-  if (typeof value !== 'number') throw new Error(`schema.${key} must be a number`);
+  // 未过 validateCatalog 的 catalog（validateProps/checkSchema 是公开入口）里
+  // NaN/Infinity 会让 `size > limit` 恒 false——静默关闭长度/边界检查（fail-open）。
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`schema.${key} must be a finite number`);
+  }
   return value;
 }
 

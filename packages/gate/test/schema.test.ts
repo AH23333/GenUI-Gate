@@ -284,6 +284,32 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(validateProps(schema, { gap: 65 })[0]).toMatchObject({ keyword: 'maximum' });
   });
 
+  it('fails closed on non-finite numeric keywords instead of silently disabling the check', () => {
+    // NaN/Infinity 进「未校验 catalog」时，`size > NaN` 恒 false——修复前直接放行（fail-open）。
+    const nonFinite = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    for (const bad of nonFinite) {
+      const bounds = validateProps(
+        { type: 'object', properties: { gap: { type: 'number', minimum: bad } } },
+        { gap: -100 },
+      );
+      expect(bounds.length, String(bad)).toBeGreaterThan(0);
+      expect(bounds[0]!.message).toContain('schema is not readable');
+
+      const counts = validateProps(
+        { type: 'object', properties: { tags: { type: 'array', maxItems: bad } } },
+        { tags: [1, 2, 3] },
+      );
+      expect(counts.length, String(bad)).toBeGreaterThan(0);
+
+      const lengths = validateProps(
+        { type: 'object', properties: { label: { type: 'string', minLength: bad } } },
+        { label: '' },
+      );
+      expect(lengths.length, String(bad)).toBeGreaterThan(0);
+    }
+    expect(validateProps({ type: 'object', properties: { gap: { type: 'number', minimum: 0 } } }, { gap: 1 })).toEqual([]);
+  });
+
   it('enforces string length bounds by code points (surrogate pair counts once)', () => {
     const schema: JsonSchemaSubset = { type: 'object', properties: { label: { type: 'string', minLength: 2, maxLength: 4 } } };
     expect(validateProps(schema, { label: '😀😀' })).toEqual([]);
