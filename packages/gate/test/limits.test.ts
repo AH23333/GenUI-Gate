@@ -315,4 +315,12 @@ describe('checkLimits', () => {
     expect(() => checkLimits(ir, hostile as never)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('rejects unknown keys and array limits instead of silently ignoring typos', () => {
+    const ir = wide(65);
+    expect(() => checkLimits(ir, { ...DEFAULT_LIMITS, maxNode: 1 } as never)).toThrow(
+      /unknown key "maxNode"/,
+    );
+    expect(() => checkLimits(ir, Object.assign([], DEFAULT_LIMITS) as never)).toThrow(RangeError);
+  });
 });
