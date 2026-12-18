@@ -257,6 +257,22 @@ describe('audit: report totals', () => {
     expect(auditExitCode(report)).toBe(2);
     expect(auditExitCode(audit(readOfficial('basic-v1', '00_simple-text.json')))).toBe(0);
   });
+
+  it('rejects non-finite and non-integer exit-code counters instead of failing open', () => {
+    const report = audit(readOfficial('basic-v1', '00_simple-text.json'));
+    expect(auditExitCode(report)).toBe(0);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() =>
+        auditExitCode({ ...report, surfaceCount: bad } as unknown as AuditReport),
+      ).toThrow(RangeError);
+      expect(() =>
+        auditExitCode({ ...report, blockedSurfaceCount: bad } as unknown as AuditReport),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      auditExitCode({ ...report, blockedSurfaceCount: report.surfaceCount + 1 } as AuditReport),
+    ).toThrow(RangeError);
+  });
   it('rejects non-string rawInput before touching its properties', () => {
     let reads = 0;
     const hostile = {

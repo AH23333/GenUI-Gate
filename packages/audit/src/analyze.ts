@@ -310,11 +310,17 @@ function readExitField(report: AuditReport, key: 'parseError' | 'surfaceCount' |
 export function auditExitCode(report: AuditReport): 0 | 2 {
   const parseError = readExitField(report, 'parseError');
   if (typeof parseError !== 'boolean') throw new RangeError('audit report.parseError must be a boolean');
-  const surfaceCount = readExitField(report, 'surfaceCount');
-  if (typeof surfaceCount !== 'number') throw new RangeError('audit report.surfaceCount must be a number');
-  const blockedSurfaceCount = readExitField(report, 'blockedSurfaceCount');
-  if (typeof blockedSurfaceCount !== 'number') {
-    throw new RangeError('audit report.blockedSurfaceCount must be a number');
+  const readCount = (key: 'surfaceCount' | 'blockedSurfaceCount'): number => {
+    const value = readExitField(report, key);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`audit report.${key} must be a non-negative safe integer`);
+    }
+    return value;
+  };
+  const surfaceCount = readCount('surfaceCount');
+  const blockedSurfaceCount = readCount('blockedSurfaceCount');
+  if (blockedSurfaceCount > surfaceCount) {
+    throw new RangeError('audit report.blockedSurfaceCount cannot exceed surfaceCount');
   }
   if (parseError) return 2;
   if (surfaceCount === 0) return 2;
