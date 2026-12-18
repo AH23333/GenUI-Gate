@@ -202,6 +202,15 @@ export class ClosedLoop {
     if (typeof options !== 'object' || options === null) {
       throw new TypeError('options must be an object');
     }
+    let isArrayOptions = false;
+    try {
+      isArrayOptions = Array.isArray(options);
+    } catch {
+      isArrayOptions = false;
+    }
+    if (isArrayOptions) {
+      throw new TypeError('options must be an object');
+    }
     const surfaceRead = readOwnField(options, 'surfaceId');
     if (surfaceRead.kind === 'unreadable') {
       throw new RangeError('options.surfaceId must be an own data property');

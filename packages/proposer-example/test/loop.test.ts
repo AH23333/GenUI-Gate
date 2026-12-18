@@ -190,6 +190,11 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     }
   });
 
+  it('rejects an array passed as constructor options', () => {
+    const arrayOptions = Object.assign([], { surfaceId: 'x', rules: [] });
+    expect(() => new ClosedLoop(arrayOptions as never)).toThrow(TypeError);
+  });
+
   it('snapshots arbitration request at construction so later mutation cannot alter staging', () => {
     const arbitration: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
     const loop = createLoop({ arbitration });
