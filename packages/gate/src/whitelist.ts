@@ -25,6 +25,17 @@ function readOwnField(record: object, key: string): OwnField {
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
 function unreadableNodeTrace(path: string, detail: string): TraceEntry {
   return {
     ruleId: 'limits.unreadable-node',
@@ -93,8 +104,7 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
     if (
       !slotsRead.ok ||
       !slotsRead.present ||
-      typeof slotsRead.value !== 'object' ||
-      slotsRead.value === null
+      !isPlainRecord(slotsRead.value)
     ) {
       violations.push(unreadableNodeTrace(path, 'unreadable slots descriptor'));
       continue;

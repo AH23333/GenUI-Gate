@@ -144,6 +144,26 @@ describe('checkWhitelist', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects array and non-plain slots records as unreadable instead of whitelisting', () => {
+    class SlotsRecord {
+      default = [leaf('t', 'Text')];
+    }
+    for (const slots of [[], [leaf('t', 'Text')], new Date(0), new Map(), new Set(), new SlotsRecord()]) {
+      const node = { id: 'root', type: 'Text', props: {}, slots } as unknown as IRNode;
+      const violations = checkWhitelist(node, catalog);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toMatchObject({
+        ruleId: 'limits.unreadable-node',
+        severity: 'critical',
+        action: 'block',
+        nodePath: '<root>',
+      });
+    }
+    const nullProto = Object.create(null) as Record<string, IRNode[]>;
+    nullProto['default'] = [leaf('t', 'Text')];
+    expect(checkWhitelist({ id: 'root', type: 'Text', props: {}, slots: nullProto }, catalog)).toEqual([]);
+  });
+
   it('fails closed on hostile catalog lookup descriptors without running getters', () => {
     let reads = 0;
     const hostileCatalog: Record<string, unknown> = {};
