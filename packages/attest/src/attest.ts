@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
-import { canonicalHash } from '@genui/ir';
+import { canonicalHash, isJsonValue } from '@genui/ir';
 import type { JsonValue } from '@genui/ir';
 import type { GateResult, VerdictAction } from '@genui/gate';
 import type {
@@ -77,8 +77,14 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   if (policyHash !== undefined && (typeof policyHash !== 'string' || !POLICY_HASH_PATTERN.test(policyHash))) {
     throw new RangeError('policyHash must be a 64-hex sha256 string when provided');
   }
-  const ir = readOwnOption(gateResult, 'ir', 'gateResult').value;
-  const irHash = canonicalHash(ir as unknown as JsonValue);
+  const irRead = readOwnOption(gateResult, 'ir', 'gateResult');
+  if (!irRead.present || !isJsonValue(irRead.value)) {
+    // Missing/undefined/non-JSON ir used to fail inside canonicalize() with a
+    // CanonicalizationError (not a RangeError) pointing at '<root>', leaving
+    // callers unable to tell which field of the GateResult was bad.
+    throw new RangeError('gateResult.ir must be a JSON value');
+  }
+  const irHash = canonicalHash(irRead.value as JsonValue);
   const unsigned: Omit<VerdictAttestation, 'signature'> = {
     formatVersion: ATTESTATION_FORMAT_VERSION,
     gateVersion,

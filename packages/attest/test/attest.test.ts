@@ -94,6 +94,30 @@ describe('signVerdict', () => {
       ).toThrow(RangeError);
     }
   });
+
+  it('rejects a missing or non-JSON gateResult.ir with a named RangeError', () => {
+    const options = { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem };
+    // A GateResult-shaped object without ir used to fail inside canonicalize with
+    // CanonicalizationError (not RangeError) and an opaque "<root>" path.
+    const capture = (result: unknown): unknown => {
+      try {
+        signVerdict(result as GateResult, options);
+        return null;
+      } catch (error) {
+        return error;
+      }
+    };
+    for (const hostile of [
+      { verdict: 'pass', trace: [] },
+      { verdict: 'pass', trace: [], ir: undefined },
+      { verdict: 'pass', trace: [], ir: { bad: Number.NaN } },
+      { verdict: 'pass', trace: [], ir: () => 'not-an-ir' },
+    ]) {
+      const error = capture(hostile);
+      expect(error).toBeInstanceOf(RangeError);
+      expect((error as Error).message).toContain('gateResult.ir');
+    }
+  });
 });
 
 describe('attestationSigningPayload', () => {
