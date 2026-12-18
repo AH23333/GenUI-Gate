@@ -707,4 +707,28 @@ describe('audit attestation bundles', () => {
       verdictChecked: false,
     });
   });
+
+  it('validates build options even when the run has no live surfaces to sign', () => {
+    const base = runAudit(PASSING_SPEC);
+    const emptyRun: AuditRun = {
+      report: { ...base.report, surfaceCount: 0, liveSurfaceCount: 0, blockedSurfaceCount: 0, surfaces: [] },
+      gateResults: [],
+    };
+    const valid = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    expect(buildAuditBundle(emptyRun, valid).attestations).toEqual([]);
+    expect(() => buildAuditBundle(emptyRun, { gateVersion: '', privateKeyPem: pair.privateKeyPem })).toThrow(
+      RangeError,
+    );
+    expect(() => buildAuditBundle(emptyRun, { gateVersion: 'v-test', privateKeyPem: 'not a key' })).toThrow(
+      RangeError,
+    );
+    expect(() => buildAuditBundle(emptyRun, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: 'bad' })).toThrow(
+      RangeError,
+    );
+    expect(() => buildAuditBundle(emptyRun, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: null as unknown as string })).toThrow(
+      RangeError,
+    );
+    const arrayOptions = Object.assign([], valid);
+    expect(() => buildAuditBundle(emptyRun, arrayOptions as unknown as BuildBundleOptions)).toThrow(RangeError);
+  });
 });

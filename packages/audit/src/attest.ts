@@ -1,4 +1,4 @@
-import { createPublicKey } from 'node:crypto';
+import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { isAttestation, signVerdict, verifyAttestation } from '@genui/attest';
 import type { VerdictAttestation } from '@genui/attest';
 import { runAudit } from './analyze';
@@ -197,13 +197,32 @@ interface SnapshotBuildOptions {
 }
 
 function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions {
+  if (!isPlainRecord(options)) throw new RangeError('build options must be an object');
   const gateVersion = readOptionField(options, 'gateVersion', 'build options');
   const privateKeyPem = readOptionField(options, 'privateKeyPem', 'build options');
   const policyHash = readOptionField(options, 'policyHash', 'build options');
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) {
+    throw new RangeError('build options.gateVersion must be a non-empty string');
+  }
+  if (!privateKeyPem.present || typeof privateKeyPem.value !== 'string' || privateKeyPem.value.length === 0) {
+    throw new RangeError('build options.privateKeyPem must be a string');
+  }
+  try {
+    createPrivateKey(privateKeyPem.value);
+  } catch {
+    throw new RangeError('build options.privateKeyPem is not a parseable signing key');
+  }
+  let safePolicyHash: string | undefined;
+  if (policyHash.present && policyHash.value !== undefined) {
+    if (typeof policyHash.value !== 'string' || !SHA256_HEX_PATTERN.test(policyHash.value)) {
+      throw new RangeError('build options.policyHash must be a 64-hex sha256 string');
+    }
+    safePolicyHash = policyHash.value;
+  }
   return {
-    gateVersion: gateVersion.present ? (gateVersion.value as string) : (undefined as unknown as string),
-    privateKeyPem: privateKeyPem.present ? (privateKeyPem.value as string) : (undefined as unknown as string),
-    ...(policyHash.present && policyHash.value !== undefined ? { policyHash: policyHash.value as string } : {}),
+    gateVersion: gateVersion.value,
+    privateKeyPem: privateKeyPem.value,
+    ...(safePolicyHash !== undefined ? { policyHash: safePolicyHash } : {}),
   };
 }
 
