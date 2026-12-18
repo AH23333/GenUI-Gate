@@ -46,6 +46,45 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     }
   });
 
+  it('rejects non-enumerable unsupported keywords, property schemas, and catalog entries', () => {
+    const hiddenSchema: Record<string, unknown> = { type: 'object' };
+    Object.defineProperty(hiddenSchema, 'pattern', { value: '^a', enumerable: false });
+    expect(
+      schemaShapeErrors(hiddenSchema as unknown as JsonSchemaSubset).some((error) =>
+        error.includes('unsupported keyword "pattern"'),
+      ),
+    ).toBe(true);
+    expect(
+      validateProps(hiddenSchema as unknown as JsonSchemaSubset, {}).some((issue) =>
+        issue.message.includes('unsupported keyword "pattern"'),
+      ),
+    ).toBe(true);
+    expect(() =>
+      validateCatalog({ Text: { propsSchema: hiddenSchema as unknown as JsonSchemaSubset } }),
+    ).toThrow(SchemaManifestError);
+
+    const hiddenProps: Record<string, unknown> = {};
+    Object.defineProperty(hiddenProps, 'bad', { value: { pattern: '^a' }, enumerable: false });
+    const nestedSchema = { type: 'object', properties: hiddenProps } as unknown as JsonSchemaSubset;
+    expect(
+      schemaShapeErrors(nestedSchema).some((error) =>
+        error.includes('properties.bad: unsupported keyword "pattern"'),
+      ),
+    ).toBe(true);
+    expect(
+      validateProps(nestedSchema, {}).some((issue) =>
+        issue.message.includes('unsupported keyword "pattern"'),
+      ),
+    ).toBe(true);
+
+    const hiddenCatalog: Record<string, unknown> = {};
+    Object.defineProperty(hiddenCatalog, 'Hidden', {
+      value: { propsSchema: hiddenSchema },
+      enumerable: false,
+    });
+    expect(() => validateCatalog(hiddenCatalog as unknown as Catalog)).toThrow(SchemaManifestError);
+  });
+
   it('rejects additionalProperties: true (only false is supported)', () => {
     const schema = { type: 'object', additionalProperties: true } as unknown as JsonSchemaSubset;
     expect(schemaShapeErrors(schema).some((error) => error.includes('additionalProperties'))).toBe(true);

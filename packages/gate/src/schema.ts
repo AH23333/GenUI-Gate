@@ -61,7 +61,7 @@ function assertKnownSchemaKeywords(schema: unknown, depth = 0): void {
   if (depth > MAX_SCHEMA_DEPTH || !isPlainObject(schema)) return;
   let keys: string[];
   try {
-    keys = Object.keys(schema);
+    keys = Object.getOwnPropertyNames(schema);
   } catch {
     return;
   }
@@ -77,7 +77,7 @@ function assertKnownSchemaKeywords(schema: unknown, depth = 0): void {
   if (propertiesRead.kind !== 'data' || !isPlainObject(propertiesRead.value)) return;
   let propertyKeys: string[];
   try {
-    propertyKeys = Object.keys(propertiesRead.value);
+    propertyKeys = Object.getOwnPropertyNames(propertiesRead.value);
   } catch {
     return;
   }
@@ -206,7 +206,7 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
   }
   let schemaKeys: string[];
   try {
-    schemaKeys = Object.keys(schema);
+    schemaKeys = Object.getOwnPropertyNames(schema);
   } catch {
     errors.push(`${path}: schema keys are not readable`);
     return;
@@ -235,7 +235,7 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
     } else {
       let propertyKeys: string[];
       try {
-        propertyKeys = Object.keys(data.properties);
+        propertyKeys = Object.getOwnPropertyNames(data.properties);
       } catch {
         errors.push(`${path}.properties: keys are not readable`);
         propertyKeys = [];
@@ -269,7 +269,7 @@ export function validateCatalog(catalog: Catalog): void {
   }
   let componentIds: string[];
   try {
-    componentIds = Object.keys(catalog);
+    componentIds = Object.getOwnPropertyNames(catalog);
   } catch {
     throw new SchemaManifestError('invalid catalog manifest: catalog keys are not readable');
   }
