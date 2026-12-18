@@ -282,4 +282,142 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     expect(document.querySelector('[data-genui-pending]')).toBeNull();
     expect(screen.getByTestId('btn-1')).toBeTruthy();
   });
+  it('reads props, controller methods, and state fields via own descriptors without running getters', () => {
+    let reads = 0;
+    const w = wired();
+    const catalog = makeCatalog(w.onClick);
+    const props: Record<string, unknown> = { controller: w.controller, catalog };
+    Object.defineProperty(props, 'catalog', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return catalog;
+      },
+    });
+    expect(() => GateSurface(props as unknown as Parameters<typeof GateSurface>[0])).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    for (const method of ['subscribe', 'getSnapshot', 'confirm', 'abortPreview'] as const) {
+      const hostileController: Record<string, unknown> = {
+        subscribe: w.controller.subscribe,
+        getSnapshot: w.controller.getSnapshot,
+        confirm: w.controller.confirm,
+        abortPreview: w.controller.abortPreview,
+      };
+      Object.defineProperty(hostileController, method, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return w.controller[method];
+        },
+      });
+      expect(
+        () => GateSurface({ controller: hostileController as unknown as SurfaceController, catalog }),
+        method,
+      ).toThrow(/own data/);
+    }
+    const revokedController = Proxy.revocable(w.controller, {});
+    revokedController.revoke();
+    expect(() => GateSurface({ controller: revokedController.proxy, catalog })).toThrow(/own data/);
+    expect(() => GateSurface({ controller: null as unknown as SurfaceController, catalog })).toThrow(/own data/);
+    expect(() => GateSurface({ controller: { ...w.controller, confirm: 'nope' } as unknown as SurfaceController, catalog })).toThrow(/own data/);
+    expect(reads).toBe(0);
+
+    const baseState = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeBridge = (state: unknown): SurfaceController => ({
+      subscribe: () => () => undefined,
+      getSnapshot: () => state as SurfaceState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    });
+    const treeNode = tree('1');
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const field of ['zone', 'applied', 'staged', 'denied'] as const) {
+        const hostileState: Record<string, unknown> = { ...baseState };
+        Object.defineProperty(hostileState, field, {
+          enumerable: true,
+          get() {
+            reads += 1;
+            return baseState[field];
+          },
+        });
+        expect(() => render(<GateSurface controller={makeBridge(hostileState)} catalog={catalog} />), field).toThrow(RangeError);
+      }
+      const hostileApplied = { id: 'p1', irPrime: treeNode };
+      Object.defineProperty(hostileApplied, 'irPrime', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return treeNode;
+        },
+      });
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, applied: hostileApplied })} catalog={catalog} />)).toThrow(RangeError);
+      const staged = { verdict: 'pass', irPrime: treeNode };
+      Object.defineProperty(staged, 'verdict', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return 'pass';
+        },
+      });
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, staged })} catalog={catalog} />)).toThrow(RangeError);
+      const stagedTree = { verdict: 'pass', irPrime: treeNode };
+      Object.defineProperty(stagedTree, 'irPrime', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return treeNode;
+        },
+      });
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, staged: stagedTree })} catalog={catalog} />)).toThrow(RangeError);
+      const denied = { reason: 'blocked', message: 'blocked by gate' };
+      Object.defineProperty(denied, 'reason', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return 'blocked';
+        },
+      });
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, denied })} catalog={catalog} />)).toThrow(RangeError);
+      const deniedMessage = { reason: 'blocked', message: 'blocked by gate' };
+      Object.defineProperty(deniedMessage, 'message', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return 'blocked by gate';
+        },
+      });
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, denied: deniedMessage })} catalog={catalog} />)).toThrow(RangeError);
+      const revokedState = Proxy.revocable({ ...baseState }, {});
+      revokedState.revoke();
+      expect(() => render(<GateSurface controller={makeBridge(revokedState.proxy)} catalog={catalog} />)).toThrow(RangeError);
+      expect(() => render(<GateSurface controller={makeBridge(null)} catalog={catalog} />)).toThrow(RangeError);
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, zone: 1 })} catalog={catalog} />)).toThrow(RangeError);
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, applied: 1 })} catalog={catalog} />)).toThrow(RangeError);
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, staged: 'x' })} catalog={catalog} />)).toThrow(RangeError);
+      expect(() => render(<GateSurface controller={makeBridge({ ...baseState, denied: 'x' })} catalog={catalog} />)).toThrow(RangeError);
+    } finally {
+      suppressed.mockRestore();
+    }
+    expect(reads).toBe(0);
+    const normal = render(<GateSurface controller={makeBridge({ ...baseState, applied: { irPrime: treeNode } })} catalog={catalog} />);
+    expect(normal.container.querySelector('[data-genui-surface]')).not.toBeNull();
+    cleanup();
+    const fallback = render(
+      <GateSurface
+        controller={makeBridge({ ...baseState, denied: { reason: 'blocked', message: 'blocked by gate' } })}
+        catalog={catalog}
+      />,
+    );
+    expect(fallback.container.querySelector('[data-genui-fallback]')).not.toBeNull();
+  });
 });

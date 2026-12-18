@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ComponentType, ReactElement, ReactNode } from 'react';
 import type { VerdictAction } from '@genui/gate';
+import type { IRNode } from '@genui/ir';
 import type { DeniedState, SurfaceController } from './controller';
 import { IrView } from './IrView';
 import type { ComponentCatalog, IrSkipReason } from './IrView';
@@ -53,6 +54,188 @@ export function DefaultConfirmBar({ verdict, onConfirm, onAbort }: ConfirmBarPro
   );
 }
 
+function readOwnDataField(target: unknown, key: string, label: string): unknown {
+  if (target === null || typeof target !== 'object') {
+    throw new RangeError(`${label} must be an own data object`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function readOptionalProp(props: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(props, key);
+  } catch {
+    throw new RangeError(`gate-surface: props.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) return undefined;
+  if (!('value' in descriptor)) {
+    throw new RangeError(`gate-surface: props.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+interface SafeGateSurfaceProps {
+  readonly controller: SurfaceController;
+  readonly catalog: ComponentCatalog;
+  readonly fallback: ComponentType<FallbackProps>;
+  readonly confirmBar: ComponentType<ConfirmBarProps>;
+  readonly empty: ReactNode;
+  readonly pendingBadge: string | undefined;
+  readonly onSkip: ((reason: IrSkipReason, node: unknown) => void) | undefined;
+}
+
+function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {
+  if (props === null || typeof props !== 'object') {
+    throw new RangeError('gate-surface: props must be an object with own data properties');
+  }
+  const controller = readOwnDataField(props, 'controller', 'gate-surface: props');
+  const catalog = readOwnDataField(props, 'catalog', 'gate-surface: props');
+  const fallback = readOptionalProp(props, 'fallback');
+  const confirmBar = readOptionalProp(props, 'confirmBar');
+  const empty = readOptionalProp(props, 'empty');
+  const pendingBadge = readOptionalProp(props, 'pendingBadge');
+  const onSkip = readOptionalProp(props, 'onSkip');
+  return {
+    controller: controller as SurfaceController,
+    catalog: catalog as ComponentCatalog,
+    fallback: (fallback === undefined ? DefaultFallback : fallback) as ComponentType<FallbackProps>,
+    confirmBar: (confirmBar === undefined ? DefaultConfirmBar : confirmBar) as ComponentType<ConfirmBarProps>,
+    empty: empty === undefined ? null : (empty as ReactNode),
+    pendingBadge: pendingBadge as string | undefined,
+    onSkip: onSkip as ((reason: IrSkipReason, node: unknown) => void) | undefined,
+  };
+}
+
+function lookupControllerMethod(
+  controller: object,
+  name: string,
+): (...args: unknown[]) => unknown {
+  let current: object | null = controller;
+  for (let depth = 0; current !== null && depth < 64; depth++) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, name);
+    } catch {
+      throw new RangeError(`gate-surface: controller.${name} must be an own data method`);
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor) || typeof descriptor.value !== 'function') {
+        throw new RangeError(`gate-surface: controller.${name} must be an own data method`);
+      }
+      return descriptor.value as (...args: unknown[]) => unknown;
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      throw new RangeError(`gate-surface: controller.${name} must be an own data method`);
+    }
+  }
+  throw new RangeError(`gate-surface: controller.${name} must be an own data method`);
+}
+
+const controllerSnapshotCache = new WeakMap<object, SurfaceController>();
+
+function snapshotSurfaceController(controller: unknown): SurfaceController {
+  if (controller === null || typeof controller !== 'object') {
+    throw new RangeError('gate-surface: controller must be an object with own data methods');
+  }
+  const cached = controllerSnapshotCache.get(controller as object);
+  if (cached !== undefined) return cached;
+  const subscribe = lookupControllerMethod(controller, 'subscribe');
+  const getSnapshot = lookupControllerMethod(controller, 'getSnapshot');
+  const confirm = lookupControllerMethod(controller, 'confirm');
+  const abortPreview = lookupControllerMethod(controller, 'abortPreview');
+  const snapshot: SurfaceController = {
+    subscribe: (listener: () => void) => subscribe.call(controller, listener) as () => void,
+    getSnapshot: () => getSnapshot.call(controller) as ReturnType<SurfaceController['getSnapshot']>,
+    confirm: () => confirm.call(controller) as ReturnType<SurfaceController['confirm']>,
+    abortPreview: () => abortPreview.call(controller) as ReturnType<SurfaceController['abortPreview']>,
+  };
+  controllerSnapshotCache.set(controller as object, snapshot);
+  return snapshot;
+}
+
+interface SurfaceViewState {
+  readonly zone: string;
+  readonly applied: { readonly irPrime: IRNode } | null;
+  readonly staged: { readonly verdict: VerdictAction; readonly irPrime: IRNode } | null;
+  readonly denied: DeniedState | null;
+}
+
+function readNullableStateObject(value: unknown, label: string): Record<string, unknown> | null {
+  if (value === null) return null;
+  if (typeof value !== 'object') {
+    throw new RangeError(`gate-surface: ${label} must be an own data object or null`);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`gate-surface: ${label} must be an own data object or null`);
+  }
+  if (isArray) {
+    throw new RangeError(`gate-surface: ${label} must be an own data object or null`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function snapshotSurfaceState(raw: unknown): SurfaceViewState {
+  if (raw === null || typeof raw !== 'object') {
+    throw new RangeError('gate-surface: snapshot must be an object with own data fields');
+  }
+  const zone = readOwnDataField(raw, 'zone', 'gate-surface: snapshot');
+  if (typeof zone !== 'string') {
+    throw new RangeError('gate-surface: snapshot.zone must be an own data string');
+  }
+  const appliedRaw = readNullableStateObject(
+    readOwnDataField(raw, 'applied', 'gate-surface: snapshot'),
+    'snapshot.applied',
+  );
+  const stagedRaw = readNullableStateObject(
+    readOwnDataField(raw, 'staged', 'gate-surface: snapshot'),
+    'snapshot.staged',
+  );
+  const deniedRaw = readNullableStateObject(
+    readOwnDataField(raw, 'denied', 'gate-surface: snapshot'),
+    'snapshot.denied',
+  );
+  const applied =
+    appliedRaw === null
+      ? null
+      : { irPrime: readOwnDataField(appliedRaw, 'irPrime', 'gate-surface: snapshot.applied') as IRNode };
+  let staged: SurfaceViewState['staged'] = null;
+  if (stagedRaw !== null) {
+    const verdict = readOwnDataField(stagedRaw, 'verdict', 'gate-surface: snapshot.staged');
+    if (typeof verdict !== 'string') {
+      throw new RangeError('gate-surface: snapshot.staged.verdict must be an own data string');
+    }
+    staged = {
+      verdict: verdict as VerdictAction,
+      irPrime: readOwnDataField(stagedRaw, 'irPrime', 'gate-surface: snapshot.staged') as IRNode,
+    };
+  }
+  let denied: DeniedState | null = null;
+  if (deniedRaw !== null) {
+    const reason = readOwnDataField(deniedRaw, 'reason', 'gate-surface: snapshot.denied');
+    const message = readOwnDataField(deniedRaw, 'message', 'gate-surface: snapshot.denied');
+    if (typeof reason !== 'string' || typeof message !== 'string') {
+      throw new RangeError('gate-surface: snapshot.denied fields must be own data strings');
+    }
+    denied = { reason: reason as DeniedState['reason'], message };
+  }
+  return { zone, applied, staged, denied };
+}
+
 /**
  * 单 zone 渲染面（v2 §5.2 + §14）：
  *
@@ -61,21 +244,16 @@ export function DefaultConfirmBar({ verdict, onConfirm, onAbort }: ConfirmBarPro
  * - denied：fallback 降级渲染；
  * - 三者可共存（流式语义：pending 子树与已提交内容并存）。
  */
-export function GateSurface({
-  controller,
-  catalog,
-  fallback = DefaultFallback,
-  confirmBar = DefaultConfirmBar,
-  empty = null,
-  pendingBadge,
-  onSkip,
-}: GateSurfaceProps): ReactElement {
-  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  const Fallback = fallback;
-  const ConfirmBar = confirmBar;
+export function GateSurface(rawProps: GateSurfaceProps): ReactElement {
+  const props = snapshotSurfaceProps(rawProps);
+  const controller = snapshotSurfaceController(props.controller);
+  const rawState = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const state = snapshotSurfaceState(rawState);
+  const Fallback = props.fallback;
+  const ConfirmBar = props.confirmBar;
   return (
     <div data-genui-surface="" data-genui-zone={state.zone}>
-      {state.applied !== null ? <IrView node={state.applied.irPrime} catalog={catalog} onSkip={onSkip} /> : null}
+      {state.applied !== null ? <IrView node={state.applied.irPrime} catalog={props.catalog} onSkip={props.onSkip} /> : null}
       {state.staged !== null ? (
         <>
           <ConfirmBar
@@ -84,13 +262,13 @@ export function GateSurface({
             onConfirm={() => controller.confirm()}
             onAbort={() => controller.abortPreview()}
           />
-          <PendingBoundary badge={pendingBadge}>
-            <IrView node={state.staged.irPrime} catalog={catalog} onSkip={onSkip} />
+          <PendingBoundary badge={props.pendingBadge}>
+            <IrView node={state.staged.irPrime} catalog={props.catalog} onSkip={props.onSkip} />
           </PendingBoundary>
         </>
       ) : null}
       {state.denied !== null ? <Fallback zone={state.zone} denied={state.denied} /> : null}
-      {state.applied === null && state.staged === null && state.denied === null ? empty : null}
+      {state.applied === null && state.staged === null && state.denied === null ? props.empty : null}
     </div>
   );
 }
