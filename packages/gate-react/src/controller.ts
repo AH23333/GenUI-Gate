@@ -85,6 +85,60 @@ function sameSurfaceState(a: SurfaceState, b: SurfaceState): boolean {
   );
 }
 
+function readOwnOption(options: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(options, key);
+  } catch {
+    throw new RangeError(`options.${key} is not readable`);
+  }
+  if (descriptor === undefined) return undefined;
+  if (!('value' in descriptor)) {
+    throw new RangeError(`options.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+type MethodLookup =
+  | { readonly kind: 'function'; readonly fn: (...args: never[]) => unknown }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'unreadable' };
+
+function readMethodDescriptor(target: object, name: string): MethodLookup {
+  let current: object | null = target;
+  for (let depth = 0; current !== null && depth < 64; depth += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, name);
+    } catch {
+      return { kind: 'unreadable' };
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) return { kind: 'unreadable' };
+      if (typeof descriptor.value !== 'function') return { kind: 'invalid' };
+      return { kind: 'function', fn: descriptor.value as (...args: never[]) => unknown };
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      return { kind: 'unreadable' };
+    }
+  }
+  return { kind: 'invalid' };
+}
+
+const SESSION_METHODS = [
+  'stage',
+  'commit',
+  'abort',
+  'revert',
+  'lockZone',
+  'unlockZone',
+  'getApplied',
+  'getStaged',
+  'isZoneLocked',
+] as const;
+
 /**
  * 帧边界 commit 流控制器（v2 §5.2）——纯逻辑、零 react 依赖、确定性：
  *
@@ -131,26 +185,34 @@ export class GateSurfaceController implements SurfaceController {
     if (options === null || typeof options !== 'object') {
       throw new TypeError('options must be an object');
     }
-    if (typeof options.zone !== 'string' || options.zone === '') {
+    const zone = readOwnOption(options, 'zone');
+    const session = readOwnOption(options, 'session');
+    const queue = readOwnOption(options, 'queue');
+    const evaluate = readOwnOption(options, 'evaluate');
+    const autoCommit = readOwnOption(options, 'autoCommit');
+    const arbitration = readOwnOption(options, 'arbitration');
+    if (typeof zone !== 'string' || zone === '') {
       throw new RangeError('zone must be a non-empty string');
     }
-    if (
-      options.session === null ||
-      typeof options.session !== 'object' ||
-      typeof options.session.stage !== 'function' ||
-      typeof options.session.commit !== 'function'
-    ) {
+    if (session === null || typeof session !== 'object') {
       throw new TypeError('session must be a ProposalSession');
     }
-    if (typeof options.evaluate !== 'function') {
+    const sessionProxy = Object.create(null) as Record<string, (...args: never[]) => unknown>;
+    for (const name of SESSION_METHODS) {
+      const method = readMethodDescriptor(session, name);
+      if (method.kind === 'unreadable') throw new RangeError(`session.${name} is not readable`);
+      if (method.kind !== 'function') throw new TypeError('session must be a ProposalSession');
+      sessionProxy[name] = method.fn.bind(session) as (...args: never[]) => unknown;
+    }
+    if (typeof evaluate !== 'function') {
       throw new TypeError('evaluate must be a function');
     }
-    this.zone = options.zone;
-    this.session = options.session;
-    this.queue = options.queue ?? new PendingFrameQueue();
-    this.evaluate = options.evaluate;
-    this.autoCommit = options.autoCommit === true;
-    this.arbitration = options.arbitration;
+    this.zone = zone;
+    this.session = sessionProxy as unknown as ProposalSession;
+    this.queue = (queue as PendingFrameQueue | undefined) ?? new PendingFrameQueue();
+    this.evaluate = evaluate as (frame: JsonValue) => GateResult;
+    this.autoCommit = autoCommit === true;
+    this.arbitration = arbitration as ArbitrationRequest | undefined;
     this.state = this.computeState();
   }
 

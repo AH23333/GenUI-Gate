@@ -70,6 +70,47 @@ describe('constructor', () => {
     }
     expect(() => new GateSurfaceController(null as unknown as GateSurfaceOptions)).toThrow('options must be an object');
   });
+  it('reads options and session methods via descriptors without running getters', () => {
+    let reads = 0;
+    const session = new ProposalSession();
+    const optionGetter: Record<string, unknown> = { session, evaluate: specEvaluate };
+    Object.defineProperty(optionGetter, 'zone', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'main';
+      },
+    });
+    expect(() => new GateSurfaceController(optionGetter as unknown as GateSurfaceOptions)).toThrow(RangeError);
+    const hostileProto = Object.create(ProposalSession.prototype);
+    Object.defineProperty(hostileProto, 'stage', {
+      get() {
+        reads += 1;
+        return session.stage;
+      },
+    });
+    const hostileSession = Object.create(hostileProto);
+    expect(() => new GateSurfaceController({ zone: 'main', session: hostileSession, evaluate: specEvaluate })).toThrow(
+      RangeError,
+    );
+    const optionSession: Record<string, unknown> = { zone: 'main', evaluate: specEvaluate };
+    Object.defineProperty(optionSession, 'session', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return session;
+      },
+    });
+    expect(() => new GateSurfaceController(optionSession as unknown as GateSurfaceOptions)).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(
+      () => new GateSurfaceController({ zone: 'main', session: revoked as unknown as ProposalSession, evaluate: specEvaluate }),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+    expect(controller.getSnapshot().zone).toBe('main');
+  });
 
   it('初始快照字段 + 引用稳定', () => {
     const { controller } = wired();
