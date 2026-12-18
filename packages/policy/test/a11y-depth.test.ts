@@ -85,6 +85,20 @@ describe('interactive-name (a11y depth)', () => {
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
   });
 
+  it('finds a name in a non-enumerable slot subtree', () => {
+    const slots: Record<string, IRNode[]> = {};
+    Object.defineProperty(slots, 'hidden', {
+      value: [text('h', 'Hidden slot label')],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const root = column('r', [
+      makeNode('b', 'Button', { action: { event: { name: 'go' } } }, slots),
+    ]);
+    expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
+  });
+
   it('stays silent for hidden interactives and for nodes without action', () => {
     const root = column('r', [
       makeNode('h', 'Button', { action: { event: { name: 'x' } }, accessibility: { hidden: true } }, {}),

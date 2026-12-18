@@ -190,7 +190,9 @@ function slotSubtreeHasText(node: IRNode): boolean {
     if (!isPlainObject(slots)) return true;
     let names: string[];
     try {
-      names = Object.keys(slots);
+      // Match evaluatePolicy's traversal: hidden non-enumerable slot names are
+      // still part of the subtree and can carry the accessible name.
+      names = Object.getOwnPropertyNames(slots);
     } catch {
       return true;
     }
