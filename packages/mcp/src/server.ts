@@ -119,6 +119,48 @@ const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
 const INVALID_PARAMS = -32602;
 const METHOD_NOT_FOUND = -32601;
+const INTERNAL_ERROR = -32603;
+
+function snapshotDeps(deps: unknown): McpServerDeps | null {
+  if (deps === null || typeof deps !== 'object') return null;
+  const target = deps;
+  const read = (key: string): { ok: true; value: unknown } | { ok: false } => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(target, key);
+    } catch {
+      return { ok: false };
+    }
+    if (descriptor === undefined || !('value' in descriptor)) return { ok: false };
+    return { ok: true, value: descriptor.value };
+  };
+  const serverName = read('serverName');
+  if (!serverName.ok || typeof serverName.value !== 'string') return null;
+  const serverVersion = read('serverVersion');
+  if (!serverVersion.ok || typeof serverVersion.value !== 'string') return null;
+  const maxSpecBytes = read('maxSpecBytes');
+  if (
+    !maxSpecBytes.ok ||
+    typeof maxSpecBytes.value !== 'number' ||
+    !Number.isFinite(maxSpecBytes.value)
+  ) {
+    return null;
+  }
+  const auditSpec = read('auditSpec');
+  if (!auditSpec.ok || typeof auditSpec.value !== 'function') return null;
+  const inspectLedger = read('inspectLedger');
+  if (!inspectLedger.ok || typeof inspectLedger.value !== 'function') return null;
+  const verifyBundle = read('verifyBundle');
+  if (!verifyBundle.ok || typeof verifyBundle.value !== 'function') return null;
+  return {
+    serverName: serverName.value,
+    serverVersion: serverVersion.value,
+    maxSpecBytes: maxSpecBytes.value,
+    auditSpec: auditSpec.value as McpServerDeps['auditSpec'],
+    inspectLedger: inspectLedger.value as McpServerDeps['inspectLedger'],
+    verifyBundle: verifyBundle.value as McpServerDeps['verifyBundle'],
+  };
+}
 
 const ACCESSOR_FIELD = Symbol('accessor-field');
 
@@ -318,8 +360,13 @@ function dispatchRequest(
   deps: McpServerDeps,
 ): JsonRpcResponse {
   switch (method) {
-    case 'initialize':
-      return handleInitialize(params, id, deps);
+    case 'initialize': {
+      const safeDeps = snapshotDeps(deps);
+      if (safeDeps === null) {
+        return errorResponse(id, INTERNAL_ERROR, 'Internal error: server dependencies are not readable');
+      }
+      return handleInitialize(params, id, safeDeps);
+    }
     case 'ping': {
       const result: PingResult = {};
       return okResponse(id, result);
@@ -336,8 +383,13 @@ function dispatchRequest(
       };
       return okResponse(id, result);
     }
-    case 'tools/call':
-      return handleToolsCall(params, id, deps);
+    case 'tools/call': {
+      const safeDeps = snapshotDeps(deps);
+      if (safeDeps === null) {
+        return errorResponse(id, INTERNAL_ERROR, 'Internal error: server dependencies are not readable');
+      }
+      return handleToolsCall(params, id, safeDeps);
+    }
     default:
       return errorResponse(id, METHOD_NOT_FOUND, `Method not found: ${method}`);
   }

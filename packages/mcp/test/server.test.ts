@@ -916,3 +916,65 @@ describe('wiring policy pack resolution', () => {
     }
   });
 });
+
+describe('handleMcpLine: hostile server deps descriptors', () => {
+  it('returns internal JSON-RPC error for accessor-backed deps without invoking getters', () => {
+    let reads = 0;
+    const deps: Record<string, unknown> = { ...stubDeps };
+    Object.defineProperty(deps, 'serverName', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'hostile';
+      },
+    });
+    const init = expectError(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 31, method: 'initialize', params: {} },
+        deps as unknown as McpServerDeps,
+      ),
+    );
+    expect(init.id).toBe(31);
+    expect(init.error.code).toBe(-32603);
+    const call = expectError(
+      handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 32,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: '[]' } },
+        },
+        deps as unknown as McpServerDeps,
+      ),
+    );
+    expect(call.error.code).toBe(-32603);
+
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const ping = expectOk(
+      handleMcpMessage({ jsonrpc: '2.0', id: 33, method: 'ping' }, revoked as unknown as McpServerDeps),
+    );
+    expect(ping.id).toBe(33);
+    const revokedCall = expectError(
+      handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 34,
+          method: 'tools/call',
+          params: { name: TOOL_NAME, arguments: { spec: '[]' } },
+        },
+        revoked as unknown as McpServerDeps,
+      ),
+    );
+    expect(revokedCall.error.code).toBe(-32603);
+    expect(reads).toBe(0);
+
+    const ok = expectOk(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 35, method: 'initialize', params: {} },
+        stubDeps,
+      ),
+    );
+    expect(ok.id).toBe(35);
+  });
+});
