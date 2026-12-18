@@ -300,6 +300,50 @@ function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: Aud
   };
 }
 
+function readOptionField(
+  target: unknown,
+  key: string,
+  label: string,
+): { present: true; value: unknown } | { present: false } {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target as object, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined) return { present: false };
+  if (!('value' in descriptor)) throw new RangeError(`${label}.${key} must be an own data property`);
+  return { present: true, value: descriptor.value };
+}
+
+interface SnapshotVerifyOptions {
+  publicKeyPem: string;
+  rawSpec?: string;
+  policy?: PolicyEvaluator;
+  policyMeta?: PolicyMeta;
+}
+
+function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOptions {
+  const publicKeyPem = readOptionField(options, 'publicKeyPem', 'verify options');
+  const rawSpec = readOptionField(options, 'rawSpec', 'verify options');
+  const policy = readOptionField(options, 'policy', 'verify options');
+  const policyMeta = readOptionField(options, 'policyMeta', 'verify options');
+  let safeMeta: PolicyMeta | undefined;
+  if (policyMeta.present && policyMeta.value !== undefined) {
+    const policyHash = readOptionField(policyMeta.value, 'policyHash', 'verify options.policyMeta');
+    const ruleCount = readOptionField(policyMeta.value, 'ruleCount', 'verify options.policyMeta');
+    const copy: Record<string, unknown> = {};
+    if (policyHash.present) copy['policyHash'] = policyHash.value;
+    if (ruleCount.present) copy['ruleCount'] = ruleCount.value;
+    safeMeta = copy as unknown as PolicyMeta;
+  }
+  return {
+    publicKeyPem: publicKeyPem.present ? (publicKeyPem.value as string) : (undefined as unknown as string),
+    ...(rawSpec.present && rawSpec.value !== undefined ? { rawSpec: rawSpec.value as string } : {}),
+    ...(policy.present && policy.value !== undefined ? { policy: policy.value as PolicyEvaluator } : {}),
+    ...(safeMeta !== undefined ? { policyMeta: safeMeta } : {}),
+  };
+}
 /**
  * Verify an attestation bundle. Signature and format checks always run; with
  * rawSpec the audit is re-run and bindings + verdicts are re-derived
@@ -310,6 +354,7 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
   if (bundle === null) {
     return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
   }
+  const safeOptions = snapshotVerifyOptions(options);
   for (const entry of bundle.attestations) {
     if (entry.irHash !== entry.attestation.irHash) {
       return {
@@ -326,12 +371,12 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
     }
   }
   for (const entry of bundle.attestations) {
-    const check = verifyAttestation(entry.attestation, options.publicKeyPem);
+    const check = verifyAttestation(entry.attestation, safeOptions.publicKeyPem);
     if (!check.ok) {
       return { ok: false, reason: 'bad-signature', message: `surface "${entry.surfaceId}": ${check.message}` };
     }
   }
-  if (options.rawSpec === undefined) {
+  if (safeOptions.rawSpec === undefined) {
     return {
       ok: true,
       verifiedCount: bundle.attestations.length,
@@ -340,26 +385,26 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
       verdictChecked: false,
     };
   }
-  if (bundle.policyHash !== null && (options.policyMeta === undefined || options.policy === undefined)) {
+  if (bundle.policyHash !== null && (safeOptions.policyMeta === undefined || safeOptions.policy === undefined)) {
     return {
       ok: false,
       reason: 'policy-required',
       message: 'bundle was signed with a policy pack; pass --policy <name|file> to verify verdicts against the spec',
     };
   }
-  if (bundle.policyHash === null && (options.policyMeta !== undefined || options.policy !== undefined)) {
+  if (bundle.policyHash === null && (safeOptions.policyMeta !== undefined || safeOptions.policy !== undefined)) {
     return {
       ok: false,
       reason: 'policy-mismatch',
       message: 'bundle was signed without a policy, expected one',
     };
   }
-  if (options.policyMeta !== undefined && options.policyMeta.policyHash !== bundle.policyHash) {
+  if (safeOptions.policyMeta !== undefined && safeOptions.policyMeta.policyHash !== bundle.policyHash) {
     return { ok: false, reason: 'policy-mismatch', message: 'bundle was signed with a different policy' };
   }
-  const run = runAudit(options.rawSpec, {
-    ...(options.policy !== undefined ? { policy: options.policy } : {}),
-    ...(options.policyMeta !== undefined ? { policyMeta: options.policyMeta } : {}),
+  const run = runAudit(safeOptions.rawSpec, {
+    ...(safeOptions.policy !== undefined ? { policy: safeOptions.policy } : {}),
+    ...(safeOptions.policyMeta !== undefined ? { policyMeta: safeOptions.policyMeta } : {}),
   });
   return verifySnapshotAgainstReport(bundle, run.report);
 }

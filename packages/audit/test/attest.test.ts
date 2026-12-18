@@ -14,7 +14,8 @@ import {
   verifyAuditBundle,
   verifyBundleAgainstReport,
 } from '../src/attest';
-import type { AuditAttestationBundle } from '../src/attest';
+import type { AuditAttestationBundle, VerifyBundleOptions } from '../src/attest';
+import type { PolicyMeta } from '../src/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const officialFixtures = join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official');
@@ -303,6 +304,66 @@ describe('audit attestation bundles', () => {
     });
   });
 
+  it('reads verify options via own data descriptors without running getters', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    let reads = 0;
+    for (const field of ['publicKeyPem', 'rawSpec', 'policy', 'policyMeta'] as const) {
+      const options: Record<string, unknown> = {};
+      Object.defineProperty(options, field, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          if (field === 'publicKeyPem') return pair.publicKeyPem;
+          if (field === 'rawSpec') return PASSING_SPEC;
+          if (field === 'policy') return () => [];
+          return { policyHash: 'a'.repeat(64), ruleCount: 1 };
+        },
+      });
+      expect(() => verifyAuditBundle(bundle, options as unknown as VerifyBundleOptions)).toThrow(RangeError);
+    }
+    const { proxy: revoked, revoke } = Proxy.revocable({ publicKeyPem: pair.publicKeyPem }, {});
+    revoke();
+    expect(() => verifyAuditBundle(bundle, revoked as unknown as VerifyBundleOptions)).toThrow(RangeError);
+    expect(() => verifyAuditBundle(bundle, null as unknown as VerifyBundleOptions)).toThrow(RangeError);
+
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const signedWithPolicy = signRun(
+      runAudit(PASSING_SPEC, {
+        policy: (ir) => evaluatePolicy(compiled, ir),
+        policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+      }),
+      compiled.policyHash,
+    );
+    const metacopy: Record<string, unknown> = {
+      policyHash: compiled.policyHash,
+      ruleCount: compiled.rules.length,
+    };
+    Object.defineProperty(metacopy, 'policyHash', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return compiled.policyHash;
+      },
+    });
+    expect(() =>
+      verifyAuditBundle(signedWithPolicy, {
+        publicKeyPem: pair.publicKeyPem,
+        rawSpec: PASSING_SPEC,
+        policy: (ir) => evaluatePolicy(compiled, ir),
+        policyMeta: metacopy as unknown as PolicyMeta,
+      }),
+    ).toThrow(RangeError);
+    expect(
+      verifyAuditBundle(signedWithPolicy, {
+        publicKeyPem: pair.publicKeyPem,
+        rawSpec: PASSING_SPEC,
+        policy: (ir) => evaluatePolicy(compiled, ir),
+        policyMeta: {} as PolicyMeta,
+      }),
+    ).toMatchObject({ ok: false, reason: 'policy-mismatch' });
+    expect(reads).toBe(0);
+    expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({ ok: true });
+  });
   it('rejects bundles and entries whose fields are only inherited from a prototype', () => {
     const signed = signRun(runAudit(PASSING_SPEC));
     expect(isAuditBundle(Object.create(signed))).toBe(false);
