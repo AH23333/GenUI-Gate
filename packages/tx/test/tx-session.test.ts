@@ -1470,6 +1470,28 @@ describe('TxSession JSON snapshots', () => {
     expect(() => session.stageBatch([revocable.proxy as unknown as TxAction])).toThrow(RangeError);
     expect(session.getLedger().length).toBe(0);
   });
+
+  it('stage rejects unknown action keys including hidden non-enumerable typos', () => {
+    const { action } = makeAction({ kind: 'deploy' });
+    const raw = action as unknown as Record<string, unknown>;
+    raw['requiresConiration'] = true;
+    const session = new TxSession();
+    expect(() => session.stage(action)).toThrow(/unknown key "requiresConiration"/);
+    expect(() => session.stageBatch([action])).toThrow(/unknown key "requiresConiration"/);
+    expect(session.getLedger().length).toBe(0);
+
+    const { action: hiddenAction } = makeAction({ kind: 'deploy' });
+    const hiddenRaw = hiddenAction as unknown as Record<string, unknown>;
+    Object.defineProperty(hiddenRaw, 'requiresConiration', {
+      value: true,
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    expect(() => session.stage(hiddenAction)).toThrow(/unknown key "requiresConiration"/);
+    expect(() => session.stageBatch([hiddenAction])).toThrow(/unknown key "requiresConiration"/);
+    expect(session.getLedger().length).toBe(0);
+  });
 });
 
 describe('TxSession exposed staged units are immutable snapshots', () => {

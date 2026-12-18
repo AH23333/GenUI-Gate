@@ -224,6 +224,8 @@ function readActionField(
   return { present: true, value: descriptor.value };
 }
 
+const ACTION_KEYS = ['kind', 'describe', 'requiresConfirmation', 'validate', 'apply', 'rollback'] as const;
+
 /** Snapshot action fields via own data descriptors; callbacks keep their original `this`. */
 function snapshotAction(action: unknown): TxAction {
   if (action === null || typeof action !== 'object') {
@@ -236,6 +238,19 @@ function snapshotAction(action: unknown): TxAction {
     throw new RangeError('action must be an object');
   }
   if (isArray) throw new RangeError('action must be an object');
+  let actionKeys: string[];
+  try {
+    actionKeys = Object.getOwnPropertyNames(action);
+  } catch {
+    throw new RangeError('action keys are not readable');
+  }
+  for (const key of actionKeys) {
+    if (!(ACTION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `action has unknown key "${key}" (known: ${ACTION_KEYS.join(', ')})`,
+      );
+    }
+  }
   const kindField = readActionField(action, 'kind', 'action.kind must be a non-empty string');
   if (
     !kindField.present ||
