@@ -1,7 +1,7 @@
 import type { IRNode, JsonValue } from '@genui/ir';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { aggregate, gate } from '../src/gate';
+import { aggregate, gate, type GateOptions } from '../src/gate';
 import type { Budgets } from '../src/budget';
 import type { Limits } from '../src/limits';
 import type { TraceEntry } from '../src/types';
@@ -110,6 +110,48 @@ describe('gate', () => {
     }
     expect(gate(ir, { limits: { maxDepth: 0 } }).verdict).toBe('block');
     expect(gate(ir, { limits: { maxDepth: 32 }, budget: { maxTextLength: 100 } }).verdict).toBe('pass');
+  });
+
+  it('reads gate options and limit/budget overrides via own data descriptors without running getters', () => {
+    let reads = 0;
+    for (const key of ['limits', 'budget', 'catalog', 'policy', 'fixers'] as const) {
+      const hostileOptions: Record<string, unknown> = {};
+      Object.defineProperty(hostileOptions, key, {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return undefined;
+        },
+      });
+      expect(() => gate(sampleTree(), hostileOptions as GateOptions)).toThrow(RangeError);
+    }
+    const limitsOverrides: Record<string, unknown> = {};
+    Object.defineProperty(limitsOverrides, 'maxDepth', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 1;
+      },
+    });
+    expect(() =>
+      gate(sampleTree(), { limits: limitsOverrides as unknown as Partial<Limits> }),
+    ).toThrow(RangeError);
+    const budgetOverrides: Record<string, unknown> = {};
+    Object.defineProperty(budgetOverrides, 'maxTextLength', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 1;
+      },
+    });
+    expect(() =>
+      gate(sampleTree(), { budget: budgetOverrides as unknown as Partial<Budgets> }),
+    ).toThrow(RangeError);
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(() => gate(sampleTree(), revoked as GateOptions)).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(gate(sampleTree(), { limits: { maxDepth: 32 }, budget: { maxTextLength: 100 } }).verdict).toBe('pass');
   });
 
   it('is deterministic for identical input', () => {

@@ -97,12 +97,24 @@ export interface GateOptions {
  * 合并默认值与宿主覆写：显式 `undefined` 的键视作未指定并回落默认值。
  * 直接对象展开会让 `{ maxDepth: undefined }` 覆盖默认上限，使比较恒为 false（fail-open）。
  */
-function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | undefined): T {
+function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | undefined, label: string): T {
   const merged: Record<string, unknown> = { ...(defaults as Record<string, unknown>) };
   if (overrides !== undefined) {
-    for (const key of Object.keys(overrides)) {
-      const value = (overrides as Record<string, unknown>)[key];
-      if (value !== undefined) merged[key] = value;
+    if (overrides === null || typeof overrides !== 'object') {
+      throw new RangeError(`gate options.${label} must be an object`);
+    }
+    let keys: string[];
+    try {
+      keys = Object.keys(overrides);
+    } catch {
+      throw new RangeError(`gate options.${label} must be a readable object`);
+    }
+    for (const key of keys) {
+      const read = readOwnField(overrides as object, key);
+      if (!read.ok) {
+        throw new RangeError(`gate options.${label}.${key} must be an own data property`);
+      }
+      if (read.present && read.value !== undefined) merged[key] = read.value;
     }
   }
   return merged as T;
@@ -369,8 +381,23 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
 }
 
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
-  const limits: Limits = mergeDefined(DEFAULT_LIMITS, options.limits);
-  const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, options.budget);
+  if (options === null || typeof options !== 'object') {
+    throw new RangeError('gate options must be an object');
+  }
+  const readOption = (key: keyof GateOptions): unknown => {
+    const read = readOwnField(options, key);
+    if (!read.ok) {
+      throw new RangeError(`gate options.${key} must be an own data property`);
+    }
+    return read.present ? read.value : undefined;
+  };
+  const limitsOption = readOption('limits');
+  const budgetOption = readOption('budget');
+  const catalogOption = readOption('catalog');
+  const policyOption = readOption('policy');
+  const fixersOption = readOption('fixers');
+  const limits: Limits = mergeDefined(DEFAULT_LIMITS, limitsOption as Partial<Limits> | undefined, 'limits');
+  const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, budgetOption as Partial<Budgets> | undefined, 'budget');
   assertLimitsAndBudgets(limits, budgets);
   const slotCheck = findSlotCycle(ir);
   if (slotCheck.unreadable !== null) {
@@ -406,14 +433,14 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
     };
   }
   const trace: TraceEntry[] = checkLimits(ir, limits);
-  if (options.catalog !== undefined) {
-    validateCatalog(options.catalog);
-    trace.push(...checkSchema(ir, options.catalog));
-    trace.push(...checkWhitelist(ir, options.catalog));
+  if (catalogOption !== undefined) {
+    validateCatalog(catalogOption as Catalog);
+    trace.push(...checkSchema(ir, catalogOption as Catalog));
+    trace.push(...checkWhitelist(ir, catalogOption as Catalog));
   }
   let workingIr = ir;
-  if (options.policy !== undefined) {
-    const evaluate = options.policy;
+  if (policyOption !== undefined) {
+    const evaluate = policyOption as PolicyEvaluator;
     const evaluationSnapshot = snapshotPolicyEvaluation(evaluate(ir));
     if (!evaluationSnapshot.ok) {
       trace.push(unreadablePolicyTrace(evaluationSnapshot.detail));
@@ -423,7 +450,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
     trace.push(...evaluation.entries);
     trace.push(...checkBudget(ir, budgets));
     if (evaluation.fixRequests.length > 0) {
-      const fixers = options.fixers ?? {};
+      const fixers = (fixersOption ?? {}) as Readonly<Record<string, Fixer>>;
       const fixResult = applyFixes(workingIr, evaluation.fixRequests, fixers);
       // §6.4 完备性契约运行时复检：fix 后该规则不得再触发，仍触发则禁 transform
       // （降级 error+requireApproval，v2 §6.4「只能降级为 requireApproval/block」）。
