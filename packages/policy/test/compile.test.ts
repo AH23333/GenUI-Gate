@@ -332,6 +332,38 @@ describe('compilePolicy', () => {
     } as unknown as PolicyDocument)).toThrow(PolicyCompileError);
     expect(reads).toBe(0);
   });
+
+  it('never coerces non-string enum values while formatting compile issues', () => {
+    let reads = 0;
+    const hostile: Record<PropertyKey, unknown> = {};
+    Object.defineProperty(hostile, 'toString', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => 'x';
+      },
+    });
+    Object.defineProperty(hostile, Symbol.toPrimitive, {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => 'x';
+      },
+    });
+    for (const field of ['severity', 'action', 'mode'] as const) {
+      const rule: Record<string, unknown> = {
+        id: 'r',
+        severity: 'info',
+        action: 'pass',
+        message: 'm',
+      };
+      rule[field] = hostile;
+      expect(() =>
+        compilePolicy({ baseline: [rule] } as unknown as PolicyDocument),
+      ).toThrow(PolicyCompileError);
+    }
+    expect(reads).toBe(0);
+  });
 });
 
 describe('compilePolicy hostile options descriptors', () => {

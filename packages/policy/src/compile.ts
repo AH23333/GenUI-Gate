@@ -55,6 +55,14 @@ function readEnumField<T extends string>(value: unknown, allowed: readonly T[]):
   return null;
 }
 
+/** Format an invalid enum value for issue messages without coercing objects. */
+function describeInvalidEnumValue(value: unknown): string {
+  if (typeof value === 'string') return `"${value}"`;
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  return `<${typeof value}>`;
+}
+
 /** 编译错误（fail-closed：收集全部 issue 后抛出，gate 不吞） */
 export class PolicyCompileError extends Error {
   readonly issues: readonly PolicyIssue[];
@@ -315,12 +323,12 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
 
   const severity = readEnumField(rule['severity'], SEVERITIES);
   if (severity === null) {
-    collector.add(layer, ruleId, `invalid severity "${String(rule['severity'])}"`);
+    collector.add(layer, ruleId, `invalid severity ${describeInvalidEnumValue(rule['severity'])}`);
     return null;
   }
   const action = readEnumField(rule['action'], ACTIONS);
   if (action === null) {
-    collector.add(layer, ruleId, `invalid action "${String(rule['action'])}"`);
+    collector.add(layer, ruleId, `invalid action ${describeInvalidEnumValue(rule['action'])}`);
     return null;
   }
   if (!isValidVerdictCombo(severity, action)) {
@@ -330,7 +338,7 @@ function validateRule(layer: PolicyLayerName, value: unknown, collector: Collect
 
   const mode = rule['mode'] === undefined ? 'enforce' : readEnumField(rule['mode'], MODES);
   if (mode === null) {
-    collector.add(layer, ruleId, `invalid mode "${String(rule['mode'])}" (off | shadow | enforce)`);
+    collector.add(layer, ruleId, `invalid mode ${describeInvalidEnumValue(rule['mode'])} (off | shadow | enforce)`);
     return null;
   }
 
