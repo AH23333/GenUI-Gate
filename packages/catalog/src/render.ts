@@ -72,7 +72,15 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
     const out: Record<string, unknown> = {};
     for (const key of keys) {
       const field = readOwnDataDescriptor(value, key, label).value;
-      out[key] = snapshotJsonValue(field, `${label}.${key}`, stack);
+      // defineProperty, not assignment: an own "__proto__" key (legal JSON from a
+      // catalog file) would otherwise hit the inherited setter and vanish from
+      // the rendered manifest instead of round-tripping as a component id.
+      Object.defineProperty(out, key, {
+        value: snapshotJsonValue(field, `${label}.${key}`, stack),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
     return out;
   } finally {

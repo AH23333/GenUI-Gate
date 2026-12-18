@@ -123,6 +123,22 @@ describe('catalog rendering', () => {
     expect(reads).toBe(0);
     expect(renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME })).toBe(expectedModule);
   });
+  it('preserves an own __proto__ key instead of dropping it into the prototype', () => {
+    // JSON.parse models a catalog file that literally declares a component named
+    // "__proto__": it is an own enumerable data key. Assigning it onto a plain
+    // object (`out[key] = ...`) hits the inherited __proto__ setter instead, so
+    // the component silently vanished from the rendered manifest.
+    const catalog = JSON.parse(
+      '{"__proto__":{"propsSchema":{"type":"object"}},"Text":{"propsSchema":{"type":"object"}}}',
+    ) as Catalog;
+    expect(Object.keys(catalog)).toEqual(['__proto__', 'Text']);
+    const parsed = JSON.parse(renderCatalogJson(catalog)) as Record<string, unknown>;
+    expect(Object.keys(parsed)).toEqual(['__proto__', 'Text']);
+    expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+    const text = renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME });
+    expect(text).toContain('"__proto__": {');
+  });
+
   it('keeps module header metadata on one comment line', () => {
     const { catalog } = generateFromSource(CORE);
     const text = renderCatalogModule(catalog, {
