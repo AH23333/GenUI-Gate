@@ -61,6 +61,54 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects accessor-backed, array-backed, and malformed loop states', () => {
+    let reads = 0;
+    const baseState = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeLoopWithState = (state: unknown): ClosedLoop =>
+      ({
+        propose: () => state,
+        confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+        discard: () => ({ status: 'no-staged', abortedId: null }),
+        revert: () => ({ status: 'no-snapshot', restoredId: null }),
+        lock: () => undefined,
+        unlock: () => undefined,
+        state: () => state,
+      }) as unknown as ClosedLoop;
+    const hostileState = { ...baseState };
+    Object.defineProperty(hostileState, 'zone', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return baseState.zone;
+      },
+    });
+    expect(() => new LoopBridge(makeLoopWithState(hostileState))).toThrow(RangeError);
+    expect(reads).toBe(0);
+    const badStates: unknown[] = [
+      Object.assign([], baseState),
+      { ...baseState, zone: 1 },
+      { ...baseState, locked: 'no' },
+      { ...baseState, queueFrames: -1 },
+      { ...baseState, queueFrames: Number.NaN },
+      { ...baseState, resyncRequired: 'no' },
+      { ...baseState, applied: 1 },
+    ];
+    for (const badState of badStates) {
+      expect(() => new LoopBridge(makeLoopWithState(badState))).toThrow(RangeError);
+    }
+    const okBridge = new LoopBridge(makeLoopWithState(baseState));
+    expect(okBridge.getSnapshot().zone).toBe('main');
+  });
+
   it('getSnapshot 缓存：无变化期间恒返回同一引用', () => {
     const bridge = new LoopBridge(makeLoop());
     expect(bridge.getSnapshot()).toBe(bridge.getSnapshot());

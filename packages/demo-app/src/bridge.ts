@@ -84,6 +84,70 @@ function snapshotLoop(loop: ClosedLoop): LoopOps {
     },
   };
 }
+function readStateField(state: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(state, key);
+  } catch {
+    throw new RangeError(`loop state.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`loop state.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function isNonArrayObjectOrNull(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  try {
+    return !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
+function snapshotLoopState(raw: unknown): ClosedLoopState {
+  if (raw === null || typeof raw !== 'object') {
+    throw new RangeError('loop state must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    throw new RangeError('loop state must be an object');
+  }
+  if (isArray) throw new RangeError('loop state must be an object');
+  const zone = readStateField(raw, 'zone');
+  const surfaceId = readStateField(raw, 'surfaceId');
+  const applied = readStateField(raw, 'applied');
+  const staged = readStateField(raw, 'staged');
+  const denied = readStateField(raw, 'denied');
+  const locked = readStateField(raw, 'locked');
+  const queueFrames = readStateField(raw, 'queueFrames');
+  const resyncRequired = readStateField(raw, 'resyncRequired');
+  if (typeof zone !== 'string') throw new RangeError('loop state.zone must be a string');
+  if (typeof surfaceId !== 'string') throw new RangeError('loop state.surfaceId must be a string');
+  if (!isNonArrayObjectOrNull(applied)) throw new RangeError('loop state.applied must be an object or null');
+  if (!isNonArrayObjectOrNull(staged)) throw new RangeError('loop state.staged must be an object or null');
+  if (!isNonArrayObjectOrNull(denied)) throw new RangeError('loop state.denied must be an object or null');
+  if (typeof locked !== 'boolean') throw new RangeError('loop state.locked must be a boolean');
+  if (typeof queueFrames !== 'number' || !Number.isSafeInteger(queueFrames) || queueFrames < 0) {
+    throw new RangeError('loop state.queueFrames must be a non-negative safe integer');
+  }
+  if (typeof resyncRequired !== 'boolean') throw new RangeError('loop state.resyncRequired must be a boolean');
+  return {
+    zone,
+    surfaceId,
+    applied: applied as ClosedLoopState['applied'],
+    staged: staged as ClosedLoopState['staged'],
+    denied: denied as ClosedLoopState['denied'],
+    locked,
+    queueFrames,
+    resyncRequired,
+  };
+}
+
 /**
  * `ClosedLoop` → `GateSurface` 桥（1.11 demo app，v3 §6-M1）：
  *
@@ -172,7 +236,8 @@ export class LoopBridge implements SurfaceController {
     }
   }
 
-  private mapState(state: ClosedLoopState): SurfaceState {
+  private mapState(raw: unknown): SurfaceState {
+    const state = snapshotLoopState(raw);
     return Object.freeze({
       zone: state.zone,
       applied: state.applied,
