@@ -129,6 +129,20 @@ describe('gate', () => {
     ).toBe('block');
   });
 
+  it('rejects unknown top-level gate option keys instead of dropping the stage they name', () => {
+    const ir = chain(5);
+    // `catalg` (or `policiy`) used to be ignored: the host believed the
+    // whitelist/policy stage ran while gate() only ran limits (fail-open by typo).
+    expect(() =>
+      gate(ir, { catalg: {} } as unknown as GateOptions),
+    ).toThrow(/options has unknown key "catalg"/);
+    expect(() =>
+      gate(ir, { policiy: () => ({ entries: [], fixRequests: [] }) } as unknown as GateOptions),
+    ).toThrow(/options has unknown key "policiy"/);
+    // Known keys keep their behavior.
+    expect(gate(ir, { catalog: {} as never }).verdict).toBe('block');
+  });
+
   it('reads gate options and limit/budget overrides via own data descriptors without running getters', () => {
     let reads = 0;
     for (const key of ['limits', 'budget', 'catalog', 'policy', 'fixers'] as const) {

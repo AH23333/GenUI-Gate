@@ -450,9 +450,26 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
   return { cyclePath: null, unreadable: null };
 }
 
+const GATE_OPTION_KEYS: readonly (keyof GateOptions)[] = ['limits', 'catalog', 'budget', 'policy', 'fixers'];
+
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   if (!isPlainRecord(options)) {
     throw new RangeError('gate options must be an object');
+  }
+  let optionKeys: string[];
+  try {
+    optionKeys = Object.keys(options);
+  } catch {
+    throw new RangeError('gate options must be a readable object');
+  }
+  for (const key of optionKeys) {
+    // A typo at this level silently dropped a whole stage (e.g. `catalg` left
+    // the whitelist/schema stage off while the host believed it was enforced).
+    if (!(GATE_OPTION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `gate options has unknown key "${key}" (known: ${GATE_OPTION_KEYS.join(', ')})`,
+      );
+    }
   }
   const readOption = (key: keyof GateOptions): unknown => {
     const read = readOwnField(options, key);
