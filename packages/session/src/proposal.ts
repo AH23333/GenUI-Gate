@@ -1,5 +1,6 @@
-import type { GateResult, TraceEntry } from '@genui/gate';
-import { specHash } from '@genui/ir';
+import { isValidVerdictCombo } from '@genui/gate';
+import type { GateResult, Severity, TraceEntry, VerdictAction } from '@genui/gate';
+import { isJsonValue, specHash } from '@genui/ir';
 import { TxLedger } from '@genui/tx';
 import type { IRNode, JsonValue } from '@genui/ir';
 import type { TxLedgerEntry } from '@genui/tx';
@@ -136,6 +137,80 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
   return snapshot;
 }
 
+const TRACE_REQUIRED_KEYS = ['ruleId', 'severity', 'action', 'nodePath', 'message'] as const;
+const TRACE_OPTIONAL_KEYS = ['before', 'after', 'shadowAction'] as const;
+const SEVERITY_VALUES: readonly Severity[] = ['info', 'warn', 'error', 'critical'];
+const ACTION_VALUES: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
+
+function validateTraceEntry(raw: unknown, label: string): TraceEntry {
+  if (raw === null || typeof raw !== 'object') {
+    throw new RangeError(`${label} must be an object`);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object`);
+  let keys: string[];
+  try {
+    keys = Object.getOwnPropertyNames(raw);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  for (const key of keys) {
+    if (
+      !(TRACE_REQUIRED_KEYS as readonly string[]).includes(key) &&
+      !(TRACE_OPTIONAL_KEYS as readonly string[]).includes(key)
+    ) {
+      throw new RangeError(`${label} has unknown key "${key}"`);
+    }
+  }
+  const copy: Record<string, unknown> = {};
+  for (const key of TRACE_REQUIRED_KEYS) {
+    const read = readOwnField(raw, key);
+    if (read.kind !== 'data') {
+      throw new RangeError(`${label}.${key} must be an own data property`);
+    }
+    copy[key] = read.value;
+  }
+  for (const key of TRACE_OPTIONAL_KEYS) {
+    const read = readOwnField(raw, key);
+    if (read.kind === 'unreadable') {
+      throw new RangeError(`${label}.${key} must be an own data property`);
+    }
+    if (read.kind === 'data' && read.value !== undefined) copy[key] = read.value;
+  }
+  for (const key of ['ruleId', 'nodePath', 'message'] as const) {
+    if (typeof copy[key] !== 'string') {
+      throw new RangeError(`${label}.${key} must be a string`);
+    }
+  }
+  if (!SEVERITY_VALUES.includes(copy.severity as Severity)) {
+    throw new RangeError(`${label}.severity must be a valid severity`);
+  }
+  if (!ACTION_VALUES.includes(copy.action as VerdictAction)) {
+    throw new RangeError(`${label}.action must be a valid VerdictAction`);
+  }
+  if (Object.hasOwn(copy, 'shadowAction')) {
+    if (!ACTION_VALUES.includes(copy.shadowAction as VerdictAction)) {
+      throw new RangeError(`${label}.shadowAction must be a valid VerdictAction`);
+    }
+    if (copy.action !== 'pass') {
+      throw new RangeError(`${label}.shadowAction is only valid on pass entries`);
+    }
+  } else if (!isValidVerdictCombo(copy.severity as Severity, copy.action as VerdictAction)) {
+    throw new RangeError(`${label}.severity/action combination is not legal`);
+  }
+  for (const key of ['before', 'after'] as const) {
+    if (Object.hasOwn(copy, key) && !isJsonValue(copy[key])) {
+      throw new RangeError(`${label}.${key} must be a JSON value`);
+    }
+  }
+  return raw as TraceEntry;
+}
+
 function snapshotTraceEntries(raw: unknown): TraceEntry[] {
   let isArray = false;
   try {
@@ -161,7 +236,7 @@ function snapshotTraceEntries(raw: unknown): TraceEntry[] {
     if (read.kind !== 'data') {
       throw new RangeError('gateResult.trace entries must be own data properties');
     }
-    trace.push(read.value as TraceEntry);
+    trace.push(validateTraceEntry(read.value, `gateResult.trace[${i}]`));
   }
   return trace;
 }

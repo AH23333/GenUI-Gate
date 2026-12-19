@@ -366,6 +366,44 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(events).toEqual([]);
   });
 
+  it('validates trace entry fields via own data descriptors without invoking getters', () => {
+    const { session, events } = newSession();
+    let reads = 0;
+    const entry: Record<string, unknown> = {
+      ruleId: 'r',
+      severity: 'info',
+      action: 'pass',
+      nodePath: '<root>',
+      message: 'x',
+    };
+    Object.defineProperty(entry, 'ruleId', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'r';
+      },
+    });
+    const hostileGate = { ir: T1, verdict: 'pass', trace: [entry] } as unknown as GateResult;
+    expect(() => session.stage('z', hostileGate, { agentRequest: 'auto' })).toThrow(RangeError);
+    expect(reads).toBe(0);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+
+    const validGate = mkGate(T1, 'pass');
+    validGate.trace = [
+      { ruleId: 'r', severity: 'info', action: 'pass', nodePath: '<root>', message: 'x' },
+    ];
+    const staged = session.stage('z', validGate, { agentRequest: 'auto' });
+    expect(staged.status).toBe('staged');
+    expect(staged.proposal!.trace[0]).toEqual({
+      ruleId: 'r',
+      severity: 'info',
+      action: 'pass',
+      nodePath: '<root>',
+      message: 'x',
+    });
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);
