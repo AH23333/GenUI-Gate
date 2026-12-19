@@ -224,4 +224,16 @@ describe('catalog rendering', () => {
       renderCatalogModule(catalog, meta as unknown as { sourceLabel: string; mapName: string }),
     ).toThrow(/unknown key "source"/);
   });
+
+  it('rejects symbol unknown meta keys', () => {
+    const { catalog } = generateFromSource(CORE);
+    const meta: Record<PropertyKey, unknown> = {
+      sourceLabel: 'src/props.ts',
+      mapName: DEFAULT_MAP_NAME,
+    };
+    meta[Symbol('extra')] = true;
+    expect(() =>
+      renderCatalogModule(catalog, meta as unknown as { sourceLabel: string; mapName: string }),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
 });

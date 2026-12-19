@@ -119,17 +119,19 @@ function snapshotMeta(meta: CatalogModuleMeta): CatalogModuleMeta {
     throw new RangeError('catalog meta must be an object');
   }
   if (isArrayMeta) throw new RangeError('catalog meta must be an object');
-  let metaKeys: string[];
+  let metaKeys: (string | symbol)[];
   try {
-    metaKeys = Object.getOwnPropertyNames(meta);
+    metaKeys = Reflect.ownKeys(meta);
   } catch {
     throw new RangeError('catalog meta must be an object');
   }
   for (const key of metaKeys) {
     // An extra misspelled meta key used to be silently dropped from the header;
     // an array carrying both fields also slipped past the descriptor reads.
-    if (key !== 'sourceLabel' && key !== 'mapName') {
-      throw new RangeError(`catalog meta has unknown key "${key}" (known: sourceLabel, mapName)`);
+    if (typeof key !== 'string' || (key !== 'sourceLabel' && key !== 'mapName')) {
+      throw new RangeError(
+        `catalog meta has unknown key "${String(key)}" (known: sourceLabel, mapName)`,
+      );
     }
   }
   const sourceLabel = readOwnDataDescriptor(meta, 'sourceLabel', 'catalog meta').value;
