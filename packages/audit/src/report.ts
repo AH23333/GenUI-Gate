@@ -223,6 +223,12 @@ function snapshotRuleHit(value: unknown, label: string): RuleHit {
   assertKnownKeys(value, RULE_HIT_KEYS, label);
   const shadow = optionalBooleanField(value, 'shadow', label);
   const shadowAction = optionalStringField(value, 'shadowAction', label);
+  if (shadow !== undefined && shadow !== true) {
+    throw new RangeError(`${label}.shadow must be true when present`);
+  }
+  if ((shadow === true) !== (shadowAction !== undefined)) {
+    throw new RangeError(`${label}.shadow and ${label}.shadowAction must be present together`);
+  }
   const count = numberField(value, 'count', label);
   if (count < 1) {
     throw new RangeError(`${label}.count (${count}) must be at least 1`);

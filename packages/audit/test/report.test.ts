@@ -421,6 +421,28 @@ describe('audit report numeric validation', () => {
     expect(() => renderJson(tooManySamples)).toThrow(/ruleHits/);
   });
 
+  it('rejects rule hits whose shadow flag and shadowAction disagree', () => {
+    const base = passingReport();
+    const withHit = (hit: Record<string, unknown>): AuditReport => {
+      const copy = JSON.parse(JSON.stringify(base)) as AuditReport;
+      copy.surfaces[0]!.ruleHits = [hit as unknown as AuditReport['surfaces'][number]['ruleHits'][number]];
+      return copy;
+    };
+    const d = { ruleId: 'store', severity: 'warn', action: 'pass', count: 1, samples: [] };
+    const badHits = [
+      { ...d, shadow: true },
+      { ...d, shadowAction: 'block' },
+      { ...d, shadow: false, shadowAction: 'block' },
+      { ...d, shadow: false },
+    ];
+    for (const hit of badHits) {
+      expect(() => renderJson(withHit(hit)), JSON.stringify(hit)).toThrow(/shadow/);
+      expect(() => renderText(withHit(hit)), JSON.stringify(hit)).toThrow(/shadow/);
+      expect(() => renderHtml(withHit(hit)), JSON.stringify(hit)).toThrow(/shadow/);
+      expect(() => renderGithub(withHit(hit), 'spec.json'), JSON.stringify(hit)).toThrow(/shadow/);
+    }
+  });
+
   it('rejects adapter issue groups with zero count or more samples than count', () => {
     const base = passingReport();
     const zeroCount = {
