@@ -198,9 +198,9 @@ function snapshotTarget(target: FuzzTarget): SnapshotTarget {
 const RUN_OPTION_KEYS = ['seed', 'iterations', 'timeBudgetMs', 'corpusTexts', 'artifactDir'];
 
 function assertKnownRunOptionKeys(options: unknown): void {
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(options as object);
+    keys = Reflect.ownKeys(options as object);
   } catch {
     throw new RangeError('fuzz options keys are not readable');
   }
@@ -208,8 +208,8 @@ function assertKnownRunOptionKeys(options: unknown): void {
     // A misspelled option key ("corpusText", "artifactDirectory") used to be
     // ignored: the corpus was never consulted and finding artifacts were never
     // persisted while the run still reported a clean result.
-    if (!RUN_OPTION_KEYS.includes(key)) {
-      throw new RangeError(`fuzz options has unknown key "${key}" (known: ${RUN_OPTION_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !RUN_OPTION_KEYS.includes(key)) {
+      throw new RangeError(`fuzz options has unknown key "${String(key)}" (known: ${RUN_OPTION_KEYS.join(', ')})`);
     }
   }
 }

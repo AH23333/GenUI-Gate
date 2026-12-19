@@ -595,6 +595,20 @@ describe('fuzz harness descriptor boundaries', () => {
     );
   });
 
+  it('rejects symbol run option keys', () => {
+    const passive: FuzzTarget = {
+      name: 'symbol-keys-canary',
+      description: 'accepts everything',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const options: Record<PropertyKey, unknown> = { seed: 'keys', iterations: 1, timeBudgetMs: 60_000 };
+    options[Symbol('unknown')] = true;
+    expect(() => runFuzzTarget(passive, options as unknown as RunOptions)).toThrow(RangeError);
+    expect(() => makeIterationInput(passive, options as unknown as RunOptions, 0)).toThrow(RangeError);
+  });
+
   it('rejects target names that could escape artifactDir before writing artifacts', () => {
     const baseTarget: FuzzTarget = {
       name: 'safe-target',
