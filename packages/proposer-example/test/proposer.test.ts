@@ -97,6 +97,18 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     expect(indexReads).toBe(0);
   });
 
+  it('rejects rule arrays carrying extra own named or symbol properties', () => {
+    for (const enumerable of [true, false]) {
+      const rules = [CHIP_RULE()];
+      Object.defineProperty(rules, 'extra', { value: 'hidden', enumerable, configurable: true });
+      expect(() => new RuleProposer(rules)).toThrow(RangeError);
+    }
+    const symbolRules = [CHIP_RULE()] as ProposerRule[] & Record<symbol, unknown>;
+    symbolRules[Symbol('extra')] = 'hidden';
+    expect(() => new RuleProposer(symbolRules)).toThrow(RangeError);
+    expect(new RuleProposer([CHIP_RULE()])).toBeInstanceOf(RuleProposer);
+  });
+
   it('fails closed on hostile proxies and never invokes accessors', () => {
     let reads = 0;
     const accessorRule = CHIP_RULE();

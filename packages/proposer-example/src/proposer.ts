@@ -66,6 +66,22 @@ function snapshotRuleList(rules: unknown): unknown[] {
     if (error instanceof TypeError) throw error;
     throw new TypeError('rules must be an array of ProposerRule');
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(rules as object);
+  } catch {
+    throw new TypeError('rules must be an array of ProposerRule');
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    throw new RangeError('rules must not carry extra properties');
+  }
   const list: unknown[] = [];
   for (let i = 0; i < length; i++) {
     let descriptor: PropertyDescriptor | undefined;
