@@ -571,8 +571,25 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
     validateStringLengths(schema, value, path, issues);
   }
   const maxItems = schemaCountKeyword(schema, 'maxItems');
-  if (Array.isArray(value) && maxItems !== undefined && value.length > maxItems) {
-    issues.push({ path, keyword: 'maxItems', message: `array has ${value.length} items, maxItems ${maxItems}` });
+  if (Array.isArray(value) && maxItems !== undefined) {
+    // isJsonValue already validated the descriptor; read it again instead of
+    // touching value.length so Proxy get traps never run (and cannot lie).
+    const lengthRead = readOwnDataField(value as object, 'length');
+    if (
+      lengthRead.kind !== 'data' ||
+      typeof lengthRead.value !== 'number' ||
+      !Number.isSafeInteger(lengthRead.value) ||
+      lengthRead.value < 0
+    ) {
+      throw new Error('schema.maxItems: array length is not a readable own data property');
+    }
+    if (lengthRead.value > maxItems) {
+      issues.push({
+        path,
+        keyword: 'maxItems',
+        message: `array has ${lengthRead.value} items, maxItems ${maxItems}`,
+      });
+    }
   }
   if (
     isPlainObject(value) &&

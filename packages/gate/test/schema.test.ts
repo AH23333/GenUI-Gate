@@ -379,6 +379,29 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(validateProps(schema, { tags: ['a', 'b', 'c'] })[0]).toMatchObject({ keyword: 'maxItems' });
   });
 
+  it('reads array length for maxItems via own descriptor without proxy get traps', () => {
+    let reads = 0;
+    const proxied = new Proxy([1, 2], {
+      get(target, prop, receiver) {
+        if (prop === 'length') reads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const lying = new Proxy([1, 2], {
+      get(target, prop, receiver) {
+        if (prop === 'length') {
+          reads += 1;
+          return 100;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const schema: JsonSchemaSubset = { type: 'object', properties: { tags: { type: 'array', maxItems: 3 } } };
+    expect(validateProps(schema, { tags: proxied as unknown as JsonValue })).toEqual([]);
+    expect(validateProps(schema, { tags: lying as unknown as JsonValue })).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
   it('rejects unknown properties only when additionalProperties is false', () => {
     const strict: JsonSchemaSubset = { type: 'object', properties: { a: { type: 'string' } }, additionalProperties: false };
     const lax: JsonSchemaSubset = { type: 'object', properties: { a: { type: 'string' } } };
