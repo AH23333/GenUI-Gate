@@ -254,6 +254,33 @@ describe('compilePolicy', () => {
     expect(typeof valid.rules[0]!.checkFn).toBe('function');
   });
 
+  it('validates and registers non-enumerable host checks instead of skipping them', () => {
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'r', check: 'hiddenCheck', severity: 'info', action: 'pass', message: 'm' }],
+    };
+    const good: Record<string, unknown> = {};
+    const hiddenFn = () => true;
+    Object.defineProperty(good, 'hiddenCheck', { value: hiddenFn, enumerable: false });
+    const compiled = compilePolicy(doc, { checks: good as never });
+    expect(compiled.rules[0]!.checkFn).toBe(hiddenFn);
+
+    const badValue: Record<string, unknown> = {};
+    Object.defineProperty(badValue, 'hiddenCheck', { value: 42, enumerable: false });
+    expect(() => compilePolicy({ baseline: [] }, { checks: badValue as never })).toThrow(PolicyCompileError);
+
+    let reads = 0;
+    const badGetter: Record<string, unknown> = {};
+    Object.defineProperty(badGetter, 'hiddenGetter', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return () => true;
+      },
+    });
+    expect(() => compilePolicy({ baseline: [] }, { checks: badGetter as never })).toThrow(PolicyCompileError);
+    expect(reads).toBe(0);
+  });
+
   it('rejects prototype-method check names instead of silently matching them', () => {
     // 修复前：`checks['toString']` 等命中原型链非 undefined → 编译静默通过，
     // 且 `rule.checkFn(...)` 方法调用形态 this=rule → 原型方法恒真 → 规则全树命中

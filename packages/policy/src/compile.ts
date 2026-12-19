@@ -508,7 +508,6 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
       collector.add(null, null, 'compile options.checks could not be read safely');
       return checks as CheckRegistry;
     }
-    if (!descriptor.enumerable) continue;
     if (!('value' in descriptor)) {
       collector.add(null, null, `compile options.checks.${key} must not be an accessor property`);
       return checks as CheckRegistry;
