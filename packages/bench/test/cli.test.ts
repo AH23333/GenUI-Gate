@@ -491,6 +491,17 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(runBenchCli(['--list'], io, VERSION, [original])).toBe(0);
   });
 
+  it('rejects CLI task objects carrying symbol own keys', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    const task: Record<string | symbol, unknown> = { ...original };
+    task[Symbol('extra')] = 'hidden';
+    expect(() => runBenchCli(['--list'], io, VERSION, [task as unknown as BenchTask])).toThrow(/unknown key/);
+    expect(() => runBenchCli(['--self-test'], io, VERSION, [task as unknown as BenchTask])).toThrow(
+      /unknown key/,
+    );
+  });
+
   it('runs modes on the snapshotted io and tasks instead of the raw proxy objects', () => {
     const { io, captured } = makeIo();
     const task = CORPUS[0]!;

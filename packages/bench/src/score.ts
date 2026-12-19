@@ -243,17 +243,18 @@ function assertKnownTaskKeys(task: unknown): void {
     throw new RangeError('bench task must be an object');
   }
   if (isArray) throw new RangeError('bench task must be an object');
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(task);
+    keys = Reflect.ownKeys(task);
   } catch {
     throw new RangeError('bench task must be a readable object');
   }
   for (const key of keys) {
     // A misspelled key (expectedRuleId vs expectedRuleIds) must not be silently
-    // dropped from a benchmark task description.
-    if (!(BENCH_TASK_KEYS as readonly string[]).includes(key)) {
-      throw new RangeError(`bench task has unknown key "${key}" (known: ${BENCH_TASK_KEYS.join(', ')})`);
+    // dropped from a benchmark task description. Symbol-keyed fields are not JSON
+    // object keys either and must fail closed the same way.
+    if (typeof key !== 'string' || !(BENCH_TASK_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`bench task has unknown key "${String(key)}" (known: ${BENCH_TASK_KEYS.join(', ')})`);
     }
   }
 }

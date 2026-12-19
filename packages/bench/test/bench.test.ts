@@ -462,6 +462,15 @@ describe('corpus task model', () => {
     });
   });
 
+  it('rejects benchmark task objects carrying symbol own keys', () => {
+    const original = CORPUS[0]!;
+    const task: Record<string | symbol, unknown> = { ...original };
+    task[Symbol('extra')] = 'hidden';
+    expect(() => scoreRepair(task as unknown as BenchTask, original.referenceRepair)).toThrow(RangeError);
+    expect(() => scoreRepairSeries(task as unknown as BenchTask, [original.referenceRepair])).toThrow(RangeError);
+    expect(() => scoreCorpus([task as unknown as BenchTask], new Map())).toThrow(RangeError);
+  });
+
   it('scoreRepair and scoreRepairSeries validate full task fields like scoreCorpus', () => {
     const original = CORPUS[0]!;
     const badTasks = [

@@ -401,19 +401,20 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       throw new RangeError(`bench: tasks[${i}] must be an own data object`);
     }
     if (rawIsArray) throw new RangeError(`bench: tasks[${i}] must be an own data object`);
-    let rawKeys: string[];
+    let rawKeys: (string | symbol)[];
     try {
-      rawKeys = Object.getOwnPropertyNames(raw);
+      rawKeys = Reflect.ownKeys(raw);
     } catch {
       throw new RangeError(`bench: tasks[${i}] must be an own data object`);
     }
     const knownKeys = ['id', 'category', 'prompt', 'seedSpec', 'expectedRuleIds', 'expectedVerdict', 'referenceRepair'];
     for (const key of rawKeys) {
       // A misspelled key (expectedRuleId) used to be dropped by --list/--self-test
-      // even though --dir rejects it through scoreCorpus.
-      if (!knownKeys.includes(key)) {
+      // even though --dir rejects it through scoreCorpus. Symbol-keyed fields are
+      // not JSON object keys either and must fail closed the same way.
+      if (typeof key !== 'string' || !knownKeys.includes(key)) {
         throw new RangeError(
-          `bench: tasks[${i}] has unknown key "${key}" (known: ${knownKeys.join(', ')})`,
+          `bench: tasks[${i}] has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
         );
       }
     }
