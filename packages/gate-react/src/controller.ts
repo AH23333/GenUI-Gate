@@ -172,17 +172,19 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
     throw new RangeError('arbitration must be an object');
   }
   if (isArray) throw new RangeError('arbitration must be an object');
-  let ownKeys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    ownKeys = Object.getOwnPropertyNames(value);
+    ownKeys = Reflect.ownKeys(value);
   } catch {
     throw new RangeError('arbitration keys are not readable');
   }
   for (const key of ownKeys) {
     // A misspelled arbitration key ("userPrefernce") used to be dropped, so the
     // platform policy applied while the host believed user preference won.
-    if (!(ARBITRATION_KEYS as readonly string[]).includes(key)) {
-      throw new RangeError(`arbitration has unknown key "${key}" (known: ${ARBITRATION_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !(ARBITRATION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `arbitration has unknown key "${String(key)}" (known: ${ARBITRATION_KEYS.join(', ')})`,
+      );
     }
   }
   const copy: Record<string, unknown> = {};
@@ -355,9 +357,9 @@ export class GateSurfaceController implements SurfaceController {
       throw new TypeError('options must be an object');
     }
     if (optionsIsArray) throw new TypeError('options must be an object');
-    let optionKeys: string[];
+    let optionKeys: (string | symbol)[];
     try {
-      optionKeys = Object.getOwnPropertyNames(options);
+      optionKeys = Reflect.ownKeys(options);
     } catch {
       throw new RangeError('options keys are not readable');
     }
@@ -365,8 +367,8 @@ export class GateSurfaceController implements SurfaceController {
     for (const key of optionKeys) {
       // A misspelled option key ("autoComit", "zoneName") used to be ignored:
       // the controller stayed in manual-confirm mode on the default zone.
-      if (!knownOptionKeys.includes(key)) {
-        throw new RangeError(`options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+      if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
+        throw new RangeError(`options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
       }
     }
     const zone = readOwnOption(options, 'zone');

@@ -169,6 +169,25 @@ describe('constructor', () => {
     ).toThrow(/unknown key "userPrefernce"/);
   });
 
+  it('rejects symbol own keys on controller options and arbitration', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    const symbolicOptions: Record<PropertyKey, unknown> = { ...base };
+    symbolicOptions[Symbol('extra')] = true;
+    expect(
+      () => new GateSurfaceController(symbolicOptions as unknown as GateSurfaceOptions),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+    const symbolicArbitration: Record<PropertyKey, unknown> = { platformPolicy: 'auto' };
+    symbolicArbitration[Symbol('extra')] = true;
+    expect(
+      () =>
+        new GateSurfaceController({
+          ...base,
+          arbitration: symbolicArbitration as unknown as ArbitrationRequest,
+        }),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('rejects array options instead of reading named fields off an array', () => {
     const session = new ProposalSession();
     const base = { zone: 'main', session, evaluate: specEvaluate };
