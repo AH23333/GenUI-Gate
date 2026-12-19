@@ -29,10 +29,10 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
     return parseError(index, 'stream entry is not a JSON object');
   }
   const envelope = value as Record<string, unknown>;
-  const ownData = new Map<string, unknown>();
-  let names: string[];
+  const ownData = new Map<PropertyKey, unknown>();
+  let names: (string | symbol)[];
   try {
-    names = Object.getOwnPropertyNames(envelope);
+    names = Reflect.ownKeys(envelope);
   } catch {
     return parseError(index, 'stream entry keys are not readable');
   }
@@ -100,11 +100,11 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
   for (const key of names) {
     // Check every own name, not only enumerable ones: a non-enumerable extra
     // key was silently dropped even though message/version read own names.
-    if (!allowed.has(key)) {
+    if (typeof key !== 'string' || !allowed.has(key)) {
       return {
         issue: {
           code: 'unexpected-envelope-key',
-          message: `envelope carries unexpected key "${key}"`,
+          message: `envelope carries unexpected key "${String(key)}"`,
           messageIndex: index,
         },
       };
