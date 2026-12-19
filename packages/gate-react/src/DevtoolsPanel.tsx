@@ -141,7 +141,7 @@ function ReportBlock({ report, testPrefix }: { readonly report: ZoneReport; read
 
 function eventWindow(log: readonly EventLogEntry[], eventLimit: number | undefined): readonly EventLogEntry[] {
   if (eventLimit === undefined) return log;
-  const limit = Number.isNaN(eventLimit) ? 0 : Math.max(0, Math.floor(eventLimit));
+  const limit = Number.isFinite(eventLimit) ? Math.max(0, Math.floor(eventLimit)) : 0;
   return log.slice(Math.max(0, log.length - limit));
 }
 

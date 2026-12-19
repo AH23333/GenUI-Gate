@@ -102,11 +102,13 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     ]);
   });
 
-  it('eventLimit：NaN 不显示事件，小数向下取整', () => {
+  it('eventLimit：NaN 与 ±Infinity 不显示事件，小数向下取整', () => {
     const metrics = drive(staged(1, 'pass'), committed(1, true), staged(2, 'pass'));
-    render(<DevtoolsPanel snapshot={metrics.snapshot()} eventLimit={Number.NaN} />);
-    expect(document.querySelectorAll('[data-testid="devtools-events"] li')).toHaveLength(0);
-    cleanup();
+    for (const limit of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      render(<DevtoolsPanel snapshot={metrics.snapshot()} eventLimit={limit} />);
+      expect(document.querySelectorAll('[data-testid="devtools-events"] li')).toHaveLength(0);
+      cleanup();
+    }
     render(<DevtoolsPanel snapshot={metrics.snapshot()} eventLimit={2.9} />);
     const items = [...document.querySelectorAll('[data-testid="devtools-events"] li')];
     expect(items.map((li) => li.textContent)).toEqual([
