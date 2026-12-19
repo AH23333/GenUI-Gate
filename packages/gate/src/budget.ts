@@ -94,6 +94,10 @@ function scanProps(
         budget.exhausted = true;
         return;
       }
+      if (!hasOnlyArrayIndexes(item as object, length)) {
+        budget.exhausted = true;
+        return;
+      }
       findings.push({ key: current.key, path: current.path, kind: 'list', size: length });
       // Length alone already exceeds the remaining scan entries (or the fixed
       // budget): fail closed without pushing per-index frames for a sparse array.
