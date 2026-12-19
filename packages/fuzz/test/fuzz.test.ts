@@ -14,7 +14,7 @@ import {
   type FuzzTarget,
   type RunOptions,
 } from '../src/runner';
-import { FUZZ_TARGETS } from '../src/targets';
+import { coerceIrNode, FUZZ_TARGETS } from '../src/targets';
 
 const SMOKE_OPTIONS = (iterations: number): RunOptions => ({
   seed: 'fuzz-smoke',
@@ -314,6 +314,16 @@ describe('seed corpus', () => {
       expect(typeof text).toBe('string');
       expect(text.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('fuzz IR coercion', () => {
+  it('preserves a JSON own slot named __proto__ without changing the slots prototype', () => {
+    const input = JSON.parse('{"slots":{"__proto__":[{"type":"Text"}]}}') as unknown;
+    const node = coerceIrNode(input, 1, 'root');
+    expect(Object.getPrototypeOf(node.slots)).toBe(Object.prototype);
+    expect(Object.hasOwn(node.slots, '__proto__')).toBe(true);
+    expect(node.slots['__proto__']).toHaveLength(1);
   });
 });
 

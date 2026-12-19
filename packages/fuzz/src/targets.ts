@@ -56,7 +56,7 @@ function jsonSnapshot(value: object): JsonValue {
 }
 
 /** Coerce a generated JSON value into a shallow-valid IRNode tree (depth-bounded). */
-function coerceIrNode(value: unknown, depth: number, id: string): IRNode {
+export function coerceIrNode(value: unknown, depth: number, id: string): IRNode {
   const source: JsonObject = isJsonObjectValue(value) ? value : {};
   const type = typeof source.type === 'string' ? source.type : 'Text';
   const props: JsonObject = isJsonObjectValue(source.props) ? source.props : {};
@@ -66,13 +66,20 @@ function coerceIrNode(value: unknown, depth: number, id: string): IRNode {
     let slotIndex = 0;
     for (const name of Object.keys(slotObject)) {
       const child: unknown = slotObject[name];
+      let children: IRNode[];
       if (Array.isArray(child)) {
-        slots[name] = child.map((entry, i) =>
+        children = child.map((entry, i) =>
           coerceIrNode(entry, depth - 1, `${id}-${slotIndex}-${i}`),
         );
       } else {
-        slots[name] = [coerceIrNode(child, depth - 1, `${id}-${slotIndex}`)];
+        children = [coerceIrNode(child, depth - 1, `${id}-${slotIndex}`)];
       }
+      Object.defineProperty(slots, name, {
+        value: children,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
       slotIndex++;
     }
   }
