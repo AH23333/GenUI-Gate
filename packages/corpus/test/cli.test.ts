@@ -485,6 +485,22 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(() => runCorpusCli(base.io, ROOTS, arrayPaths, VERSION, ['list'])).toThrow(/own data object/);
   });
 
+  it('rejects args arrays carrying extra named or symbol properties', () => {
+    for (const enumerable of [true, false]) {
+      const t = makeIo();
+      const args = ['--version'];
+      Object.defineProperty(args, 'extra', { value: 'list', enumerable, configurable: true });
+      expect(() => runCorpusCli(t.io, ROOTS, PATHS, VERSION, args)).toThrow(RangeError);
+      expect(t.out).toEqual([]);
+    }
+    const t = makeIo();
+    const symbolArgs = ['--version'];
+    (symbolArgs as unknown as Record<symbol, string>)[Symbol('extra')] = 'list';
+    expect(() => runCorpusCli(t.io, ROOTS, PATHS, VERSION, symbolArgs)).toThrow(RangeError);
+    expect(t.out).toEqual([]);
+    expect(runCorpusCli(t.io, ROOTS, PATHS, VERSION, ['--version'])).toBe(0);
+  });
+
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();
