@@ -66,18 +66,18 @@ function snapshotAuditOptions(options: AuditOptions): {
     throw new RangeError('audit options must be an object');
   }
   if (optionsIsArray) throw new RangeError('audit options must be an object');
-  let optionKeys: string[];
+  let optionKeys: (string | symbol)[];
   try {
-    optionKeys = Object.getOwnPropertyNames(options);
+    optionKeys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('audit options must be a readable object');
   }
   for (const key of optionKeys) {
     // A misspelled option name (policyMetadata / policiy) used to be dropped:
     // the host believed policy evaluation ran while the report showed none.
-    if (!(AUDIT_OPTION_KEYS as readonly string[]).includes(key)) {
+    if (typeof key !== 'string' || !(AUDIT_OPTION_KEYS as readonly string[]).includes(key)) {
       throw new RangeError(
-        `audit options has unknown key "${key}" (known: ${AUDIT_OPTION_KEYS.join(', ')})`,
+        `audit options has unknown key "${String(key)}" (known: ${AUDIT_OPTION_KEYS.join(', ')})`,
       );
     }
   }
@@ -109,9 +109,9 @@ function snapshotAuditOptions(options: AuditOptions): {
       throw new RangeError('audit options.policyMeta must be an object');
     }
     if (metaIsArray) throw new RangeError('audit options.policyMeta must be an object');
-    let metaKeys: string[];
+    let metaKeys: (string | symbol)[];
     try {
-      metaKeys = Object.getOwnPropertyNames(rawMeta);
+      metaKeys = Reflect.ownKeys(rawMeta);
     } catch {
       throw new RangeError('audit options.policyMeta must be a readable object');
     }
@@ -119,7 +119,7 @@ function snapshotAuditOptions(options: AuditOptions): {
       // A misspelled metadata key must not be silently dropped from the report.
       if (key !== 'policyHash' && key !== 'ruleCount') {
         throw new RangeError(
-          `audit options.policyMeta has unknown key "${key}" (known: policyHash, ruleCount)`,
+          `audit options.policyMeta has unknown key "${String(key)}" (known: policyHash, ruleCount)`,
         );
       }
     }

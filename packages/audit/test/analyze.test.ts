@@ -356,6 +356,15 @@ describe('audit: report totals', () => {
     expect(() => audit('{}', { policyMeta: hiddenMeta } as never)).toThrow(/unknown key "rulecount"/);
   });
 
+  it('rejects symbol own keys on audit options and policyMeta', () => {
+    const symbolicOptions: Record<PropertyKey, unknown> = {};
+    symbolicOptions[Symbol('extra')] = true;
+    expect(() => audit('{}', symbolicOptions as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+    const symbolicMeta: Record<PropertyKey, unknown> = { policyHash: 'a'.repeat(64), ruleCount: 1 };
+    symbolicMeta[Symbol('extra')] = true;
+    expect(() => audit('{}', { policyMeta: symbolicMeta } as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('rejects array audit options and unknown or array policyMeta keys', () => {
     expect(() => audit('{}', [] as unknown as never)).toThrow(/audit options must be an object/);
     expect(() =>
