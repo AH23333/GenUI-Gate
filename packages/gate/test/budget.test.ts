@@ -561,6 +561,20 @@ describe('gate pipeline with budget stage', () => {
     expect(checkBudget(node('n4', nullProtoProps), DEFAULT_BUDGETS)).toEqual([]);
   });
 
+  it('fails closed on non-plain nested prop containers', () => {
+    const date = node('n1', { config: new Date() as never });
+    const map = node('n2', { config: new Map([['k', 'v']]) as never });
+    const custom = Object.create({ inherited: true }) as Record<string, unknown>;
+    custom.value = 'x';
+    const customNode = node('n3', { config: custom as never });
+
+    for (const ir of [date, map, customNode]) {
+      expect(checkBudget(ir, DEFAULT_BUDGETS)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ ruleId: 'budget.scan-budget', action: 'block' })]),
+      );
+    }
+  });
+
   it('fails closed on symbol prop and slot keys', () => {
     const props: Record<PropertyKey, unknown> = {};
     props[Symbol('extra')] = 'x';

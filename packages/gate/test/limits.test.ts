@@ -322,6 +322,24 @@ describe('checkLimits', () => {
     expect(violations[0]!.message).toContain('scan budget');
   });
 
+  it('fails closed on nested props that are not JSON values', () => {
+    const date = { id: 'date', type: 'Text', props: { config: new Date() }, slots: {} } as unknown as IRNode;
+    const map = { id: 'map', type: 'Text', props: { config: new Map([['k', 'v']]) }, slots: {} } as unknown as IRNode;
+    const custom = Object.create({ inherited: true });
+    custom.value = 'x';
+    const customNode = { id: 'custom', type: 'Text', props: { config: custom }, slots: {} } as unknown as IRNode;
+    const invalidValues: unknown[] = [undefined, () => undefined, Symbol('x'), 1n, Number.NaN, Number.POSITIVE_INFINITY];
+    const invalidNodes = invalidValues.map((config, index) =>
+      ({ id: `invalid-${index}`, type: 'Text', props: { config }, slots: {} }) as unknown as IRNode,
+    );
+
+    for (const ir of [date, map, customNode, ...invalidNodes]) {
+      expect(checkLimits(ir, DEFAULT_LIMITS)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ ruleId: 'limits.prop-size', action: 'block' })]),
+      );
+    }
+  });
+
   it('detects slot cycles instead of burning through maxNodes (even a huge limit terminates)', () => {
     const a = leaf('a');
     const b = leaf('b');

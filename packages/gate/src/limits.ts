@@ -79,7 +79,9 @@ function propByteSize(value: JsonValue): number {
   // Most IR props are scalar JSON values. Avoid allocating a one-entry stack
   // for that common case; containers still use the bounded iterative scan.
   if (typeof value === 'string') return jsonStringByteSize(value);
-  if (typeof value === 'number') return String(value).length;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value).length : Number.POSITIVE_INFINITY;
+  }
   if (typeof value === 'boolean') return value ? 4 : 5;
   if (value === null) return 4;
 
@@ -94,6 +96,7 @@ function propByteSize(value: JsonValue): number {
       continue;
     }
     if (typeof current === 'number') {
+      if (!Number.isFinite(current)) return Number.POSITIVE_INFINITY;
       total += String(current).length;
       continue;
     }
@@ -105,7 +108,7 @@ function propByteSize(value: JsonValue): number {
       total += 4;
       continue;
     }
-    if (typeof current !== 'object') continue;
+    if (typeof current !== 'object') return Number.POSITIVE_INFINITY;
     let isArray: boolean;
     try {
       isArray = Array.isArray(current);
@@ -142,6 +145,10 @@ function propByteSize(value: JsonValue): number {
       }
       continue;
     }
+    // IR props are JSON objects. A nested Date/Map/class instance has no JSON
+    // representation under the gate contract; counting its enumerable surface
+    // as `{}` would let hostile values bypass maxPropBytes.
+    if (!isPlainRecord(current)) return Number.POSITIVE_INFINITY;
     let keys: string[];
     try {
       // Count every own string key, including non-enumerable ones: the gate

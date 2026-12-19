@@ -138,6 +138,13 @@ function scanProps(
       }
       continue;
     }
+    // Nested prop containers must remain JSON plain records. Treating Date,
+    // Map, or a custom-prototype instance as an empty object would skip its
+    // unsupported value and silently bypass the budget scan.
+    if (!isPlainRecord(item)) {
+      budget.exhausted = true;
+      return;
+    }
     let keys: string[];
     try {
       const ownKeys = Reflect.ownKeys(item);
