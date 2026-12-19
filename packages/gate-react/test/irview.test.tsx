@@ -337,3 +337,16 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(empty.container.textContent).toBe('');
   });
 });
+
+describe('IrView rejects symbol slot keys', () => {
+  it('reports invalid IR instead of silently omitting symbol-keyed children', () => {
+    const slots: Record<PropertyKey, IRNode[]> = {};
+    slots[Symbol('hidden')] = [n('h1', 'Label', { text: 'hidden' })];
+    const tree = n('p1', 'Panel', {}, slots as Record<string, IRNode[]>);
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const { container } = render(<IrView node={tree} catalog={catalog} onSkip={onSkip} />);
+
+    expect(container.textContent).toBe('');
+    expect(onSkip).toHaveBeenCalledWith('invalid-node', tree);
+  });
+});

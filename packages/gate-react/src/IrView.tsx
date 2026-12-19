@@ -122,11 +122,16 @@ function readArrayDescriptor(value: unknown): { readonly ok: boolean; readonly l
 }
 
 function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
-  let names: string[];
+  let keys: (string | symbol)[];
   try {
-    names = Object.getOwnPropertyNames(slots);
+    keys = Reflect.ownKeys(slots);
   } catch {
     return null;
+  }
+  const names: string[] = [];
+  for (const key of keys) {
+    if (typeof key !== 'string') return null;
+    names.push(key);
   }
   const out: IRNode[] = [];
   for (const name of names) {
