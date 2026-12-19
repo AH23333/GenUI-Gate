@@ -855,16 +855,25 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
     }
 
     const slots = slotsRead.value;
-    let slotNames: string[];
+    let slotNames: (string | symbol)[];
     try {
       // Every own slot name must be walked, including hidden non-enumerable
       // ones, so schema validation cannot be skipped for a hidden child.
-      slotNames = Object.getOwnPropertyNames(slots);
+      slotNames = Reflect.ownKeys(slots);
     } catch {
       violations.push(unreadableNodeTrace(path, 'unreadable slot names'));
       continue;
     }
     for (const slotName of slotNames) {
+      if (typeof slotName !== 'string') {
+        violations.push(
+          unreadableNodeTrace(
+            `${path}/slots.${String(slotName)}`,
+            'slot name must be a string (symbol keys are not allowed)',
+          ),
+        );
+        continue;
+      }
       const slotRead = readOwnField(slots, slotName);
       if (!slotRead.ok || !slotRead.present) {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'unreadable slot descriptor'));

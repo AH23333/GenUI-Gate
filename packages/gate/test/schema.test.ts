@@ -968,6 +968,25 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     ).toEqual([]);
   });
 
+  it('fails closed on slots carrying symbol own keys in checkSchema', () => {
+    const catalog: Catalog = { Text: { propsSchema: { type: 'object' } } };
+    const slots: Record<PropertyKey, IRNode[]> = { default: [leaf('child', 'Text', {})] };
+    slots[Symbol('extra')] = [leaf('hidden', 'Text', {})];
+    const violations = checkSchema(
+      { id: 'r', type: 'Text', props: {}, slots: slots as unknown as Record<string, IRNode[]> } as IRNode,
+      catalog,
+    );
+    expect(
+      violations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.Symbol(extra)' &&
+          /symbol/.test(v.message),
+      ),
+    ).toBe(true);
+  });
+
   it('fails closed on hostile catalog lookup descriptors without running getters', () => {
     let reads = 0;
     const hostileCatalog: Record<string, unknown> = {};
