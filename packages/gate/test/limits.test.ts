@@ -203,6 +203,36 @@ describe('checkLimits', () => {
     expect(symbolViolations[0]).toMatchObject({ ruleId: 'limits.prop-size', action: 'block' });
   });
 
+  it('fails closed on objects carrying symbol own properties inside props', () => {
+    const hidden: Record<PropertyKey, unknown> = {};
+    hidden[Symbol('hidden')] = 'x'.repeat(DEFAULT_LIMITS.maxPropBytes + 1);
+    const namedViolations = checkLimits(
+      { id: 's1', type: 'Text', props: { config: hidden as never }, slots: {} } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(namedViolations).toHaveLength(1);
+    expect(namedViolations[0]).toMatchObject({
+      ruleId: 'limits.prop-size',
+      action: 'block',
+      nodePath: '<root>.props.config',
+    });
+
+    const small: Record<PropertyKey, unknown> = {};
+    small[Symbol('meta')] = 'ok';
+    const symbolViolations = checkLimits(
+      { id: 's2', type: 'Text', props: { config: small as never }, slots: {} } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(symbolViolations).toHaveLength(1);
+    expect(symbolViolations[0]).toMatchObject({ ruleId: 'limits.prop-size', action: 'block' });
+    expect(
+      checkLimits(
+        { id: 's3', type: 'Text', props: { config: { list: ['a'] } as never }, slots: {} } as IRNode,
+        DEFAULT_LIMITS,
+      ),
+    ).toEqual([]);
+  });
+
   it('fails closed when a prop scan exceeds the budget (cyclic prop)', () => {
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
