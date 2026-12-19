@@ -51,4 +51,15 @@ describe('cloneJsonValue', () => {
     }
     expect(cloneJsonValue({ list: [1, 'x'] } as never)).toEqual({ list: [1, 'x'] });
   });
+
+  it('rejects object records carrying extra symbol own properties', () => {
+    const top: Record<string | symbol, unknown> = { ok: 1 };
+    top[Symbol('extra')] = 'hidden';
+    expect(() => cloneJsonValue(top as never)).toThrow(RangeError);
+
+    const nested: { inner: Record<string | symbol, unknown> } = { inner: { ok: 1 } };
+    nested.inner[Symbol('extra')] = 'hidden';
+    expect(() => cloneJsonValue(nested as never)).toThrow(RangeError);
+    expect(cloneJsonValue({ nested: { ok: 1 } } as never)).toEqual({ nested: { ok: 1 } });
+  });
 });

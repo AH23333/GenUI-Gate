@@ -68,6 +68,18 @@ function cloneValue(value: unknown): JsonValue {
   if (proto !== Object.prototype && proto !== null) {
     throw new RangeError('value must be a JSON value');
   }
+  // The array branch already fails closed on extra symbol properties; object
+  // records must reject symbol own keys too instead of silently dropping them
+  // from the snapshot (which would commit a different action than was validated).
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError('value must be a JSON value');
+  }
+  for (const key of ownKeys) {
+    if (typeof key !== 'string') throw new RangeError('value must be a JSON value');
+  }
   let keys: string[];
   try {
     keys = Object.keys(record);
