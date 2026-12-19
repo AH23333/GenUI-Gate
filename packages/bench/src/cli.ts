@@ -333,6 +333,25 @@ function snapshotBenchIo(io: CliIo): CliIo {
   };
 }
 
+function assertOnlyArrayIndexes(value: object, length: number, label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
+}
+
 function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
   let isArray = false;
   try {
@@ -358,6 +377,7 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
     if (error instanceof RangeError) throw error;
     throw new RangeError('bench: tasks must be an array of own data objects');
   }
+  assertOnlyArrayIndexes(tasks as object, length, 'bench: tasks');
   const snapshot: BenchTask[] = [];
   const seenIds = new Set<string>();
   for (let i = 0; i < length; i++) {
@@ -431,6 +451,7 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       if (error instanceof RangeError) throw error;
       throw new RangeError(`bench: tasks[${i}].expectedRuleIds must be an array of own data strings`);
     }
+    assertOnlyArrayIndexes(rulesRead as object, rulesLength, `bench: tasks[${i}].expectedRuleIds`);
     const expectedRuleIds: string[] = [];
     for (let j = 0; j < rulesLength; j++) {
       let rulesDescriptor: PropertyDescriptor | undefined;

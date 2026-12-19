@@ -463,6 +463,34 @@ describe('genui-bench CLI multi-round submissions', () => {
     );
   });
 
+  it('rejects CLI task arrays carrying extra own named or symbol properties', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    const extraRuleArrays: string[][] = [];
+    for (const enumerable of [true, false]) {
+      const rules = [...original.expectedRuleIds];
+      Object.defineProperty(rules, 'extra', { value: 'rule-x', enumerable, configurable: true });
+      extraRuleArrays.push(rules);
+    }
+    const symbolRules = [...original.expectedRuleIds] as string[] & Record<symbol, string>;
+    symbolRules[Symbol('extra')] = 'rule-x';
+    extraRuleArrays.push(symbolRules);
+    for (const expectedRuleIds of extraRuleArrays) {
+      const task = { ...original, expectedRuleIds };
+      expect(() => runBenchCli(['--list'], io, VERSION, [task])).toThrow(/extra properties/);
+      expect(() => runBenchCli(['--self-test'], io, VERSION, [task])).toThrow(/extra properties/);
+    }
+    for (const enumerable of [true, false]) {
+      const tasks = [original];
+      Object.defineProperty(tasks, 'extra', { value: 'hidden', enumerable, configurable: true });
+      expect(() => runBenchCli(['--list'], io, VERSION, tasks)).toThrow(/extra properties/);
+    }
+    const symbolTasks = [original] as BenchTask[] & Record<symbol, string>;
+    symbolTasks[Symbol('extra')] = 'hidden';
+    expect(() => runBenchCli(['--list'], io, VERSION, symbolTasks)).toThrow(/extra properties/);
+    expect(runBenchCli(['--list'], io, VERSION, [original])).toBe(0);
+  });
+
   it('runs modes on the snapshotted io and tasks instead of the raw proxy objects', () => {
     const { io, captured } = makeIo();
     const task = CORPUS[0]!;
