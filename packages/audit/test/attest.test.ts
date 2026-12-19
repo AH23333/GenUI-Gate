@@ -374,6 +374,29 @@ describe('audit attestation bundles', () => {
     });
   });
 
+  it('rejects bundle attestations arrays carrying extra own named or symbol properties', () => {
+    const signed = signRun(runAudit(PASSING_SPEC));
+    for (const enumerable of [true, false]) {
+      const extra = [...signed.attestations];
+      Object.defineProperty(extra, 'extra', { value: 'hidden', enumerable, configurable: true });
+      const candidate = { ...signed, attestations: extra };
+      expect(isAuditBundle(candidate)).toBe(false);
+      expect(verifyAuditBundle(candidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+        ok: false,
+        reason: 'bad-format',
+      });
+    }
+    const symbolExtra = [...signed.attestations] as unknown[] & Record<symbol, unknown>;
+    symbolExtra[Symbol('extra')] = 'hidden';
+    const symbolCandidate = { ...signed, attestations: symbolExtra };
+    expect(isAuditBundle(symbolCandidate)).toBe(false);
+    expect(verifyAuditBundle(symbolCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+    expect(isAuditBundle(signed)).toBe(true);
+  });
+
   it('reads verify options via own data descriptors without running getters', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     let reads = 0;
@@ -541,6 +564,20 @@ describe('audit attestation bundles', () => {
         policyMeta: hiddenMeta,
       } as never),
     ).toThrow(/unknown key "policyHsh"/);
+  });
+
+  it('rejects build run gateResults arrays carrying extra own named or symbol properties', () => {
+    const base = runAudit(PASSING_SPEC);
+    const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    for (const enumerable of [true, false]) {
+      const extra = [...base.gateResults];
+      Object.defineProperty(extra, 'extra', { value: 'hidden', enumerable, configurable: true });
+      expect(() => buildAuditBundle({ ...base, gateResults: extra }, options)).toThrow(RangeError);
+    }
+    const symbolExtra = [...base.gateResults] as unknown[] & Record<symbol, unknown>;
+    symbolExtra[Symbol('extra')] = 'hidden';
+    expect(() => buildAuditBundle({ ...base, gateResults: symbolExtra as never }, options)).toThrow(RangeError);
+    expect(() => buildAuditBundle(base, options)).not.toThrow();
   });
 
   it('snapshots the audit run in buildAuditBundle without running getters', () => {

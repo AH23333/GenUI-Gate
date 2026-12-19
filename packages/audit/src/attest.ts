@@ -87,6 +87,26 @@ function isArrayValue(value: unknown): boolean {
   }
 }
 
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
 /** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || isArrayValue(value)) return false;
@@ -184,6 +204,7 @@ function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
   ) {
     return null;
   }
+  if (!hasOnlyArrayIndexes(items, lengthField.value)) return null;
   const entries: SurfaceAttestationEntry[] = [];
   for (let index = 0; index < lengthField.value; index += 1) {
     const item = ownDataProperty(items, String(index));
@@ -298,6 +319,9 @@ function snapshotBuildRun(run: AuditRun): { report: AuditReport; gateResults: re
     lengthField.value < 0
   ) {
     throw new RangeError('build run.gateResults must have a readable length');
+  }
+  if (!hasOnlyArrayIndexes(gateResultsValue, lengthField.value)) {
+    throw new RangeError('build run.gateResults must not carry extra properties');
   }
   const gateResults: GateResult[] = [];
   for (let index = 0; index < lengthField.value; index += 1) {
