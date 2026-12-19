@@ -243,6 +243,23 @@ describe('buildTimeline', () => {
     expect(proxyTimeline.entries[0]!.proposalId).toBe('p1');
   });
 
+  it('fails closed when history array carries extra own properties', () => {
+    const named = commitAll([T1]);
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    expect(buildTimeline(named)).toEqual({ entries: [], tampered: true });
+    expect(() => diffAt(named, 0)).toThrow(RangeError);
+    expect(() => stepDiffs(named, 0, 0)).toThrow(RangeError);
+
+    const symbolic = commitAll([T1]) as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    expect(buildTimeline(symbolic as unknown as CommittedProposal[])).toEqual({ entries: [], tampered: true });
+    expect(() => diffBetween(symbolic as unknown as CommittedProposal[], 0, 0)).toThrow(RangeError);
+
+    const clean = commitAll([T1]);
+    expect(buildTimeline(clean).entries).toHaveLength(1);
+    expect(diffAt(clean, 0).added.length).toBeGreaterThan(0);
+  });
+
   it('diff helpers read history arrays via descriptors without invoking index or length getters', () => {
     const history = commitAll([T1, T2]);
     let indexReads = 0;

@@ -181,28 +181,43 @@ function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
   return { flagged, shadow };
 }
 
-function snapshotHistory(history: unknown): unknown[] {
+function snapshotHistory(history: unknown): unknown[] | null {
   let isArray: boolean;
   try {
     isArray = Array.isArray(history);
   } catch {
-    return [];
+    return null;
   }
-  if (!isArray) return [];
+  if (!isArray) return null;
   let length = 0;
   try {
     const descriptor = Object.getOwnPropertyDescriptor(history as object, 'length');
     if (
-      descriptor !== undefined &&
-      'value' in descriptor &&
-      typeof descriptor.value === 'number' &&
-      Number.isSafeInteger(descriptor.value) &&
-      descriptor.value >= 0
+      descriptor === undefined ||
+      !('value' in descriptor) ||
+      typeof descriptor.value !== 'number' ||
+      !Number.isSafeInteger(descriptor.value) ||
+      descriptor.value < 0
     ) {
-      length = descriptor.value;
+      return null;
     }
+    length = descriptor.value;
   } catch {
-    return [];
+    return null;
+  }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(history as object);
+  } catch {
+    return null;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    return null;
   }
   const items: unknown[] = [];
   for (let i = 0; i < length; i++) {
@@ -254,6 +269,7 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   const entries: TimelineEntry[] = [];
   let tampered = false;
   const snapshots = snapshotHistory(history);
+  if (snapshots === null) return { entries: [], tampered: true };
   for (let i = 0; i < snapshots.length; i++) {
     const snap = snapshots[i] as CommittedProposal;
     const record = snapshotRecord(snap);
@@ -299,6 +315,7 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
 /** 第 index 条相对前一条的 fresh diff（首条 = 整树 vs 空） */
 export function diffAt(history: readonly CommittedProposal[], index: number): ProposalDiff {
   const snapshots = snapshotHistory(history);
+  if (snapshots === null) throw new RangeError('history is not a readable array');
   assertIndex(snapshots.length, index, 'index');
   const current = snapshotIrPrime(snapshots, index, 'index');
   if (index === 0) return diffTrees(null, current);
@@ -316,6 +333,7 @@ export function diffBetween(
   toIndex: number,
 ): ProposalDiff {
   const snapshots = snapshotHistory(history);
+  if (snapshots === null) throw new RangeError('history is not a readable array');
   assertIndex(snapshots.length, fromIndex, 'fromIndex');
   assertIndex(snapshots.length, toIndex, 'toIndex');
   return diffTrees(
@@ -336,6 +354,7 @@ export function stepDiffs(
   toIndex: number,
 ): readonly ProposalDiff[] {
   const snapshots = snapshotHistory(history);
+  if (snapshots === null) throw new RangeError('history is not a readable array');
   assertIndex(snapshots.length, fromIndex, 'fromIndex');
   assertIndex(snapshots.length, toIndex, 'toIndex');
   const steps: ProposalDiff[] = [];
