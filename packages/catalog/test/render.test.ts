@@ -123,6 +123,23 @@ describe('catalog rendering', () => {
     expect(reads).toBe(0);
     expect(renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME })).toBe(expectedModule);
   });
+  it('rejects snapshot arrays carrying extra own named or symbol properties', () => {
+    const makeCatalog = (): Catalog =>
+      ({ Text: { propsSchema: { type: 'object', properties: { align: { enum: ['start', 'end'] } } } } }) as unknown as Catalog;
+    for (const enumerable of [true, false]) {
+      const catalog = makeCatalog();
+      const enumValues = catalog['Text']!.propsSchema.properties!['align']!.enum as unknown[];
+      Object.defineProperty(enumValues, 'extra', { value: 'middle', enumerable, configurable: true });
+      expect(() => renderCatalogJson(catalog)).toThrow(RangeError);
+    }
+    const symbolCatalog = makeCatalog();
+    const symbolEnum = symbolCatalog['Text']!.propsSchema.properties!['align']!.enum as unknown[] &
+      Record<symbol, unknown>;
+    symbolEnum[Symbol('extra')] = 'middle';
+    expect(() => renderCatalogJson(symbolCatalog)).toThrow(RangeError);
+    expect(renderCatalogJson(makeCatalog())).toContain('"enum": [');
+  });
+
   it('preserves an own __proto__ key instead of dropping it into the prototype', () => {
     // JSON.parse models a catalog file that literally declares a component named
     // "__proto__": it is an own enumerable data key. Assigning it onto a plain

@@ -56,6 +56,22 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
       if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
         throw new RangeError(`${label}.length must be a non-negative integer`);
       }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(target);
+      } catch {
+        throw new RangeError(`${label} keys must be readable`);
+      }
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+            continue;
+          }
+        }
+        throw new RangeError(`${label} must not carry extra properties`);
+      }
       const out: unknown[] = [];
       for (let index = 0; index < length; index += 1) {
         const item = readOwnDataDescriptor(value, String(index), label).value;
