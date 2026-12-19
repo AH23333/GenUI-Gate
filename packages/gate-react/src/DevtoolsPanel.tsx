@@ -89,6 +89,9 @@ function eventLine(entry: EventLogEntry): string {
 }
 
 const DENIED_REASONS: readonly DeniedReason[] = ['blocked', 'user-lock', 'gate-error'];
+const ENGAGEMENT_GATES: readonly string[] = ['pass', 'fail', 'insufficient-data'];
+const COUNT_FIELDS = COUNT_ROWS.map(([field]) => field);
+const RATE_FIELDS = RATE_ROWS.map(([field]) => field);
 
 interface SnapshotSurface {
   readonly zone: string;
@@ -158,6 +161,57 @@ function readOwnDataField(target: unknown, key: string, label: string): unknown 
     throw new RangeError(`${label}.${key} must be an own data property`);
   }
   return descriptor.value;
+}
+
+function asRecord(value: unknown, label: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object') {
+    throw new RangeError(`${label} must be an object`);
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be an object`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object`);
+  return value as Record<string, unknown>;
+}
+
+function assertZoneReportShape(value: unknown, label: string): void {
+  const record = asRecord(value, label);
+  if (typeof readOwnDataField(record, 'zone', label) !== 'string') {
+    throw new RangeError(`${label}.zone must be a string`);
+  }
+  const counts = asRecord(readOwnDataField(record, 'counts', label), `${label}.counts`);
+  for (const field of COUNT_FIELDS) {
+    const count = readOwnDataField(counts, field, `${label}.counts`);
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+      throw new RangeError(`${label}.counts.${field} must be a non-negative safe integer`);
+    }
+  }
+  const rates = asRecord(readOwnDataField(record, 'rates', label), `${label}.rates`);
+  for (const field of RATE_FIELDS) {
+    const rate = readOwnDataField(rates, field, `${label}.rates`);
+    if (rate !== null && (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0)) {
+      throw new RangeError(`${label}.rates.${field} must be null or a non-negative finite number`);
+    }
+  }
+  const health = asRecord(readOwnDataField(record, 'health', label), `${label}.health`);
+  const gate = readOwnDataField(health, 'engagementGate', `${label}.health`);
+  if (typeof gate !== 'string' || !ENGAGEMENT_GATES.includes(gate)) {
+    throw new RangeError(`${label}.health.engagementGate must be a valid EngagementGate`);
+  }
+  const falseGreenRisk = readOwnDataField(health, 'falseGreenRisk', `${label}.health`);
+  if (typeof falseGreenRisk !== 'boolean') {
+    throw new RangeError(`${label}.health.falseGreenRisk must be a boolean`);
+  }
+  if (typeof readOwnDataField(record, 'everInteracted', label) !== 'boolean') {
+    throw new RangeError(`${label}.everInteracted must be a boolean`);
+  }
+  const pending = readOwnDataField(record, 'pendingProposalId', label);
+  if (pending !== null && typeof pending !== 'string') {
+    throw new RangeError(`${label}.pendingProposalId must be a string or null`);
+  }
 }
 
 function readOwnField(
@@ -300,6 +354,10 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
     throw new RangeError('devtools snapshot.global must be an object');
   }
   if (!Array.isArray(zonesValue)) throw new RangeError('devtools snapshot.zones must be an array');
+  assertZoneReportShape(globalValue, 'devtools snapshot.global');
+  for (let index = 0; index < zonesValue.length; index += 1) {
+    assertZoneReportShape(zonesValue[index], `devtools snapshot.zones[${index}]`);
+  }
   const eventLog = eventLogValue as readonly EventLogEntry[];
   const global = globalValue as ZoneReport;
   const zones = zonesValue as readonly ZoneReport[];

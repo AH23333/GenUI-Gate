@@ -363,6 +363,41 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(textOf('devtools-count-proposals')).toBe('proposals 1');
   });
 
+  it('rejects malformed global/zones report shapes instead of crashing during render', () => {
+    const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
+    const globalRaw = snap['global'] as Record<string, unknown>;
+    const countsRaw = globalRaw['counts'] as Record<string, unknown>;
+    const ratesRaw = globalRaw['rates'] as Record<string, unknown>;
+    const healthRaw = globalRaw['health'] as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const badReports: Record<string, unknown>[] = [
+      {},
+      { ...globalRaw, zone: 1 },
+      { ...globalRaw, counts: null },
+      { ...globalRaw, counts: [] },
+      { ...globalRaw, counts: { ...countsRaw, proposals: '1' } },
+      { ...globalRaw, counts: { ...countsRaw, proposals: -1 } },
+      { ...globalRaw, counts: { ...countsRaw, proposals: 1.5 } },
+      { ...globalRaw, counts: { ...countsRaw, edits: undefined } },
+      { ...globalRaw, rates: null },
+      { ...globalRaw, rates: { ...ratesRaw, rollbackRate: '0.5' } },
+      { ...globalRaw, health: null },
+      { ...globalRaw, health: { ...healthRaw, engagementGate: 'maybe' } },
+      { ...globalRaw, health: { ...healthRaw, falseGreenRisk: 'no' } },
+      { ...globalRaw, everInteracted: 'yes' },
+      { ...globalRaw, pendingProposalId: 3 },
+    ];
+    for (const bad of badReports) {
+      expect(() => call({ snapshot: { ...snap, global: bad } })).toThrow(RangeError);
+      expect(() => call({ snapshot: { ...snap, zones: [bad] } })).toThrow(RangeError);
+    }
+    expect(() => call({ snapshot: { ...snap, zones: [null] } })).toThrow(RangeError);
+    expect(() => call({ snapshot: { ...snap, zones: [[]] } })).toThrow(RangeError);
+    const valid = call({ snapshot: snap });
+    expect(valid).toBeDefined();
+  });
+
   it('rejects non-JSON primitives and non-finite numbers in injected snapshot data', () => {
     const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
     const call = (props: Record<string, unknown>): unknown =>
