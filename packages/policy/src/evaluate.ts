@@ -1,6 +1,6 @@
 import type { FixRequest, TraceEntry } from '@genui/gate';
 import type { IRNode } from '@genui/ir';
-import { a11yRole, LANDMARK_ROLES, nodeDeclaresLang, parseHeadingLevel } from './checks';
+import { a11yRole, builtinCheckApplies, LANDMARK_ROLES, nodeDeclaresLang, parseHeadingLevel } from './checks';
 import type { CompiledPolicy, CompiledRule, PolicyEvaluation, TreeContext } from './types';
 
 function matchesRule(rule: CompiledRule, props: Record<string, unknown>): boolean {
@@ -278,6 +278,7 @@ export function evaluatePolicy(compiled: CompiledPolicy, root: IRNode): PolicyEv
     for (const index of candidates) {
       const rule = compiled.rules[index]!;
       if (rule.mode === 'off') continue;
+      if (!builtinCheckApplies(rule.check, path, type)) continue;
       if (!matchesRule(rule, props)) continue;
       if (!rule.checkFn(node, path, ctx)) continue;
 

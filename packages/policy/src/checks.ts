@@ -233,6 +233,27 @@ export function isInteractiveNode(node: IRNode): boolean {
 }
 
 /**
+ * Fast applicability guard for built-in checks. These predicates already
+ * return false outside the listed scope; keeping the guard here avoids
+ * repeated descriptor reads when a policy omits an equivalent match clause.
+ */
+export function builtinCheckApplies(check: string, path: string, type: string): boolean {
+  if (
+    (check === 'has-landmark' || check === 'has-lang' || check === 'multiple-main') &&
+    path !== '<root>'
+  ) {
+    return false;
+  }
+  if (check === 'image-alt') return A11Y_IMAGE_TYPES.has(type);
+  if (check === 'field-label') return A11Y_FIELD_TYPES.has(type);
+  if (check === 'media-description') return A11Y_MEDIA_TYPES.has(type);
+  if (check === 'slider-bad-range') return type === 'Slider';
+  if (check === 'choice-empty') return type === 'ChoicePicker';
+  if (check === 'tabs-empty') return type === 'Tabs';
+  return true;
+}
+
+/**
  * 注入指令措辞模式表（安全面，v2 §7.2：内置具名谓词，策略文档不可携带代码）。
  * 精选"对读取 UI 的 agent 下达指令"型短语（EN+ZH），子串、小写匹配（ZH 不受 toLowerCase 影响）。
  * 刻意排除 `system:`/`assistant:` 类聊天角色标记——聊天记录回显是合法 GenUI 内容，误报面大。

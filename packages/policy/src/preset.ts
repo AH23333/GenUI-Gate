@@ -20,6 +20,7 @@ export const BASELINE_A11Y: PolicyDocument = {
   baseline: [
     {
       id: 'a11y-heading-order',
+      match: { props: { present: ['text'] } },
       check: 'heading-order',
       severity: 'warn',
       action: 'requireApproval',
@@ -36,6 +37,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-focus-order',
+      match: { props: { present: ['action'] } },
       check: 'interactive-focusable',
       severity: 'warn',
       action: 'requireApproval',
@@ -44,6 +46,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-image-alt',
+      match: { component: 'Image' },
       check: 'image-alt',
       severity: 'warn',
       action: 'requireApproval',
@@ -53,6 +56,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-interactive-name',
+      match: { props: { present: ['action'] } },
       check: 'interactive-name',
       severity: 'warn',
       action: 'requireApproval',
@@ -97,6 +101,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-empty-text',
+      match: { props: { present: ['text'] } },
       check: 'empty-text',
       severity: 'warn',
       action: 'requireApproval',
@@ -123,6 +128,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-slider-range',
+      match: { component: 'Slider' },
       check: 'slider-bad-range',
       severity: 'error',
       action: 'block',
@@ -131,6 +137,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-choice-empty',
+      match: { component: 'ChoicePicker' },
       check: 'choice-empty',
       severity: 'error',
       action: 'block',
@@ -139,6 +146,7 @@ export const BASELINE_A11Y: PolicyDocument = {
     },
     {
       id: 'a11y-tabs-empty',
+      match: { component: 'Tabs' },
       check: 'tabs-empty',
       severity: 'error',
       action: 'block',
