@@ -362,9 +362,9 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
     throw new RangeError('catalog options must be an object');
   }
   if (isArray) throw new RangeError('catalog options must be an object');
-  let optionKeys: string[];
+  let optionKeys: (string | symbol)[];
   try {
-    optionKeys = Object.getOwnPropertyNames(options);
+    optionKeys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('catalog options keys are not readable');
   }
@@ -372,8 +372,8 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
   for (const key of optionKeys) {
     // A misspelled option key ("tsconfig", "strictMode") used to be ignored:
     // generation silently dropped the tsconfig or kept the default strictness.
-    if (!knownOptionKeys.includes(key)) {
-      throw new RangeError(`catalog options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+    if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
+      throw new RangeError(`catalog options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
     }
   }
   const read = (key: keyof GenerateOptions): unknown => {
