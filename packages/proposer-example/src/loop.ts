@@ -144,14 +144,17 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function copyOwnDataRecord(value: Record<string, unknown>, label: string): Record<string, unknown> {
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(value);
+    keys = Reflect.ownKeys(value);
   } catch {
     throw new RangeError(`${label} keys are not readable`);
   }
   const copy: Record<string, unknown> = {};
   for (const key of keys) {
+    if (typeof key !== 'string') {
+      throw new RangeError(`${label} has unknown key "${String(key)}"`);
+    }
     const read = readOwnField(value, key);
     if (read.kind === 'unreadable') {
       throw new RangeError(`${label}.${key} must be an own data property`);
@@ -188,17 +191,19 @@ const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as
 function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   if (value === undefined) return undefined;
   if (!isObjectRecord(value)) throw new RangeError('options.arbitration must be an object');
-  let arbitrationKeys: string[];
+  let arbitrationKeys: (string | symbol)[];
   try {
-    arbitrationKeys = Object.getOwnPropertyNames(value);
+    arbitrationKeys = Reflect.ownKeys(value);
   } catch {
     throw new RangeError('options.arbitration keys are not readable');
   }
   for (const key of arbitrationKeys) {
     // A misspelled arbitration key ("userPrefernce") used to be dropped, so the
     // platform policy applied while the host believed user preference won.
-    if (!(ARBITRATION_KEYS as readonly string[]).includes(key)) {
-      throw new RangeError(`options.arbitration has unknown key "${key}" (known: ${ARBITRATION_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !(ARBITRATION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `options.arbitration has unknown key "${String(key)}" (known: ${ARBITRATION_KEYS.join(', ')})`,
+      );
     }
   }
   const copy: Record<string, unknown> = {};
@@ -273,9 +278,9 @@ export class ClosedLoop {
     if (isArrayOptions) {
       throw new TypeError('options must be an object');
     }
-    let optionKeys: string[];
+    let optionKeys: (string | symbol)[];
     try {
-      optionKeys = Object.getOwnPropertyNames(options);
+      optionKeys = Reflect.ownKeys(options);
     } catch {
       throw new RangeError('options keys are not readable');
     }
@@ -292,8 +297,8 @@ export class ClosedLoop {
       // A typo in an option key (gateOption vs gateOptions, zoneName vs zone)
       // must not silently drop the host's intent: the loop would otherwise run
       // the gate without the configured catalog/policy or stage in "main".
-      if (!knownOptionKeys.includes(key)) {
-        throw new RangeError(`options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+      if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
+        throw new RangeError(`options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
       }
     }
     const surfaceRead = readOwnField(options, 'surfaceId');

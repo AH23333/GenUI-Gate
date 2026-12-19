@@ -281,6 +281,24 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     ).toThrow(/unknown key "userPrefernce"/);
   });
 
+  it('rejects symbol own option, arbitration, and gateOptions keys', () => {
+    const symbolicOptions: Record<PropertyKey, unknown> = { rules: [], surfaceId: 'x' };
+    symbolicOptions[Symbol('extra')] = true;
+    expect(() => new ClosedLoop(symbolicOptions as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const symbolicArbitration: Record<PropertyKey, unknown> = { platformPolicy: 'auto' };
+    symbolicArbitration[Symbol('extra')] = true;
+    expect(() =>
+      new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: symbolicArbitration as never }),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const symbolicGateOptions: Record<PropertyKey, unknown> = {};
+    symbolicGateOptions[Symbol('extra')] = true;
+    expect(() =>
+      new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: symbolicGateOptions as never }),
+    ).toThrow(/Symbol\(extra\)/);
+  });
+
   it('snapshots arbitration request at construction so later mutation cannot alter staging', () => {
     const arbitration: { platformPolicy?: 'auto' | 'user-confirm' } = { platformPolicy: 'auto' };
     const loop = createLoop({ arbitration });
