@@ -421,6 +421,28 @@ describe('gate hostile IR descriptors', () => {
     });
     expect(slotReads).toBeLessThanOrEqual(9);
   });
+
+  it('enforces maxChildrenPerNode before enumerating child indexes in preflight', () => {
+    let ownKeysReads = 0;
+    const target = Array.from({ length: DEFAULT_LIMITS.maxChildrenPerNode + 1 }, (_, i) => leaf(`child-${i}`));
+    const children = new Proxy(target, {
+      ownKeys(array) {
+        ownKeysReads += 1;
+        return Reflect.ownKeys(array);
+      },
+    });
+    const root: IRNode = { id: 'root', type: 'Row', props: {}, slots: { default: children } };
+
+    const result = gate(root);
+
+    expect(result.verdict).toBe('block');
+    expect(result.trace[0]).toMatchObject({
+      ruleId: 'limits.children-count',
+      severity: 'critical',
+      action: 'block',
+    });
+    expect(ownKeysReads).toBe(0);
+  });
 });
 
 describe('gate property tests', () => {

@@ -426,9 +426,10 @@ interface SlotCycleResult {
   cyclePath: string | null;
   unreadable: { path: string; message: string } | null;
   nodeLimitExceeded?: { path: string; count: number };
+  childrenLimitExceeded?: { path: string; count: number };
 }
 
-function findSlotCycle(root: IRNode, maxNodes: number): SlotCycleResult {
+function findSlotCycle(root: IRNode, maxNodes: number, maxChildrenPerNode: number): SlotCycleResult {
   const onPath = new Set<IRNode>();
   const stack: CycleFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
   // Shared DAG nodes expand once per reference in later stages. Bound this
@@ -480,6 +481,7 @@ function findSlotCycle(root: IRNode, maxNodes: number): SlotCycleResult {
         unreadable: { path, message: `node at ${path} is unreadable (unreadable slot names)` },
       };
     }
+    let childCount = 0;
     for (let i = slotNames.length - 1; i >= 0; i--) {
       const slotName = slotNames[i]!;
       if (typeof slotName !== 'string') {
@@ -531,6 +533,14 @@ function findSlotCycle(root: IRNode, maxNodes: number): SlotCycleResult {
             path: `${path}/slots.${slotName}`,
             message: `node at ${path}/slots.${slotName} is unreadable (invalid slot length descriptor)`,
           },
+        };
+      }
+      childCount += lengthRead.value;
+      if (childCount > maxChildrenPerNode) {
+        return {
+          cyclePath: null,
+          unreadable: null,
+          childrenLimitExceeded: { path, count: childCount },
         };
       }
       if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
@@ -611,7 +621,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, limitsOption as Partial<Limits> | undefined, 'limits');
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, budgetOption as Partial<Budgets> | undefined, 'budget');
   assertLimitsAndBudgets(limits, budgets);
-  const slotCheck = findSlotCycle(ir, limits.maxNodes);
+  const slotCheck = findSlotCycle(ir, limits.maxNodes, limits.maxChildrenPerNode);
   if (slotCheck.unreadable !== null) {
     return {
       ir,
@@ -639,6 +649,22 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           action: 'block',
           nodePath: path,
           message: `node count ${count} exceeds limit ${limits.maxNodes}`,
+        },
+      ],
+    };
+  }
+  if (slotCheck.childrenLimitExceeded !== undefined) {
+    const { path, count } = slotCheck.childrenLimitExceeded;
+    return {
+      ir,
+      verdict: 'block',
+      trace: [
+        {
+          ruleId: 'limits.children-count',
+          severity: 'critical',
+          action: 'block',
+          nodePath: path,
+          message: `node has ${count} children, exceeds limit ${limits.maxChildrenPerNode}`,
         },
       ],
     };

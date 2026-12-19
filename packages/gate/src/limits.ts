@@ -410,21 +410,22 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
         pushUnreadable(violations, path, `slot "${slotName}" length at ${path} is not readable`);
         continue;
       }
+      childCount += lengthRead.value;
+      if (childCount > resolved.maxChildrenPerNode) {
+        violations.push({
+          ruleId: 'limits.children-count',
+          severity: 'critical',
+          action: 'block',
+          nodePath: path,
+          message: `node has ${childCount} children, exceeds limit ${resolved.maxChildrenPerNode}`,
+        });
+        return violations;
+      }
       if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
         pushUnreadable(violations, path, `slot "${slotName}" at ${path} carries extra properties`);
         continue;
       }
-      childCount += lengthRead.value;
       resolvedSlots.push({ name: slotName, children, length: lengthRead.value });
-    }
-    if (childCount > resolved.maxChildrenPerNode) {
-      violations.push({
-        ruleId: 'limits.children-count',
-        severity: 'critical',
-        action: 'block',
-        nodePath: path,
-        message: `node has ${childCount} children, exceeds limit ${resolved.maxChildrenPerNode}`,
-      });
     }
 
     for (let s = resolvedSlots.length - 1; s >= 0; s--) {

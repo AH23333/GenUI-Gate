@@ -69,6 +69,24 @@ describe('checkLimits', () => {
     });
   });
 
+  it('rejects oversized child arrays before enumerating their indexes', () => {
+    let ownKeysReads = 0;
+    const target = Array.from({ length: 65 }, (_, i) => leaf(`child-${i}`));
+    const children = new Proxy(target, {
+      ownKeys(array) {
+        ownKeysReads += 1;
+        return Reflect.ownKeys(array);
+      },
+    });
+    const root: IRNode = { id: 'root', type: 'Row', props: {}, slots: { default: children } };
+
+    const violations = checkLimits(root, DEFAULT_LIMITS);
+
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ ruleId: 'limits.children-count', action: 'block' });
+    expect(ownKeysReads).toBe(0);
+  });
+
   it('does not flag children count exactly at the limit', () => {
     expect(checkLimits(wide(64), DEFAULT_LIMITS)).toEqual([]);
   });
