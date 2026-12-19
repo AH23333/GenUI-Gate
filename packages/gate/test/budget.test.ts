@@ -366,6 +366,38 @@ describe('gate pipeline with budget stage', () => {
     expect(gate(ir, { budget: { maxTextLength: 5 } }).verdict).toBe('pass');
   });
 
+  it('fails closed on slot children arrays carrying extra own properties', () => {
+    const named = [node('c', {})] as IRNode[];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedViolations = checkBudget(node('n1', {}, { default: named }), DEFAULT_BUDGETS);
+    expect(
+      namedViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.default' &&
+          /extra/.test(v.message),
+      ),
+    ).toBe(true);
+
+    const symbolic = [node('c', {})] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    const symbolViolations = checkBudget(
+      node('n2', {}, { default: symbolic as unknown as IRNode[] }),
+      DEFAULT_BUDGETS,
+    );
+    expect(
+      symbolViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.default' &&
+          /extra/.test(v.message),
+      ),
+    ).toBe(true);
+    expect(checkBudget(node('n3', {}, { default: [node('c', {})] }), DEFAULT_BUDGETS)).toEqual([]);
+  });
+
   it('fails closed on hostile node, prop, and slot descriptors without running getters', () => {
     let reads = 0;
     const propFieldGetter: JsonObject = {};
