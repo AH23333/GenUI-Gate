@@ -190,6 +190,42 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     }
   });
 
+  it('snapshots gateOptions at construction so caller mutation cannot alter gating', () => {
+    const gateOptions: Record<string, unknown> = {};
+    const loop = createLoop({ gateOptions: gateOptions as never });
+    gateOptions['policy'] = () => ({
+      entries: [
+        { ruleId: 'late-block', severity: 'critical', action: 'block', nodePath: '<root>', message: 'late' },
+      ],
+      fixRequests: [],
+    });
+    gateOptions['limits'] = { maxNodes: 1 };
+    const state = loop.propose(CREATE);
+    expect(state.staged).not.toBeNull();
+    expect(state.denied).toBeNull();
+
+    const limits = { maxNodes: 10_000 };
+    const nestedLoop = createLoop({ gateOptions: { limits } });
+    limits.maxNodes = 1;
+    const nestedState = nestedLoop.propose(CREATE);
+    expect(nestedState.staged).not.toBeNull();
+    expect(nestedState.denied).toBeNull();
+  });
+
+  it('rejects accessor gateOptions slots at construction without running getters', () => {
+    let reads = 0;
+    const hostile: Record<string, unknown> = {};
+    Object.defineProperty(hostile, 'policy', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return () => ({ entries: [], fixRequests: [] });
+      },
+    });
+    expect(() => createLoop({ gateOptions: hostile as never })).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
+
   it('rejects an array passed as constructor options', () => {
     const arrayOptions = Object.assign([], { surfaceId: 'x', rules: [] });
     expect(() => new ClosedLoop(arrayOptions as never)).toThrow(TypeError);

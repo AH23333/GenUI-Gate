@@ -143,6 +143,46 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   }
 }
 
+function copyOwnDataRecord(value: Record<string, unknown>, label: string): Record<string, unknown> {
+  let keys: string[];
+  try {
+    keys = Object.getOwnPropertyNames(value);
+  } catch {
+    throw new RangeError(`${label} keys are not readable`);
+  }
+  const copy: Record<string, unknown> = {};
+  for (const key of keys) {
+    const read = readOwnField(value, key);
+    if (read.kind === 'unreadable') {
+      throw new RangeError(`${label}.${key} must be an own data property`);
+    }
+    if (read.kind === 'data') {
+      Object.defineProperty(copy, key, {
+        value: read.value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return copy;
+}
+
+function snapshotGateOptions(value: unknown): GateOptions {
+  if (value === undefined) return {};
+  if (!isObjectRecord(value)) throw new RangeError('options.gateOptions must be an object');
+  const copy = copyOwnDataRecord(value, 'options.gateOptions');
+  for (const key of ['limits', 'budget', 'fixers'] as const) {
+    const nested = copy[key];
+    // Snapshot mutable nested option records at construction: otherwise a host
+    // editing limits/budget/fixers after creating the loop changes gating.
+    if (nested !== undefined && isObjectRecord(nested)) {
+      copy[key] = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
+    }
+  }
+  return copy as GateOptions;
+}
+
 const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as const;
 
 function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
@@ -302,16 +342,14 @@ export class ClosedLoop {
     const arbitration = readOptional('arbitration');
     const metricsOptions = readOptional('metricsOptions');
     const ringSize = readOptional('ringSize');
-    if (gateOptions !== undefined && !isObjectRecord(gateOptions)) {
-      throw new RangeError('options.gateOptions must be an object');
-    }
+    const safeGateOptions = snapshotGateOptions(gateOptions);
     if (metricsOptions !== undefined && !isObjectRecord(metricsOptions)) {
       throw new RangeError('options.metricsOptions must be an object');
     }
     const safeArbitration = snapshotArbitration(arbitration);
     this.surfaceId = surfaceId;
     this.zone = zone;
-    this.gateOptions = (gateOptions === undefined ? {} : gateOptions) as GateOptions;
+    this.gateOptions = safeGateOptions;
     this.arbitration = safeArbitration;
     this.metrics = new SessionMetrics((metricsOptions === undefined ? {} : metricsOptions) as SessionMetricsOptions);
     this.session = new ProposalSession({
