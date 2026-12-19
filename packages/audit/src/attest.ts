@@ -240,9 +240,9 @@ interface SnapshotBuildOptions {
 
 function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions {
   if (!isPlainRecord(options)) throw new RangeError('build options must be an object');
-  let optionKeys: string[];
+  let optionKeys: (string | symbol)[];
   try {
-    optionKeys = Object.getOwnPropertyNames(options);
+    optionKeys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('build options keys are not readable');
   }
@@ -250,8 +250,8 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
   for (const key of optionKeys) {
     // A misspelled key ("policyhash") used to be ignored: the bundle was signed
     // with policyHash: null while the host believed the policy was bound.
-    if (!knownOptionKeys.includes(key)) {
-      throw new RangeError(`build options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`);
+    if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
+      throw new RangeError(`build options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
     }
   }
   const gateVersion = readOptionField(options, 'gateVersion', 'build options');
@@ -284,16 +284,16 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
 
 function snapshotBuildRun(run: AuditRun): { report: AuditReport; gateResults: readonly GateResult[] } {
   if (!isPlainRecord(run)) throw new RangeError('build run must be an object');
-  let runKeys: string[];
+  let runKeys: (string | symbol)[];
   try {
-    runKeys = Object.getOwnPropertyNames(run);
+    runKeys = Reflect.ownKeys(run);
   } catch {
     throw new RangeError('build run keys are not readable');
   }
   const knownRunKeys = ['report', 'gateResults'];
   for (const key of runKeys) {
-    if (!knownRunKeys.includes(key)) {
-      throw new RangeError(`build run has unknown key "${key}" (known: ${knownRunKeys.join(', ')})`);
+    if (typeof key !== 'string' || !knownRunKeys.includes(key)) {
+      throw new RangeError(`build run has unknown key "${String(key)}" (known: ${knownRunKeys.join(', ')})`);
     }
   }
   const reportField = readOptionField(run, 'report', 'build run');
@@ -509,9 +509,9 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
     throw new RangeError('verify options must be an object');
   }
   if (isArray) throw new RangeError('verify options must be an object');
-  let ownKeys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    ownKeys = Object.getOwnPropertyNames(options);
+    ownKeys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('verify options keys are not readable');
   }
@@ -520,8 +520,8 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
     // A misspelled option key ("rawspec") used to be ignored, downgrading the
     // call to a signature-only check that returned ok without re-running the
     // spec/policy bindings the host believed it had requested.
-    if (!knownKeys.includes(key)) {
-      throw new RangeError(`verify options has unknown key "${key}" (known: ${knownKeys.join(', ')})`);
+    if (typeof key !== 'string' || !knownKeys.includes(key)) {
+      throw new RangeError(`verify options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
     }
   }
   const publicKeyPem = readOptionField(options, 'publicKeyPem', 'verify options');
@@ -547,9 +547,9 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
       throw new RangeError('verify options.policyMeta must be an object');
     }
     if (metaIsArray) throw new RangeError('verify options.policyMeta must be an object');
-    let metaKeys: string[];
+    let metaKeys: (string | symbol)[];
     try {
-      metaKeys = Object.getOwnPropertyNames(rawMeta);
+      metaKeys = Reflect.ownKeys(rawMeta);
     } catch {
       throw new RangeError('verify options.policyMeta keys are not readable');
     }
@@ -558,7 +558,7 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
       // a policy-bound bundle.
       if (key !== 'policyHash' && key !== 'ruleCount') {
         throw new RangeError(
-          `verify options.policyMeta has unknown key "${key}" (known: policyHash, ruleCount)`,
+          `verify options.policyMeta has unknown key "${String(key)}" (known: policyHash, ruleCount)`,
         );
       }
     }

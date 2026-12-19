@@ -471,6 +471,46 @@ describe('audit attestation bundles', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects symbol own keys on build/verify options, run records, and policyMeta', () => {
+    const run = runAudit(PASSING_SPEC);
+    const buildOptions: Record<PropertyKey, unknown> = {
+      gateVersion: 'v-test',
+      privateKeyPem: pair.privateKeyPem,
+    };
+    buildOptions[Symbol('extra')] = true;
+    expect(() =>
+      buildAuditBundle(run, buildOptions as unknown as BuildBundleOptions),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const runRecord: Record<PropertyKey, unknown> = {
+      report: run.report,
+      gateResults: run.gateResults,
+    };
+    runRecord[Symbol('extra')] = true;
+    expect(() =>
+      buildAuditBundle(runRecord as unknown as AuditRun, {
+        gateVersion: 'v-test',
+        privateKeyPem: pair.privateKeyPem,
+      }),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const bundle = signRun(run);
+    const verifyOptions: Record<PropertyKey, unknown> = { publicKeyPem: pair.publicKeyPem };
+    verifyOptions[Symbol('extra')] = true;
+    expect(() =>
+      verifyAuditBundle(bundle, verifyOptions as unknown as VerifyBundleOptions),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const meta: Record<PropertyKey, unknown> = { policyHash: 'a'.repeat(64), ruleCount: 1 };
+    meta[Symbol('extra')] = true;
+    expect(() =>
+      verifyAuditBundle(bundle, {
+        publicKeyPem: pair.publicKeyPem,
+        policyMeta: meta as unknown as PolicyMeta,
+      }),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('validates verify options and public key before returning malformed-bundle bad-format', () => {
     expect(() =>
       verifyAuditBundle({}, { publicKeyPem: pair.publicKeyPem, rawspec: PASSING_SPEC } as never),
