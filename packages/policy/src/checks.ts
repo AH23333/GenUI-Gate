@@ -169,13 +169,19 @@ export function nodeDeclaresLang(node: IRNode): boolean {
 function isDeclaredAlternative(value: unknown): boolean {
   if (typeof value === 'string') return value !== '';
   if (!isPlainObject(value)) return false;
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(value);
+    keys = Reflect.ownKeys(value);
   } catch {
     return false;
   }
-  if (keys.length !== 1 || (keys[0] !== '@path' && keys[0] !== 'path')) return false;
+  if (
+    keys.length !== 1 ||
+    typeof keys[0] !== 'string' ||
+    (keys[0] !== '@path' && keys[0] !== 'path')
+  ) {
+    return false;
+  }
   const path = ownDataValue(value, keys[0]);
   return typeof path === 'string' && path !== '';
 }

@@ -134,6 +134,17 @@ describe('media-description (a11y depth)', () => {
       propsList.map((_, index) => `<root>/slots.content[${index}]`),
     );
   });
+
+  it('treats binding envelopes carrying symbol own keys as undeclared', () => {
+    const title: Record<PropertyKey, unknown> = { '@path': '/chartTitle' };
+    title[Symbol('extra')] = true;
+    const root = column('r', [
+      makeNode('m', 'Chart', { title } as unknown as JsonObject, {}),
+    ]);
+    const result = evaluatePolicy(compilePolicy(doc), root);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ ruleId: 'md', nodePath: '<root>/slots.content[0]' });
+  });
 });
 
 describe('empty-text (a11y depth)', () => {
