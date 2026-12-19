@@ -1,6 +1,6 @@
 import type { FixRequest, TraceEntry } from '@genui/gate';
 import type { IRNode } from '@genui/ir';
-import { a11yRole, isLandmarkNode, nodeDeclaresLang, parseHeadingLevel } from './checks';
+import { a11yRole, LANDMARK_ROLES, nodeDeclaresLang, parseHeadingLevel } from './checks';
 import type { CompiledPolicy, CompiledRule, PolicyEvaluation, TreeContext } from './types';
 
 function matchesRule(rule: CompiledRule, props: Record<string, unknown>): boolean {
@@ -187,8 +187,9 @@ function collectPolicyContext(root: IRNode): { ctx: TreeContext; nodes: PolicyNo
 
   walkTree(root, (node, path, type, props) => {
     nodes.push({ node, path, type, props });
-    if (isLandmarkNode(node)) landmarks += 1;
-    if (a11yRole(node) === 'main') mains += 1;
+    const role = a11yRole(node);
+    if (role !== null && LANDMARK_ROLES.has(role)) landmarks += 1;
+    if (role === 'main') mains += 1;
     if (!hasLang && nodeDeclaresLang(node)) hasLang = true;
     const textRead = readOwnDataField(props, 'text');
     const text = textRead.kind === 'data' ? textRead.value : undefined;
