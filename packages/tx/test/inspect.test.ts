@@ -70,6 +70,18 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     }
   });
 
+  it('treats seq outside positive safe integers as shape errors', () => {
+    const base = buildLedger().getEntries()[0]!;
+    for (const seq of [0, -1, Number.MAX_SAFE_INTEGER + 1, Number.MIN_SAFE_INTEGER - 1]) {
+      const inspection = inspectLedger([{ ...base, seq }]);
+      expect(inspection, String(seq)).toMatchObject({ status: 'shape-error', entryIndex: 0 });
+      expect(
+        () => TxLedger.fromEntries([{ ...base, seq }] as unknown as TxLedgerEntry[]),
+        String(seq),
+      ).toThrow(RangeError);
+    }
+  });
+
   it('rejects prototype-inherited entries and never throws on accessors or proxy inputs', () => {
     const base = buildLedger().getEntries();
     const inherited = Object.create(base[0]!);

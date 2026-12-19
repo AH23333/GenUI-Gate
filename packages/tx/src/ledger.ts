@@ -107,7 +107,8 @@ function isWellFormedEntry(entry: unknown): boolean {
     }
     return (
       typeof seq.value === 'number' &&
-      Number.isInteger(seq.value) &&
+      Number.isSafeInteger(seq.value) &&
+      seq.value >= 1 &&
       typeof kind.value === 'string' &&
       kind.value !== '' &&
       typeof prevHash.value === 'string' &&
