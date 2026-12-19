@@ -115,9 +115,9 @@ function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | und
     if (!isPlainRecord(overrides)) {
       throw new RangeError(`gate options.${label} must be an object`);
     }
-    let keys: string[];
+    let keys: (string | symbol)[];
     try {
-      keys = Object.getOwnPropertyNames(overrides);
+      keys = Reflect.ownKeys(overrides);
     } catch {
       throw new RangeError(`gate options.${label} must be a readable object`);
     }
@@ -125,9 +125,9 @@ function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | und
       // A typo in an override key (maxNode vs maxNodes) must not merge as a
       // silent no-op: the host would believe the gate tightened while the
       // default stayed in force (fail-open by typo).
-      if (!Object.hasOwn(defaults, key)) {
+      if (typeof key !== 'string' || !Object.hasOwn(defaults, key)) {
         throw new RangeError(
-          `gate options.${label} has unknown key "${key}" (known: ${Object.keys(defaults).join(', ')})`,
+          `gate options.${label} has unknown key "${String(key)}" (known: ${Object.keys(defaults).join(', ')})`,
         );
       }
       const read = readOwnField(overrides as object, key);
@@ -546,18 +546,18 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   if (!isPlainRecord(options)) {
     throw new RangeError('gate options must be an object');
   }
-  let optionKeys: string[];
+  let optionKeys: (string | symbol)[];
   try {
-    optionKeys = Object.getOwnPropertyNames(options);
+    optionKeys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('gate options must be a readable object');
   }
   for (const key of optionKeys) {
     // A typo at this level silently dropped a whole stage (e.g. `catalg` left
     // the whitelist/schema stage off while the host believed it was enforced).
-    if (!(GATE_OPTION_KEYS as readonly string[]).includes(key)) {
+    if (typeof key !== 'string' || !(GATE_OPTION_KEYS as readonly string[]).includes(key)) {
       throw new RangeError(
-        `gate options has unknown key "${key}" (known: ${GATE_OPTION_KEYS.join(', ')})`,
+        `gate options has unknown key "${String(key)}" (known: ${GATE_OPTION_KEYS.join(', ')})`,
       );
     }
   }

@@ -158,6 +158,25 @@ describe('gate', () => {
     );
   });
 
+  it('rejects symbol own keys on gate options and limit/budget overrides', () => {
+    const ir = chain(5);
+    const symbolicOptions: Record<PropertyKey, unknown> = {};
+    symbolicOptions[Symbol('extra')] = true;
+    expect(() => gate(ir, symbolicOptions as unknown as GateOptions)).toThrow(
+      /options has unknown key "Symbol\(extra\)"/,
+    );
+    const symbolicLimits: Record<PropertyKey, unknown> = { maxDepth: 8 };
+    symbolicLimits[Symbol('extra')] = 1;
+    expect(() => gate(ir, { limits: symbolicLimits as unknown as Partial<Limits> })).toThrow(
+      /limits has unknown key "Symbol\(extra\)"/,
+    );
+    const symbolicBudget: Record<PropertyKey, unknown> = { maxTextLength: 10 };
+    symbolicBudget[Symbol('extra')] = 1;
+    expect(() => gate(ir, { budget: symbolicBudget as unknown as Partial<Budgets> })).toThrow(
+      /budget has unknown key "Symbol\(extra\)"/,
+    );
+  });
+
   it('reads gate options and limit/budget overrides via own data descriptors without running getters', () => {
     let reads = 0;
     for (const key of ['limits', 'budget', 'catalog', 'policy', 'fixers'] as const) {
