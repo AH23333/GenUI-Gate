@@ -536,4 +536,36 @@ describe('gate pipeline with budget stage', () => {
     nullProtoProps.content = 'ok';
     expect(checkBudget(node('n4', nullProtoProps), DEFAULT_BUDGETS)).toEqual([]);
   });
+
+  it('fails closed on symbol prop and slot keys', () => {
+    const props: Record<PropertyKey, unknown> = {};
+    props[Symbol('extra')] = 'x';
+    const propViolations = checkBudget(
+      node('n1', props as unknown as JsonObject),
+      DEFAULT_BUDGETS,
+    );
+    expect(
+      propViolations.some(
+        (v) =>
+          v.ruleId === 'budget.scan-budget' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>.props.Symbol(extra)',
+      ),
+    ).toBe(true);
+
+    const slots: Record<PropertyKey, IRNode[]> = { default: [node('child', {})] };
+    slots[Symbol('extra')] = [node('hidden', {})];
+    const slotViolations = checkBudget(
+      node('n2', {}, slots as unknown as Record<string, IRNode[]>),
+      DEFAULT_BUDGETS,
+    );
+    expect(
+      slotViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.Symbol(extra)',
+      ),
+    ).toBe(true);
+  });
 });

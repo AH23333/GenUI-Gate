@@ -281,14 +281,24 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
       continue;
     }
     const props = propsRead.value;
-    let propKeys: string[];
+    let propKeys: (string | symbol)[];
     try {
-      propKeys = Object.getOwnPropertyNames(props);
+      propKeys = Reflect.ownKeys(props);
     } catch {
       violations.push(unreadableNode(path, 'unreadable prop keys'));
       continue;
     }
     for (const key of propKeys) {
+      if (typeof key !== 'string') {
+        violations.push({
+          ruleId: 'budget.scan-budget',
+          severity: 'critical',
+          action: 'block',
+          nodePath: `${path}.props.${String(key)}`,
+          message: `prop "${String(key)}" is unreadable and cannot be proven within budget`,
+        });
+        continue;
+      }
       const propRead = readOwnField(props, key);
       if (!propRead.ok || !propRead.present) {
         violations.push({
@@ -340,14 +350,23 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
       continue;
     }
     const slots = slotsRead.value;
-    let slotNames: string[];
+    let slotNames: (string | symbol)[];
     try {
-      slotNames = Object.getOwnPropertyNames(slots);
+      slotNames = Reflect.ownKeys(slots);
     } catch {
       violations.push(unreadableNode(path, 'unreadable slot names'));
       continue;
     }
     for (const slotName of slotNames) {
+      if (typeof slotName !== 'string') {
+        violations.push(
+          unreadableNode(
+            `${path}/slots.${String(slotName)}`,
+            'slot name must be a string (symbol keys are not allowed)',
+          ),
+        );
+        continue;
+      }
       const slotRead = readOwnField(slots, slotName);
       if (!slotRead.ok || !slotRead.present) {
         violations.push(unreadableNode(`${path}/slots.${slotName}`, 'unreadable slot descriptor'));
