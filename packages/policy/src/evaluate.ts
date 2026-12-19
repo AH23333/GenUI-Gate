@@ -43,6 +43,24 @@ function readOwnDataField(target: unknown, key: string): OwnRead {
   }
 }
 
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null) return false;
   try {
@@ -119,6 +137,11 @@ function walkTree(
         lengthRead.value < 0
       ) {
         throw new RangeError(`policy traversal: slot "${slotName}" length at ${frame.path} is not readable`);
+      }
+      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+        throw new RangeError(
+          `policy traversal: slot "${slotName}" at ${frame.path} carries extra properties`,
+        );
       }
       for (let j = lengthRead.value - 1; j >= 0; j--) {
         const childRead = readOwnDataField(children, String(j));

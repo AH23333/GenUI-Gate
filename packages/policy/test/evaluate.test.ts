@@ -211,6 +211,26 @@ describe('evaluatePolicy', () => {
     expect(() => computeTreeContext(revoked.proxy)).toThrow(RangeError);
   });
 
+  it('rejects slot children arrays carrying extra own properties', () => {
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'all', severity: 'info', action: 'pass', message: 'seen' }],
+    };
+    const compiled = compilePolicy(doc);
+
+    const named = [makeNode('c', 'Text', {}, {})];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedRoot = makeNode('r', 'Column', {}, { default: named });
+    expect(() => evaluatePolicy(compiled, namedRoot)).toThrow(RangeError);
+    expect(() => computeTreeContext(namedRoot)).toThrow(RangeError);
+
+    const symbolic = [makeNode('c', 'Text', {}, {})] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    const symbolRoot = makeNode('r', 'Column', {}, { default: symbolic as unknown as IRNode[] });
+    expect(() => evaluatePolicy(compiled, symbolRoot)).toThrow(RangeError);
+    expect(() => computeTreeContext(symbolRoot)).toThrow(RangeError);
+    expect(evaluatePolicy(compiled, makeNode('ok', 'Text', {}, {})).entries).toHaveLength(1);
+  });
+
   it('does not trigger Proxy get traps while traversing or matching node type/props', () => {
     const doc: PolicyDocument = {
       baseline: [
