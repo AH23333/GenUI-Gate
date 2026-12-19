@@ -123,6 +123,8 @@ export interface CliIo {
   read(path: string): string;
   /** Optional POSIX creation mode (e.g. 0o600 for a private signing key); omitted = runtime default. */
   write(path: string, text: string, mode?: number): void;
+  /** Create a new file without replacing an existing path (keygen safety). */
+  writeExclusive?(path: string, text: string, mode?: number): void;
   stdout(text: string): void;
   stderr(text: string): void;
   /** Optional existence probe (keygen refuses to overwrite key files when provided). */
@@ -304,6 +306,7 @@ function snapshotCliIo(io: CliIo): CliIo {
   const sizeFn = requireMethod('size');
   const readFn = requireMethod('read');
   const writeFn = requireMethod('write');
+  const writeExclusive = findCliMethod(io, 'writeExclusive', 'cli io');
   const stdoutFn = requireMethod('stdout');
   const stderrFn = requireMethod('stderr');
   const exists = findCliMethod(io, 'exists', 'cli io');
@@ -314,6 +317,13 @@ function snapshotCliIo(io: CliIo): CliIo {
     write: (...args: [path: string, text: string, mode?: number]) => {
       writeFn.apply(io, args);
     },
+    ...(writeExclusive.present
+      ? {
+          writeExclusive: (...args: [path: string, text: string, mode?: number]) => {
+            writeExclusive.fn.apply(io, args);
+          },
+        }
+      : {}),
     stdout: (text: string) => {
       stdoutFn.call(io, text);
     },
@@ -585,14 +595,20 @@ function runKeygen(argv: string[], io: CliIo): number {
     io.stderr(`genui-audit keygen: "${verifyingPath}" already exists - refusing to overwrite a verifying key\n`);
     return 1;
   }
+  if (io.writeExclusive === undefined) {
+    io.stderr('genui-audit keygen: exclusive file creation is not supported by this CLI I/O adapter\n');
+    return 1;
+  }
   const pair = generateAttestationKeyPair();
   let signingWritten = false;
   try {
     // The signing key is the capability itself: create it owner-only (0600)
     // instead of inheriting the process umask (typically 0644, world-readable).
-    io.write(signingPath, pair.privateKeyPem, 0o600);
+    // Exclusive creation closes the existence-check/write race and protects a
+    // key that another process creates after the probes above.
+    io.writeExclusive(signingPath, pair.privateKeyPem, 0o600);
     signingWritten = true;
-    io.write(verifyingPath, pair.publicKeyPem);
+    io.writeExclusive(verifyingPath, pair.publicKeyPem);
   } catch (error) {
     if (signingWritten && io.exists !== undefined && io.remove !== undefined) {
       try {

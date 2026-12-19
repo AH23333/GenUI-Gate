@@ -22,6 +22,9 @@ const code = runCli(
       if (mode === undefined) writeFileSync(path, text, 'utf8');
       else writeFileSync(path, text, { encoding: 'utf8', mode });
     },
+    writeExclusive: (path, text, mode) => {
+      writeFileSync(path, text, { encoding: 'utf8', ...(mode !== undefined ? { mode } : {}), flag: 'wx' });
+    },
     exists: (path) => existsSync(path),
     remove: (path) => {
       unlinkSync(path);

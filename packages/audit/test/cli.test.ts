@@ -23,6 +23,7 @@ class RecordingIo implements CliIo {
   readonly err: string[] = [];
   readonly writes: Array<{ path: string; text: string }> = [];
   readonly writeModes: Array<number | undefined> = [];
+  readonly exclusiveWrites: string[] = [];
   readonly removed: string[] = [];
   sizeImpl: (path: string) => number = () => 0;
   readImpl: (path: string) => string = () => {
@@ -44,6 +45,11 @@ class RecordingIo implements CliIo {
     this.writes.push({ path, text });
     this.writeModes.push(mode);
     this.writeImpl(path, text, mode);
+  }
+
+  writeExclusive(path: string, text: string, mode?: number): void {
+    this.exclusiveWrites.push(path);
+    this.write(path, text, mode);
   }
 
   exists(path: string): boolean {
@@ -610,6 +616,23 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.writes[1]!.text).toContain('PUBLIC KEY');
     expect(io.out[0]).toContain('wrote signing key: genui-signing.pem');
     expect(io.out[2]).toMatch(/^verifying key fingerprint: sha256:[0-9a-f]{64}\n$/);
+  });
+
+  it('keygen creates both key files with exclusive writes', () => {
+    const io = new RecordingIo();
+    expect(runCli(['keygen'], io, 'v-test')).toBe(0);
+    expect(io.exclusiveWrites).toEqual(['genui-signing.pem', 'genui-verifying.pem']);
+  });
+
+  it('keygen preserves a signing key created after the existence probes', () => {
+    const io = new RecordingIo();
+    io.writeImpl = (path) => {
+      if (path === 'genui-signing.pem') throw new Error('EEXIST');
+    };
+    expect(runCli(['keygen'], io, 'v-test')).toBe(1);
+    expect(io.exclusiveWrites).toEqual(['genui-signing.pem']);
+    expect(io.removed).toEqual([]);
+    expect(io.err[0]).toContain('cannot write key files into ".": EEXIST');
   });
 
   it('keygen writes into the given directory', () => {
