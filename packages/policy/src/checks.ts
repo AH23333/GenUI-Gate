@@ -388,8 +388,10 @@ function actionContainsInjection(action: Record<string, unknown>): boolean {
       if (length === null) continue;
       // 视图与动作载荷只按自有数据描述符读取：不触发下标访问器，也不对
       // revoked Proxy 抛 TypeError；单次推入按预算截断，避免超长稀疏数组占内存。
-      const start = Math.max(0, length - ACTION_SCAN_BUDGET);
-      for (let i = start; i < length; i += 1) {
+      // 只推入前 ACTION_SCAN_BUDGET 项并逆序压栈，使低下标（预算内）先被扫描，
+      // 避免超长数组把开头条目挤出预算窗口。
+      const end = Math.min(length, ACTION_SCAN_BUDGET);
+      for (let i = end - 1; i >= 0; i -= 1) {
         const item = ownDataValue(value as object, String(i));
         if (item !== undefined) stack.push(item);
       }
