@@ -645,6 +645,24 @@ describe('applyFixes', () => {
     }
   });
 
+  it('degrades fixer results carrying symbol own keys', () => {
+    const symbolic: Record<PropertyKey, unknown> = { node: root, before: null, after: null };
+    symbolic[Symbol('extra')] = true;
+    const result = applyFixes(
+      root,
+      [request({ nodePath: '<root>', fixer: 'bad', message: 'bad result' })],
+      { bad: () => symbolic as never },
+    );
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(root);
+    expect(result.trace[0]).toMatchObject({
+      ruleId: 'test.needs-label',
+      severity: 'error',
+      action: 'block',
+      message: 'bad result; fixer "bad" not applicable',
+    });
+  });
+
   it('degrades unreadable or malformed fixer results without running getters', () => {
     let reads = 0;
     const invalidResults: unknown[] = [undefined, 0, 'bad', [], {}, { node: root, before: null }, { node: null, before: null, after: null }];

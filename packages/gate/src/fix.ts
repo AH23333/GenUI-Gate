@@ -156,16 +156,16 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
     return null;
   }
   if (isArray) return null;
-  let resultKeys: string[];
+  let resultKeys: (string | symbol)[];
   try {
-    resultKeys = Object.getOwnPropertyNames(result);
+    resultKeys = Reflect.ownKeys(result);
   } catch {
     return null;
   }
   for (const key of resultKeys) {
     // A typo or hidden field in a fixer result must not silently disappear:
     // the fixer contract is closed to node/before/after.
-    if (key !== 'node' && key !== 'before' && key !== 'after') return null;
+    if (typeof key !== 'string' || (key !== 'node' && key !== 'before' && key !== 'after')) return null;
   }
   const nodeRead = readOwnField(result, 'node');
   const beforeRead = readOwnField(result, 'before');
