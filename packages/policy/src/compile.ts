@@ -89,12 +89,13 @@ function makeCollector(): Collector {
   };
 }
 
-type SnapshotFailure = 'not-object' | 'accessor' | 'hostile';
+type SnapshotFailure = 'not-object' | 'accessor' | 'hostile' | 'extra-properties';
 
 type SnapshotResult<T> = { ok: true; value: T } | { ok: false; reason: SnapshotFailure };
 
 function snapshotFailureMessage(label: string, reason: SnapshotFailure, expected: string): string {
   if (reason === 'accessor') return `${label} must not contain accessor properties`;
+  if (reason === 'extra-properties') return `${label} must not carry extra properties`;
   if (reason === 'hostile') return `${label} could not be read safely`;
   return `${label} ${expected}`;
 }
@@ -167,6 +168,20 @@ function snapshotArray(value: unknown): SnapshotResult<unknown[]> {
     length = descriptor.value;
   } catch {
     return { ok: false, reason: 'hostile' };
+  }
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(value);
+  } catch {
+    return { ok: false, reason: 'hostile' };
+  }
+  for (const key of ownKeys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    return { ok: false, reason: 'extra-properties' };
   }
   const items: unknown[] = [];
   for (let i = 0; i < length; i++) {

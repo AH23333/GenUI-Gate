@@ -421,6 +421,39 @@ describe('compilePolicy', () => {
     expect(compileError.message).not.toContain('accessor');
   });
 
+  it('rejects policy arrays carrying extra own properties', () => {
+    const baseline = [{ id: 'r', severity: 'info', action: 'pass', message: 'm' }];
+    Object.defineProperty(baseline, 'extra', { value: 'hidden', enumerable: false });
+    const named = expectIssue({ baseline } as unknown as PolicyDocument, 'layer must not carry extra properties');
+    expect(named.issues).toEqual([
+      { layer: 'baseline', ruleId: null, message: 'layer must not carry extra properties' },
+    ]);
+
+    const symbolicBaseline = [{ id: 'r', severity: 'info', action: 'pass', message: 'm' }] as unknown as Record<
+      PropertyKey,
+      unknown
+    >;
+    symbolicBaseline[Symbol('extra')] = true;
+    expectIssue(
+      { baseline: symbolicBaseline } as unknown as PolicyDocument,
+      'layer must not carry extra properties',
+    );
+
+    const present = ['label'];
+    Object.defineProperty(present, 'extra', { value: true, enumerable: false });
+    expectIssue(
+      {
+        baseline: [
+          { id: 'r', match: { props: { present } }, severity: 'info', action: 'pass', message: 'm' },
+        ],
+      } as unknown as PolicyDocument,
+      'match.props.present must not carry extra properties',
+    );
+    expect(
+      compilePolicy({ baseline: [{ id: 'r', severity: 'info', action: 'pass', message: 'm' }] }).rules,
+    ).toHaveLength(1);
+  });
+
   it('never coerces non-string enum values while formatting compile issues', () => {
     let reads = 0;
     const hostile: Record<PropertyKey, unknown> = {};
