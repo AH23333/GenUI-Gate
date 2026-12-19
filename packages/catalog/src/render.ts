@@ -79,6 +79,20 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
       }
       return out;
     }
+    let ownKeys: (string | symbol)[];
+    try {
+      ownKeys = Reflect.ownKeys(target);
+    } catch {
+      throw new RangeError(`${label} keys must be readable`);
+    }
+    // The array branch already rejects extra symbol properties; object values
+    // must fail closed on symbol own keys too instead of silently dropping them
+    // from the rendered manifest.
+    for (const key of ownKeys) {
+      if (typeof key !== 'string') {
+        throw new RangeError(`${label} must not carry extra properties`);
+      }
+    }
     let keys: string[];
     try {
       keys = Object.keys(value as object);

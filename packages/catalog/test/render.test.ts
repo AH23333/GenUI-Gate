@@ -140,6 +140,19 @@ describe('catalog rendering', () => {
     expect(renderCatalogJson(makeCatalog())).toContain('"enum": [');
   });
 
+  it('rejects snapshot object values carrying extra symbol properties', () => {
+    const top = { Text: { propsSchema: { type: 'object' } } } as unknown as Record<string | symbol, unknown>;
+    top[Symbol('extra')] = 'hidden';
+    expect(() => renderCatalogJson(top as unknown as Catalog)).toThrow(RangeError);
+
+    const nested = { Text: { propsSchema: { type: 'object' } } } as unknown as Catalog;
+    (nested['Text']!.propsSchema as Record<string | symbol, unknown>)[Symbol('extra')] = 'hidden';
+    expect(() => renderCatalogJson(nested)).toThrow(RangeError);
+    expect(renderCatalogJson({ Text: { propsSchema: { type: 'object' } } } as unknown as Catalog)).toContain(
+      '"type": "object"',
+    );
+  });
+
   it('preserves an own __proto__ key instead of dropping it into the prototype', () => {
     // JSON.parse models a catalog file that literally declares a component named
     // "__proto__": it is an own enumerable data key. Assigning it onto a plain
