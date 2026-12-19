@@ -69,17 +69,17 @@ function assertSigningOptions(options: unknown, knownKeys: readonly string[]): a
     throw new RangeError('options must be an object');
   }
   if (isArray) throw new RangeError('options must be an object');
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(options);
+    keys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('options keys are not readable');
   }
   for (const key of keys) {
     // A misspelled optional key (policyhash) must not silently drop the
     // policy binding while the host believes the verdict is policy-pinned.
-    if (!knownKeys.includes(key)) {
-      throw new RangeError(`options has unknown key "${key}" (known: ${knownKeys.join(', ')})`);
+    if (typeof key !== 'string' || !knownKeys.includes(key)) {
+      throw new RangeError(`options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
     }
   }
 }
@@ -159,10 +159,10 @@ const LEDGER_ANCHOR_KEYS = ['formatVersion', 'kind', 'gateVersion', 'tipHash', '
 
 function hasOnlyOwnKeys(value: object, allowed: readonly string[]): boolean {
   try {
-    const names = Object.getOwnPropertyNames(value);
+    const names = Reflect.ownKeys(value);
     if (names.length !== allowed.length) return false;
     for (const name of names) {
-      if (!allowed.includes(name)) return false;
+      if (typeof name !== 'string' || !allowed.includes(name)) return false;
     }
     return true;
   } catch {
@@ -217,17 +217,17 @@ function snapshotExpectation<T extends object>(
   // Arrays (and other non-plain objects) used to slip through the typeof check
   // and snapshot as an empty expectation, silently skipping every binding check.
   if (!isPlainRecord(expected)) throw new RangeError('expected must be an object');
-  let ownKeys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    ownKeys = Object.getOwnPropertyNames(expected);
+    ownKeys = Reflect.ownKeys(expected);
   } catch {
     throw new RangeError('expected keys are not readable');
   }
   for (const key of ownKeys) {
     // A misspelled binding key (irhash vs irHash) must not verify ok: the host
     // would believe the binding was enforced while nothing was compared.
-    if (!keys.includes(key)) {
-      throw new RangeError(`expected has unknown key "${key}" (known: ${keys.join(', ')})`);
+    if (typeof key !== 'string' || !keys.includes(key)) {
+      throw new RangeError(`expected has unknown key "${String(key)}" (known: ${keys.join(', ')})`);
     }
   }
   const copy = {} as Record<string, unknown>;

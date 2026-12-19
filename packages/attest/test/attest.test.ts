@@ -455,6 +455,43 @@ describe('verify expectation descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects symbol own keys on signing options, expectations, and attestations', () => {
+    const sym = Symbol('extra');
+    const options: Record<PropertyKey, unknown> = {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+    };
+    options[sym] = true;
+    expect(() => signVerdict(gateResult(), options as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+    const anchorOptions: Record<PropertyKey, unknown> = {
+      gateVersion: 'v',
+      privateKeyPem: KEY.privateKeyPem,
+    };
+    anchorOptions[sym] = true;
+    expect(() => signLedgerAnchor('', 0, anchorOptions as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const expected: Record<PropertyKey, unknown> = { irHash: attestation.irHash };
+    expected[sym] = true;
+    expect(() => verifyAttestation(attestation, KEY.publicKeyPem, expected as never)).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    const anchorExpected: Record<PropertyKey, unknown> = { tipHash: anchor.tipHash };
+    anchorExpected[sym] = true;
+    expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, anchorExpected as never)).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+
+    const attested: Record<PropertyKey, unknown> = { ...attestation };
+    attested[sym] = true;
+    expect(verifyAttestation(attested as never, KEY.publicKeyPem).ok).toBe(false);
+    const anchored: Record<PropertyKey, unknown> = { ...anchor };
+    anchored[sym] = true;
+    expect(verifyLedgerAnchor(anchored as never, KEY.publicKeyPem).ok).toBe(false);
+  });
+
   it('rejects array expectations and unknown expectation keys', () => {
     const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
     const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
