@@ -174,6 +174,13 @@ describe('checkBudget', () => {
     expect(() => checkBudget(ir, budgets as never)).toThrow(/unknown key "maxTextLenght"/);
   });
 
+  it('rejects symbol own budget keys', () => {
+    const ir = node('n1', { text: 'ok' });
+    const budgets: Record<PropertyKey, unknown> = { ...DEFAULT_BUDGETS };
+    budgets[Symbol('extra')] = 1;
+    expect(() => checkBudget(ir, budgets as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('scans non-enumerable keys inside nested object props', () => {
     const nested: Record<string, unknown> = {};
     Object.defineProperty(nested, 'hidden', {

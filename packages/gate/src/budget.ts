@@ -214,17 +214,17 @@ function snapshotBudgets(budgets: Budgets): Budgets {
     throw new RangeError('budgets must be an object');
   }
   if (isArray) throw new RangeError('budgets must be an object');
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(budgets);
+    keys = Reflect.ownKeys(budgets);
   } catch {
     throw new RangeError('budgets must be a readable object');
   }
   for (const key of keys) {
     // A misspelled key (maxTextLenght) must not merge as a silent no-op:
     // the host would believe the budget tightened while the default stayed in force.
-    if (!(BUDGET_KEYS as readonly string[]).includes(key)) {
-      throw new RangeError(`budgets has unknown key "${key}" (known: ${BUDGET_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !(BUDGET_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`budgets has unknown key "${String(key)}" (known: ${BUDGET_KEYS.join(', ')})`);
     }
   }
   const copy: Partial<Record<keyof Budgets, number>> = {};
