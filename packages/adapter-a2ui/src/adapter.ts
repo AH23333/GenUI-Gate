@@ -421,14 +421,15 @@ function snapshotPayload(value: unknown): Record<string, unknown> | null {
     return null;
   }
   if (isArray) return null;
-  let names: string[];
+  let names: (string | symbol)[];
   try {
-    names = Object.getOwnPropertyNames(value);
+    names = Reflect.ownKeys(value);
   } catch {
     return null;
   }
   const copy = Object.create(null) as Record<string, unknown>;
   for (const key of names) {
+    if (typeof key !== 'string') return null;
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -517,10 +518,10 @@ export class A2UISession {
       });
       return;
     }
-    let messageKeys: string[];
+    let messageKeys: (string | symbol)[];
     try {
       // Match parseA2UISpec: every own key counts, including hidden/non-enumerable ones.
-      messageKeys = Object.getOwnPropertyNames(message);
+      messageKeys = Reflect.ownKeys(message);
     } catch {
       this.issues.push({
         code: 'invalid-message-payload',
@@ -531,10 +532,13 @@ export class A2UISession {
     for (const key of messageKeys) {
       // A misspelled envelope key (versoin) used to be dropped silently;
       // parseA2UISpec already flags it as unexpected-envelope-key.
-      if (key !== 'kind' && key !== 'payload' && key !== 'version' && key !== 'messageIndex') {
+      if (
+        typeof key !== 'string' ||
+        (key !== 'kind' && key !== 'payload' && key !== 'version' && key !== 'messageIndex')
+      ) {
         this.issues.push({
           code: 'unexpected-envelope-key',
-          message: `message carries unexpected key "${key}"`,
+          message: `message carries unexpected key "${String(key)}"`,
         });
         return;
       }

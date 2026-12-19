@@ -836,6 +836,32 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     ]);
   });
 
+  it('rejects symbol own keys on message envelopes and payloads', () => {
+    const session = new A2UISession();
+    const message: Record<PropertyKey, unknown> = {
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+    };
+    message[Symbol('extra')] = 'hidden';
+    session.apply(message as unknown as A2UIMessage);
+    expect(session.snapshot().issues).toEqual([
+      { code: 'unexpected-envelope-key', message: 'message carries unexpected key "Symbol(extra)"' },
+    ]);
+    expect(session.snapshot().surfaces).toEqual([]);
+
+    const payloadSession = new A2UISession();
+    const payload: Record<PropertyKey, unknown> = {
+      surfaceId: 's',
+      components: [{ id: 'root', component: 'Text' }],
+    };
+    payload[Symbol('extra')] = true;
+    payloadSession.apply({ kind: 'createSurface', payload } as unknown as A2UIMessage);
+    expect(payloadSession.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: '"createSurface" payload is not a JSON object' },
+    ]);
+    expect(payloadSession.snapshot().surfaces).toEqual([]);
+  });
+
   it('reports revoked proxy createSurface dataModel as invalid-data-model without throwing', () => {
     const revocable = Proxy.revocable({ user: 'Ada' }, {});
     revocable.revoke();
