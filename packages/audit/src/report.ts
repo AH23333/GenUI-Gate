@@ -147,6 +147,27 @@ function asArray(value: unknown, label: string): unknown[] {
   ) {
     throw new RangeError(`${label}.length must be an own data property`);
   }
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(value as object);
+  } catch {
+    throw new RangeError(`${label} keys are not readable`);
+  }
+  for (const key of ownKeys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (
+        Number.isSafeInteger(index) &&
+        index >= 0 &&
+        index < lengthDescriptor.value &&
+        String(index) === key
+      ) {
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
   const items: unknown[] = [];
   for (let i = 0; i < lengthDescriptor.value; i += 1) {
     let descriptor: PropertyDescriptor | undefined;

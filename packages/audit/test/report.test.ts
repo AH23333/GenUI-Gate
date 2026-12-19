@@ -553,4 +553,30 @@ describe('audit report key validation', () => {
       renderJson({ ...base, surfaces: [hiddenSurface] } as unknown as AuditReport),
     ).toThrow(/unknown key "extra"/);
   });
+
+  it('rejects report arrays carrying extra named or symbol properties', () => {
+    const base = passingReport();
+    for (const enumerable of [true, false]) {
+      const surfaces = [...base.surfaces];
+      Object.defineProperty(surfaces, 'extra', { value: true, enumerable, configurable: true });
+      expect(() => renderJson({ ...base, surfaces } as unknown as AuditReport)).toThrow(
+        /must not carry extra properties/,
+      );
+    }
+    const symbolSurfaces = [...base.surfaces];
+    (symbolSurfaces as unknown as Record<symbol, boolean>)[Symbol('extra')] = true;
+    expect(() => renderJson({ ...base, surfaces: symbolSurfaces } as unknown as AuditReport)).toThrow(
+      /must not carry extra properties/,
+    );
+    const broken = parseErrorReport();
+    const group = broken.adapterIssues[0]!;
+    const samples = [...group.samples];
+    (samples as unknown as Record<symbol, boolean>)[Symbol('extra')] = true;
+    expect(() =>
+      renderJson({
+        ...broken,
+        adapterIssues: [{ ...group, samples }],
+      } as unknown as AuditReport),
+    ).toThrow(/must not carry extra properties/);
+  });
 });
