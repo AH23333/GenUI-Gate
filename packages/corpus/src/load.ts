@@ -162,6 +162,17 @@ function snapshotLoaderRoots(roots: CorpusRoots): CorpusRoots {
   ) {
     throw new RangeError('corpus roots fields must be own data strings');
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(roots as object);
+  } catch {
+    throw new RangeError('corpus roots must be an object');
+  }
+  for (const key of keys) {
+    if (!['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'].includes(key as string)) {
+      throw new RangeError(`corpus roots has unknown key "${String(key)}"`);
+    }
+  }
   return { officialRoot, communityRoot, officialDisplay, communityDisplay };
 }
 

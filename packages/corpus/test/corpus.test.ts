@@ -621,6 +621,20 @@ describe('community sidecar discipline (fail-loud provenance)', () => {
 });
 
 describe('corpus loader descriptor boundaries', () => {
+  it('rejects unknown roots keys (enumerable, non-enumerable, or symbol)', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
+    expect(() => loadCorpus(io, { ...FAKE_ROOTS, extra: true } as unknown as CorpusRoots)).toThrow(
+      /unknown key "extra"/,
+    );
+    const hidden: Record<string, unknown> = { ...FAKE_ROOTS };
+    Object.defineProperty(hidden, 'extra', { value: true, enumerable: false });
+    expect(() => loadCorpus(io, hidden as unknown as CorpusRoots)).toThrow(/unknown key "extra"/);
+    const symbolic = { ...FAKE_ROOTS } as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    expect(() => loadCorpus(io, symbolic as unknown as CorpusRoots)).toThrow(/unknown key/);
+    expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
+  });
+
   it('reads roots and io methods via own data descriptors without running getters', () => {
     const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
     let reads = 0;
