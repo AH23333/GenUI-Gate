@@ -148,6 +148,18 @@ describe('catalog CLI', () => {
     expect(runCatalogCli(['--version'], version.io, '0.1.0')).toBe(0);
     expect(version.captured.stdoutText).toBe('0.1.0\n');
   });
+  it('rejects argv arrays carrying extra named or symbol properties', () => {
+    for (const enumerable of [true, false]) {
+      const argv = ['--help'];
+      Object.defineProperty(argv, 'extra', { value: '--version', enumerable, configurable: true });
+      expect(() => runCatalogCli(argv, makeIo().io, '0.1.0')).toThrow(RangeError);
+    }
+    const symbolArgv = ['--help'];
+    (symbolArgv as unknown as Record<symbol, string>)[Symbol('extra')] = '--version';
+    expect(() => runCatalogCli(symbolArgv, makeIo().io, '0.1.0')).toThrow(RangeError);
+    expect(runCatalogCli(['--help'], makeIo().io, '0.1.0')).toBe(0);
+  });
+
   it('reads argv and io via own descriptors without running getters', () => {
     let reads = 0;
     const { io } = makeIo();
