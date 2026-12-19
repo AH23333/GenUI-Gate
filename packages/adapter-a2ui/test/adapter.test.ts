@@ -661,6 +661,56 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects nested arrays carrying extra own properties in components and data model values', () => {
+    const hidden: unknown[] = ['a'];
+    Object.defineProperty(hidden, 'extra', { value: 'hidden', enumerable: false });
+
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        components: [{ id: 'root', component: 'Text', data: hidden as never }],
+      },
+    });
+    expect(session.snapshot().issues.some((issue) => issue.code === 'invalid-components')).toBe(true);
+
+    const dataSession = new A2UISession();
+    dataSession.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        dataModel: { list: hidden } as never,
+        components: [{ id: 'root', component: 'Text' }],
+      },
+    });
+    expect(dataSession.snapshot().issues.some((issue) => issue.code === 'invalid-data-model')).toBe(true);
+
+    const updateSession = new A2UISession();
+    updateSession.apply({
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+    });
+    const symbolic: unknown[] = ['a'];
+    (symbolic as unknown as Record<symbol, unknown>)[Symbol('extra')] = true;
+    updateSession.apply({
+      kind: 'updateDataModel',
+      payload: { surfaceId: 's', value: symbolic as never },
+    });
+    expect(updateSession.snapshot().issues.some((issue) => issue.code === 'invalid-data-model')).toBe(true);
+
+    const clean = new A2UISession();
+    clean.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        dataModel: { list: ['a'] } as never,
+        components: [{ id: 'root', component: 'Text', data: ['a'] as never }],
+      },
+    });
+    expect(clean.snapshot().issues).toEqual([]);
+  });
+
   it('ignores hidden non-enumerable toJSON getters when snapshotting JSON values', () => {
     let reads = 0;
     const hostile = { user: 'Ada' } as Record<string, unknown>;

@@ -59,6 +59,86 @@ function clone(value: JsonValue): JsonValue {
   return copy;
 }
 
+function hasOnlyArrayIndexesDeep(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== 'object') continue;
+    let isArray: boolean;
+    try {
+      isArray = Array.isArray(current);
+    } catch {
+      return false;
+    }
+    if (isArray) {
+      let lengthDescriptor: PropertyDescriptor | undefined;
+      try {
+        lengthDescriptor = Object.getOwnPropertyDescriptor(current, 'length');
+      } catch {
+        return false;
+      }
+      if (
+        lengthDescriptor === undefined ||
+        !('value' in lengthDescriptor) ||
+        typeof lengthDescriptor.value !== 'number' ||
+        !Number.isSafeInteger(lengthDescriptor.value) ||
+        lengthDescriptor.value < 0
+      ) {
+        return false;
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(current);
+      } catch {
+        return false;
+      }
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (
+            Number.isSafeInteger(index) &&
+            index >= 0 &&
+            index < lengthDescriptor.value &&
+            String(index) === key
+          ) {
+            continue;
+          }
+        }
+        return false;
+      }
+      for (let i = 0; i < lengthDescriptor.value; i++) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(current, String(i));
+        } catch {
+          return false;
+        }
+        if (descriptor === undefined || !('value' in descriptor)) return false;
+        stack.push(descriptor.value);
+      }
+    } else {
+      let keys: string[];
+      try {
+        keys = Object.keys(current);
+      } catch {
+        return false;
+      }
+      for (const key of keys) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(current, key);
+        } catch {
+          return false;
+        }
+        if (descriptor === undefined || !('value' in descriptor)) return false;
+        stack.push(descriptor.value);
+      }
+    }
+  }
+  return true;
+}
+
 function toJsonObject(value: unknown): JsonObject | null {
   if (typeof value !== 'object' || value === null) return null;
   let isArray: boolean;
@@ -67,7 +147,7 @@ function toJsonObject(value: unknown): JsonObject | null {
   } catch {
     return null;
   }
-  if (isArray || !isJsonValue(value)) return null;
+  if (isArray || !isJsonValue(value) || !hasOnlyArrayIndexesDeep(value)) return null;
   return value as JsonObject;
 }
 
@@ -647,7 +727,7 @@ export class A2UISession {
       return;
     }
     const value = payload['value'];
-    if (!isJsonValue(value)) {
+    if (!isJsonValue(value) || !hasOnlyArrayIndexesDeep(value)) {
       this.pushIssue(message, {
         code: 'invalid-data-model',
         message: '"updateDataModel.value" is not a plain JSON value',
@@ -748,7 +828,7 @@ export class A2UISession {
         });
         continue;
       }
-      if (!isJsonValue(entry)) {
+      if (!isJsonValue(entry) || !hasOnlyArrayIndexesDeep(entry)) {
         this.pushIssue(message, {
           code: 'invalid-components',
           message:
