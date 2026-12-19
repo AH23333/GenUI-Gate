@@ -569,7 +569,17 @@ function validateObjectProperties(schema: JsonSchemaSubset, value: Record<string
       issues.push({ path, keyword: 'required', message: `missing required property "${key}"` });
     }
   }
-  for (const key of Object.getOwnPropertyNames(value)) {
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string') {
+      if (schemaAdditionalPropertiesFalse(schema)) {
+        issues.push({
+          path: `${path}.${String(key)}`,
+          keyword: 'additionalProperties',
+          message: `property "${String(key)}" is not allowed`,
+        });
+      }
+      continue;
+    }
     const read = readOwnDataField(value, key);
     if (read.kind === 'unreadable') {
       issues.push({ path: `${path}.${key}`, keyword: 'type', message: 'value is not an own data property' });
@@ -664,15 +674,25 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       issues.push({ path: '', keyword: 'type', message: 'props must be a JSON object' });
       return issues;
     }
-    let propKeys: string[];
+    let propKeys: (string | symbol)[];
     try {
-      propKeys = Object.getOwnPropertyNames(props);
+      propKeys = Reflect.ownKeys(props);
     } catch {
       issues.push({ path: '', keyword: 'type', message: 'props keys are not readable' });
       return issues;
     }
     const properties = schemaPropertiesMap(schema);
     for (const key of propKeys) {
+      if (typeof key !== 'string') {
+        if (schemaAdditionalPropertiesFalse(schema)) {
+          issues.push({
+            path: String(key),
+            keyword: 'additionalProperties',
+            message: `property "${String(key)}" is not allowed`,
+          });
+        }
+        continue;
+      }
       const read = readOwnDataField(props, key);
       if (read.kind !== 'data') {
         issues.push({ path: key, keyword: 'type', message: 'value is not an own data property' });

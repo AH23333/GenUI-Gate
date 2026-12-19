@@ -592,6 +592,43 @@ describe('validateProps (JSON Schema subset)', () => {
     );
   });
 
+  it('rejects symbol own props at top level and nested objects when additionalProperties is false', () => {
+    const schema: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        a: { type: 'string' },
+        nested: {
+          type: 'object',
+          properties: { b: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    };
+    const symbolicTop: Record<PropertyKey, unknown> = { a: 'ok', nested: { b: 'ok' } };
+    symbolicTop[Symbol('extra')] = true;
+    expect(validateProps(schema, symbolicTop as unknown as JsonObject)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          keyword: 'additionalProperties',
+          path: 'Symbol(extra)',
+          message: 'property "Symbol(extra)" is not allowed',
+        }),
+      ]),
+    );
+    const symbolicNested: Record<PropertyKey, unknown> = { a: 'ok', nested: {} };
+    (symbolicNested['nested'] as Record<PropertyKey, unknown>)[Symbol('extra')] = true;
+    expect(validateProps(schema, symbolicNested as unknown as JsonObject)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          keyword: 'additionalProperties',
+          path: 'nested.Symbol(extra)',
+          message: 'property "Symbol(extra)" is not allowed',
+        }),
+      ]),
+    );
+  });
+
   it('rejects non-enumerable accessor props on nested objects without invoking them', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};
