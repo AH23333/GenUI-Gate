@@ -94,6 +94,18 @@ interface SafeGateSurfaceProps {
   readonly onSkip: ((reason: IrSkipReason, node: unknown) => void) | undefined;
 }
 
+function isComponentType(value: unknown): boolean {
+  if (typeof value === 'function') return true;
+  if (value === null || typeof value !== 'object') return false;
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(value, '$$typeof');
+  } catch {
+    return false;
+  }
+  return descriptor !== undefined && 'value' in descriptor && typeof descriptor.value === 'symbol';
+}
+
 function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('gate-surface: props must be an object with own data properties');
@@ -114,6 +126,18 @@ function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {
   const empty = readOptionalProp(props, 'empty');
   const pendingBadge = readOptionalProp(props, 'pendingBadge');
   const onSkip = readOptionalProp(props, 'onSkip');
+  if (fallback !== undefined && !isComponentType(fallback)) {
+    throw new RangeError('gate-surface: props.fallback must be a component when provided');
+  }
+  if (confirmBar !== undefined && !isComponentType(confirmBar)) {
+    throw new RangeError('gate-surface: props.confirmBar must be a component when provided');
+  }
+  if (pendingBadge !== undefined && typeof pendingBadge !== 'string') {
+    throw new RangeError('gate-surface: props.pendingBadge must be an own data string');
+  }
+  if (onSkip !== undefined && typeof onSkip !== 'function') {
+    throw new RangeError('gate-surface: props.onSkip must be a function when provided');
+  }
   return {
     controller: controller as SurfaceController,
     catalog: catalog as ComponentCatalog,

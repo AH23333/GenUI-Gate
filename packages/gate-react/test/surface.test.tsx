@@ -471,4 +471,39 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
       suppressed.mockRestore();
     }
   });
+
+  it('rejects optional props with non-contract runtime types', () => {
+    const w = wired();
+    const catalog = makeCatalog(w.onClick);
+    const state: SurfaceState = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const bridge: SurfaceController = {
+      subscribe: () => () => undefined,
+      getSnapshot: () => state,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    };
+    const badProps: Array<Record<string, unknown>> = [
+      { fallback: 'not-a-component' },
+      { confirmBar: 42 },
+      { pendingBadge: 123 },
+      { onSkip: 'nope' },
+    ];
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const extra of badProps) {
+        const props = { ...extra, controller: bridge, catalog } as unknown as Parameters<typeof GateSurface>[0];
+        expect(() => render(<GateSurface {...props} />)).toThrow(RangeError);
+      }
+    } finally {
+      suppressed.mockRestore();
+    }
+  });
 });
