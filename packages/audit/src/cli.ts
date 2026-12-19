@@ -242,6 +242,13 @@ function optionValue(argv: string[], index: number): string | undefined {
   return value;
 }
 
+/** Value options may appear at most once; callers report a usage error on duplicates. */
+function claimOption(seen: Set<string>, flag: string): boolean {
+  if (seen.has(flag)) return false;
+  seen.add(flag);
+  return true;
+}
+
 function readOwnDataField(target: unknown, key: string, label: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -363,6 +370,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   let attestOutPath: string | undefined;
   let policy: PolicyEvaluator | undefined;
   let policyMeta: PolicyMeta | undefined;
+  const seenValueOptions = new Set<string>();
   const files: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -376,6 +384,10 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         io.stderr(`genui-audit: --html requires a value (HTML report output path)\n\n${USAGE}`);
         return 1;
       }
+      if (!claimOption(seenValueOptions, arg)) {
+        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
+        return 1;
+      }
       i += 1;
       htmlPath = value;
     } else if (arg === '--attest') {
@@ -384,12 +396,20 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         io.stderr(`genui-audit: --attest requires a value (signing key PEM path)\n\n${USAGE}`);
         return 1;
       }
+      if (!claimOption(seenValueOptions, arg)) {
+        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
+        return 1;
+      }
       i += 1;
       attestKeyPath = value;
     } else if (arg === '--attest-out') {
       const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit: --attest-out requires a value (attestation bundle output path)\n\n${USAGE}`);
+        return 1;
+      }
+      if (!claimOption(seenValueOptions, arg)) {
+        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
         return 1;
       }
       i += 1;
@@ -404,6 +424,10 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit: --policy requires a value (builtin pack name or policy file path)\n\n${USAGE}`);
+        return 1;
+      }
+      if (!claimOption(seenValueOptions, arg)) {
+        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
         return 1;
       }
       i += 1;
@@ -594,6 +618,7 @@ function runVerify(argv: string[], io: CliIo): number {
   let specPath: string | undefined;
   let policy: PolicyEvaluator | undefined;
   let policyMeta: PolicyMeta | undefined;
+  const seenValueOptions = new Set<string>();
   const files: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -601,6 +626,10 @@ function runVerify(argv: string[], io: CliIo): number {
       const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit verify: ${arg} requires a value\n\n${VERIFY_USAGE}`);
+        return 1;
+      }
+      if (!claimOption(seenValueOptions, arg)) {
+        io.stderr(`genui-audit verify: duplicate option "${arg}"\n\n${VERIFY_USAGE}`);
         return 1;
       }
       i += 1;
@@ -765,6 +794,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
   let anchorPath: string | undefined;
   let signKeyPath: string | undefined;
   let anchorOutPath: string | undefined;
+  const seenValueOptions = new Set<string>();
   const files: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -772,6 +802,10 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
       const value = optionValue(argv, i);
       if (value === undefined) {
         io.stderr(`genui-audit ledger: ${arg} requires a value\n\n${LEDGER_USAGE}`);
+        return 1;
+      }
+      if (!claimOption(seenValueOptions, arg)) {
+        io.stderr(`genui-audit ledger: duplicate option "${arg}"\n\n${LEDGER_USAGE}`);
         return 1;
       }
       i += 1;

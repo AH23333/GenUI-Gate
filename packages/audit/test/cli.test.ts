@@ -97,6 +97,24 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('unknown option "--nope"');
   });
 
+  it('rejects duplicate value options instead of silently overriding them', () => {
+    const auditIo = new RecordingIo();
+    auditIo.readImpl = () => readFileSync(PASSING_FIXTURE, 'utf8');
+    expect(runCli(['--html', 'a.html', '--html', 'b.html', PASSING_FIXTURE], auditIo, 'v-test')).toBe(1);
+    expect(auditIo.err[0]).toContain('duplicate option "--html"');
+    expect(auditIo.writes).toHaveLength(0);
+
+    const verifyIo = new RecordingIo();
+    expect(runCli(['verify', 'bundle.json', '--key', 'a.pem', '--key', 'b.pem'], verifyIo, 'v-test')).toBe(1);
+    expect(verifyIo.err[0]).toContain('duplicate option "--key"');
+    expect(verifyIo.writes).toHaveLength(0);
+
+    const ledgerIo = new RecordingIo();
+    expect(runCli(['ledger', 'ledger.json', '--key', 'a.pem', '--key', 'b.pem'], ledgerIo, 'v-test')).toBe(1);
+    expect(ledgerIo.err[0]).toContain('duplicate option "--key"');
+    expect(ledgerIo.writes).toHaveLength(0);
+  });
+
   it('rejects unknown single-dash options in every subcommand instead of treating them as files', () => {
     const invocations = [
       ['-x', PASSING_FIXTURE],
