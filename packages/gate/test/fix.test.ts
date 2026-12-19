@@ -578,6 +578,27 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('degrades fixer results with unknown own keys instead of silently accepting typos', () => {
+    const withExtra = { node: root, before: null, after: null, extra: true };
+    const withHidden: Record<string, unknown> = { node: root, before: null, after: null };
+    Object.defineProperty(withHidden, 'extra', { value: true, enumerable: false });
+    for (const invalid of [withExtra, withHidden]) {
+      const result = applyFixes(
+        root,
+        [request({ nodePath: '<root>', fixer: 'bad', message: 'bad result' })],
+        { bad: () => invalid as never },
+      );
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'test.needs-label',
+        severity: 'error',
+        action: 'block',
+        message: 'bad result; fixer "bad" not applicable',
+      });
+    }
+  });
+
   it('degrades unreadable or malformed fixer results without running getters', () => {
     let reads = 0;
     const invalidResults: unknown[] = [undefined, 0, 'bad', [], {}, { node: root, before: null }, { node: null, before: null, after: null }];
