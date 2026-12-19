@@ -261,17 +261,17 @@ function cloneOwnRecord(
     return { ok: false, detail: `${label} is not readable` };
   }
   if (rawIsArray) return { ok: false, detail: `${label} must be an object` };
-  let recordKeys: string[];
+  let recordKeys: (string | symbol)[];
   try {
-    recordKeys = Object.getOwnPropertyNames(raw);
+    recordKeys = Reflect.ownKeys(raw);
   } catch {
     return { ok: false, detail: `${label} is not readable` };
   }
   for (const key of recordKeys) {
     // A misspelled optional field (shadowActoin) must not silently disappear
     // from the policy evaluation that the gate reports and replays.
-    if (!requiredKeys.includes(key) && !optionalKeys.includes(key)) {
-      return { ok: false, detail: `${label} has unknown key "${key}"` };
+    if (typeof key !== 'string' || (!requiredKeys.includes(key) && !optionalKeys.includes(key))) {
+      return { ok: false, detail: `${label} has unknown key "${String(key)}"` };
     }
   }
   const copy: Record<string, unknown> = {};
@@ -354,15 +354,15 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
     return { ok: false, detail: 'evaluation is not readable' };
   }
   if (rawIsArray) return { ok: false, detail: 'evaluation must be an object' };
-  let evaluationKeys: string[];
+  let evaluationKeys: (string | symbol)[];
   try {
-    evaluationKeys = Object.getOwnPropertyNames(raw);
+    evaluationKeys = Reflect.ownKeys(raw);
   } catch {
     return { ok: false, detail: 'evaluation is not readable' };
   }
   for (const key of evaluationKeys) {
-    if (key !== 'entries' && key !== 'fixRequests') {
-      return { ok: false, detail: `evaluation has unknown key "${key}"` };
+    if (typeof key !== 'string' || (key !== 'entries' && key !== 'fixRequests')) {
+      return { ok: false, detail: `evaluation has unknown key "${String(key)}"` };
     }
   }
   const entriesField = readOwnField(raw, 'entries');
