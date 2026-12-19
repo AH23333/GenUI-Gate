@@ -107,14 +107,19 @@ function walkTree(
     visit(frame.node, frame.path, typeRead.value as string, propsRead.value as Record<string, unknown>);
     stack.push({ node: frame.node, path: frame.path, exit: true });
     const slots = slotsRead.value;
-    let slotNames: string[];
+    let slotNames: (string | symbol)[];
     try {
-      slotNames = Object.getOwnPropertyNames(slots);
+      slotNames = Reflect.ownKeys(slots);
     } catch {
       throw new RangeError(`policy traversal: slots at ${frame.path} are not readable`);
     }
     for (let i = slotNames.length - 1; i >= 0; i--) {
       const slotName = slotNames[i]!;
+      if (typeof slotName !== 'string') {
+        throw new RangeError(
+          `policy traversal: slots at ${frame.path} must not carry symbol keys`,
+        );
+      }
       const slotRead = readOwnDataField(slots, slotName);
       if (slotRead.kind !== 'data') {
         throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not an own data property`);

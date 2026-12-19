@@ -231,6 +231,19 @@ describe('evaluatePolicy', () => {
     expect(evaluatePolicy(compiled, makeNode('ok', 'Text', {}, {})).entries).toHaveLength(1);
   });
 
+  it('rejects slots carrying symbol own keys', () => {
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'all', severity: 'info', action: 'pass', message: 'seen' }],
+    };
+    const compiled = compilePolicy(doc);
+    const slots: Record<PropertyKey, IRNode[]> = { default: [makeNode('c', 'Text', {}, {})] };
+    slots[Symbol('extra')] = [makeNode('hidden', 'Button', {}, {})];
+    const root = makeNode('r', 'Column', {}, slots as unknown as Record<string, IRNode[]>);
+    expect(() => evaluatePolicy(compiled, root)).toThrow(RangeError);
+    expect(() => evaluatePolicy(compiled, root)).toThrow(/symbol/);
+    expect(() => computeTreeContext(root)).toThrow(RangeError);
+  });
+
   it('does not trigger Proxy get traps while traversing or matching node type/props', () => {
     const doc: PolicyDocument = {
       baseline: [
