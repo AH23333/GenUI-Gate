@@ -225,7 +225,13 @@ function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): 
 
 function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Applied | null {
   if (segments.length === 0) {
-    const result = snapshotFixerResult(fixer(node));
+    let rawResult: unknown;
+    try {
+      rawResult = fixer(node);
+    } catch {
+      return null;
+    }
+    const result = snapshotFixerResult(rawResult);
     if (result === null) return null;
     return { node: result.node, before: result.before, after: result.after };
   }

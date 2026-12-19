@@ -271,6 +271,26 @@ describe('applyFixes', () => {
     });
   });
 
+  it('degrades a throwing fixer to block without leaking the exception', () => {
+    const result = applyFixes(
+      root,
+      [request({ nodePath: '<root>', fixer: 'throws' })],
+      { throws: () => { throw new Error('fixer boom'); } },
+    );
+
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(root);
+    expect(result.trace).toEqual([
+      {
+        ruleId: 'test.needs-label',
+        severity: 'error',
+        action: 'block',
+        nodePath: '<root>',
+        message: 'component needs a label; fixer "throws" not applicable',
+      },
+    ]);
+  });
+
   it('degrades to block for stale paths', () => {
     const result = applyFixes(
       root,
