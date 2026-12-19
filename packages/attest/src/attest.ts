@@ -154,6 +154,22 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
 }
 
+const ATTESTATION_KEYS = ['formatVersion', 'gateVersion', 'irHash', 'verdict', 'policyHash', 'signature'] as const;
+const LEDGER_ANCHOR_KEYS = ['formatVersion', 'kind', 'gateVersion', 'tipHash', 'entryCount', 'signature'] as const;
+
+function hasOnlyOwnKeys(value: object, allowed: readonly string[]): boolean {
+  try {
+    const names = Object.getOwnPropertyNames(value);
+    if (names.length !== allowed.length) return false;
+    for (const name of names) {
+      if (!allowed.includes(name)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readOwnOption(target: object, key: string, label: string): { present: boolean; value: unknown } {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -247,7 +263,7 @@ function ownDataProperty(record: Record<string, unknown>, key: string): { presen
  * proxies/getters cannot change fields between shape checking and verification.
  */
 function snapshotAttestation(value: unknown): VerdictAttestation | null {
-  if (!isPlainRecord(value)) return null;
+  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, ATTESTATION_KEYS)) return null;
   const formatVersion = ownDataProperty(value, 'formatVersion');
   if (!formatVersion.present || formatVersion.value !== ATTESTATION_FORMAT_VERSION) return null;
   const gateVersion = ownDataProperty(value, 'gateVersion');
@@ -420,7 +436,7 @@ export function isLedgerAnchor(value: unknown): value is LedgerAnchor {
 }
 
 function snapshotLedgerAnchor(value: unknown): LedgerAnchor | null {
-  if (!isPlainRecord(value)) return null;
+  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, LEDGER_ANCHOR_KEYS)) return null;
   const formatVersion = ownDataProperty(value, 'formatVersion');
   if (!formatVersion.present || formatVersion.value !== LEDGER_ANCHOR_FORMAT_VERSION) return null;
   const kind = ownDataProperty(value, 'kind');

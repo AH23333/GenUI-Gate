@@ -212,6 +212,17 @@ describe('verifyAttestation', () => {
     });
   }
 
+  it('rejects attestations carrying extra own fields', () => {
+    const withExtra = { ...SIGNED, extra: true };
+    expect(isAttestation(withExtra)).toBe(false);
+    expect(verifyAttestation(withExtra, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const hidden: Record<string, unknown> = { ...SIGNED };
+    Object.defineProperty(hidden, 'extra', { value: true, enumerable: false });
+    expect(isAttestation(hidden)).toBe(false);
+    expect(verifyAttestation(hidden, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+  });
+
   it('rejects attestations whose fields are only inherited from a prototype', () => {
     const inherited = Object.create(SIGNED);
     expect(isAttestation(inherited)).toBe(false);

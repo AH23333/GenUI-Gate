@@ -95,6 +95,17 @@ describe('isLedgerAnchor', () => {
     expect(isLedgerAnchor(anchor())).toBe(true);
   });
 
+  it('rejects anchors carrying extra own fields', () => {
+    const withExtra = { ...anchor(), extra: true };
+    expect(isLedgerAnchor(withExtra)).toBe(false);
+    expect(verifyLedgerAnchor(withExtra, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const hidden: Record<string, unknown> = { ...anchor() };
+    Object.defineProperty(hidden, 'extra', { value: true, enumerable: false });
+    expect(isLedgerAnchor(hidden)).toBe(false);
+    expect(verifyLedgerAnchor(hidden, KEY.publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-format' });
+  });
+
   it('rejects non-anchors, wrong kinds, and shape drift', () => {
     expect(isLedgerAnchor(null)).toBe(false);
     expect(isLedgerAnchor({})).toBe(false);
