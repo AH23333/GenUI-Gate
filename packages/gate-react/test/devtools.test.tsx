@@ -471,4 +471,14 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     }
     expect(call({ snapshot: snap })).toBeDefined();
   });
+
+  it('rejects symbol keys in injected snapshot records instead of dropping them', () => {
+    const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
+    const eventLog = snap['eventLog'] as unknown as Record<string, unknown>[];
+    const entry: Record<PropertyKey, unknown> = { ...eventLog[0]! };
+    entry[Symbol('extra')] = true;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    expect(() => call({ snapshot: { ...snap, eventLog: [entry] } })).toThrow(RangeError);
+  });
 });

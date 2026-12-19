@@ -372,14 +372,15 @@ function snapshotData(value: unknown, label: string, seen: Set<object>): unknown
       }
       return copy;
     }
-    let keys: string[];
+    let keys: (string | symbol)[];
     try {
-      keys = Object.getOwnPropertyNames(value as object);
+      keys = Reflect.ownKeys(value as object);
     } catch {
       throw new RangeError(`${label} must be plain data`);
     }
     const copy: Record<string, unknown> = Object.create(null);
     for (const key of keys) {
+      if (typeof key !== 'string') throw new RangeError(`${label} must not contain symbol keys`);
       copy[key] = snapshotData(readOwnDataField(value, key, label), `${label}.${key}`, seen);
     }
     return copy;
