@@ -436,6 +436,8 @@ describe('TxSession.rollback（单笔）', () => {
     await expect(session.rollback(0)).rejects.toThrow(RangeError);
     await expect(session.rollback(-1)).rejects.toThrow(RangeError);
     await expect(session.rollback(1.5)).rejects.toThrow(RangeError);
+    await expect(session.rollback(Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow(RangeError);
+    await expect(session.rollback(1e30)).rejects.toThrow(RangeError);
   });
 
   it('撤销失败停链：失败笔留在已提交栈可重试，账本记录精确停点', async () => {

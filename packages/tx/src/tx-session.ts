@@ -1280,8 +1280,8 @@ export class TxSession {
    * （重试只补未补偿动作），账本记录精确停点。
    */
   async rollback(steps = 1): Promise<RollbackTxResult> {
-    if (!Number.isInteger(steps) || steps < 1) {
-      throw new RangeError(`steps must be a positive integer, got ${steps}`);
+    if (!Number.isSafeInteger(steps) || steps < 1) {
+      throw new RangeError(`steps must be a positive safe integer, got ${steps}`);
     }
     this.beginMutation('rollback');
     try {
