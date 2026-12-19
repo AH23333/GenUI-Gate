@@ -708,6 +708,29 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.issues).toEqual([]);
     expect(version).toEqual({ forged: true });
   });
+  it('ignores non-safe-integer messageIndex values so issues never carry bogus indices', () => {
+    const session = new A2UISession();
+    const badIndices: number[] = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -1,
+      1.5,
+      Number.MAX_SAFE_INTEGER + 1,
+    ];
+    for (const bad of badIndices) {
+      session.apply({
+        kind: 'deleteSurface',
+        payload: { surfaceId: 'ghost' },
+        messageIndex: bad,
+      });
+    }
+    const issues = session.snapshot().issues;
+    expect(issues.map((issue) => issue.code)).toEqual(badIndices.map(() => 'unknown-surface'));
+    expect(issues.map((issue) => issue.messageIndex)).toEqual(badIndices.map(() => undefined));
+    session.apply({ kind: 'deleteSurface', payload: { surfaceId: 'ghost2' }, messageIndex: 2 });
+    expect(session.snapshot().issues.at(-1)?.messageIndex).toBe(2);
+  });
   it('reports revoked proxy messages as invalid-message-payload without throwing', () => {
     const revocable = Proxy.revocable({ kind: 'deleteSurface', payload: { surfaceId: 's' } }, {});
     revocable.revoke();

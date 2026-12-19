@@ -471,11 +471,15 @@ export class A2UISession {
     const payload: unknown = payloadSnapshot;
     const version = readOwnData(message, 'version');
     const messageIndex = readOwnData(message, 'messageIndex');
+    const safeMessageIndex =
+      typeof messageIndex === 'number' && Number.isSafeInteger(messageIndex) && messageIndex >= 0
+        ? messageIndex
+        : undefined;
     const safeMessage: A2UIMessage = {
       kind: kind as A2UIMessage['kind'],
       payload: payload as Record<string, unknown>,
       ...(typeof version === 'string' ? { version } : {}),
-      ...(typeof messageIndex === 'number' ? { messageIndex } : {}),
+      ...(safeMessageIndex !== undefined ? { messageIndex: safeMessageIndex } : {}),
     };
     switch (kind) {
       case 'createSurface':
