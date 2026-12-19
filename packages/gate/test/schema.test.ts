@@ -894,6 +894,43 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects slot children arrays carrying extra own properties in checkSchema', () => {
+    const catalog: Catalog = { Text: { propsSchema: { type: 'object' } } };
+    const named = [leaf('child', 'Text', {})];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedViolations = checkSchema(
+      { id: 'r1', type: 'Text', props: {}, slots: { default: named } } as IRNode,
+      catalog,
+    );
+    expect(
+      namedViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.default' &&
+          /extra properties/.test(v.message),
+      ),
+    ).toBe(true);
+
+    const symbolic = [leaf('child', 'Text', {})] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    const symbolViolations = checkSchema(
+      { id: 'r2', type: 'Text', props: {}, slots: { default: symbolic as unknown as IRNode[] } } as IRNode,
+      catalog,
+    );
+    expect(
+      symbolViolations.some(
+        (v) => v.ruleId === 'limits.unreadable-node' && /extra properties/.test(v.message),
+      ),
+    ).toBe(true);
+    expect(
+      checkSchema(
+        { id: 'r3', type: 'Text', props: {}, slots: { default: [leaf('child', 'Text', {})] } } as IRNode,
+        catalog,
+      ),
+    ).toEqual([]);
+  });
+
   it('fails closed on hostile catalog lookup descriptors without running getters', () => {
     let reads = 0;
     const hostileCatalog: Record<string, unknown> = {};

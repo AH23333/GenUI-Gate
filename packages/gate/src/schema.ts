@@ -872,6 +872,10 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
         continue;
       }
+      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children carry extra properties'));
+        continue;
+      }
       for (let i = lengthRead.value - 1; i >= 0; i--) {
         const childPath = `${path}/slots.${slotName}[${i}]`;
         const childRead = readOwnField(children as object, String(i));
