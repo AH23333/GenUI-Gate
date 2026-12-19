@@ -344,14 +344,14 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
       return null;
     }
     if (valueIsArray) return null;
-    let valueKeys: string[];
+    let valueKeys: (string | symbol)[];
     try {
-      valueKeys = Object.getOwnPropertyNames(value);
+      valueKeys = Reflect.ownKeys(value);
     } catch {
       return null;
     }
     for (const key of valueKeys) {
-      if (!(FIX_REQUEST_KEYS as readonly string[]).includes(key)) return null;
+      if (typeof key !== 'string' || !(FIX_REQUEST_KEYS as readonly string[]).includes(key)) return null;
     }
     const copy: Record<string, unknown> = {};
     for (const key of FIX_REQUEST_KEYS) {

@@ -555,6 +555,21 @@ describe('applyFixes', () => {
     expect(applyFixes(root, [request({ nodePath: '<root>', fixer: 'ensureLabel' })], FIXERS).applied).toBe(1);
   });
 
+  it('rejects fix request objects carrying symbol own keys', () => {
+    const symbolic: Record<PropertyKey, unknown> = { ...request({ nodePath: '<root>', fixer: 'ensureLabel' }) };
+    symbolic[Symbol('extra')] = true;
+    const result = applyFixes(root, [symbolic as unknown as FixRequest], FIXERS);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(root);
+    expect(result.trace).toEqual([
+      expect.objectContaining({
+        ruleId: 'fix.unreadable-request',
+        severity: 'error',
+        action: 'block',
+      }),
+    ]);
+  });
+
   it('rejects request fields with invalid types instead of throwing or emitting invalid traces', () => {
     const valid = request({ nodePath: '<root>' });
     const invalid: unknown[] = [
