@@ -284,6 +284,18 @@ export function validateCatalog(catalog: Catalog): void {
       errors.push(`component "${componentId}": entry must be an object`);
       continue;
     }
+    let entryKeys: string[];
+    try {
+      entryKeys = Object.getOwnPropertyNames(entry);
+    } catch {
+      errors.push(`component "${componentId}": entry keys are not readable`);
+      continue;
+    }
+    for (const key of entryKeys) {
+      if (key !== 'propsSchema') {
+        errors.push(`component "${componentId}": unknown key "${key}" (known: propsSchema)`);
+      }
+    }
     const schemaRead = readOwnDataField(entry, 'propsSchema');
     if (schemaRead.kind === 'missing') {
       errors.push(`component "${componentId}": missing propsSchema`);

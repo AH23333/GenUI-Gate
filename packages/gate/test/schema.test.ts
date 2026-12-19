@@ -150,6 +150,15 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     expect(() => validateCatalog({ NoSchema: {} as never })).toThrow(/missing propsSchema/);
   });
 
+  it('rejects catalog entries carrying unknown own keys, including hidden ones', () => {
+    expect(() =>
+      validateCatalog({ Text: { propsSchema: { type: 'string' }, descripton: 'typo' } as never }),
+    ).toThrow(/unknown key "descripton"/);
+    const hiddenExtra: Record<string, unknown> = { propsSchema: { type: 'string' } };
+    Object.defineProperty(hiddenExtra, 'extra', { value: true, enumerable: false });
+    expect(() => validateCatalog({ Text: hiddenExtra as never })).toThrow(/unknown key "extra"/);
+  });
+
   it('rejects catalog entries that are not objects (hostile catalog)', () => {
     expect(() => validateCatalog({ NotAnObject: null as never })).toThrow(/entry must be an object/);
     expect(() => validateCatalog({ AlsoBad: 'nope' as never })).toThrow(/entry must be an object/);
