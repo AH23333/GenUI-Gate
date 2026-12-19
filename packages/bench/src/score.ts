@@ -104,6 +104,9 @@ function readTaskExpectedRuleIds(task: unknown): string[] {
     }
     ids.push(descriptor.value);
   }
+  if (new Set(ids).size !== ids.length) {
+    throw new RangeError('bench task.expectedRuleIds must not contain duplicate rule ids');
+  }
   return ids;
 }
 

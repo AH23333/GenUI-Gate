@@ -420,6 +420,16 @@ describe('corpus task model', () => {
     ).toThrow(/unknown key "expectedRuleId"/);
   });
 
+  it('scoreRepair and scoreRepairSeries reject duplicate expectedRuleIds', () => {
+    const original = CORPUS[0]!;
+    const ruleId = original.expectedRuleIds[0]!;
+    const duplicated = { ...original, expectedRuleIds: [ruleId, ruleId] };
+    expect(() => scoreRepair(duplicated, original.referenceRepair)).toThrow(/duplicate/);
+    expect(() => scoreRepairSeries(duplicated, [original.referenceRepair])).toThrow(/duplicate/);
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+    expect(() => scoreCorpus([duplicated], rounds)).toThrow(/duplicate/);
+  });
+
   it('scoreRepair and scoreRepairSeries validate full task fields like scoreCorpus', () => {
     const original = CORPUS[0]!;
     const badTasks = [
