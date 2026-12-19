@@ -234,6 +234,31 @@ describe('handleMcpLine: other methods', () => {
     expect(unsupported.error.message).toContain('protocolVersions');
   });
 
+  it('rejects protocolVersions arrays carrying extra own named or symbol properties', () => {
+    for (const enumerable of [true, false]) {
+      const versions = ['0.1'];
+      Object.defineProperty(versions, 'extra', { value: '0.2', enumerable, configurable: true });
+      const error = expectError(
+        handleMcpMessage(
+          { jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: versions } } },
+          stubDeps,
+        ),
+      );
+      expect(error.error.code).toBe(-32602);
+      expect(error.error.message).toContain('protocolVersions');
+    }
+    const symbolVersions = ['0.1'] as unknown as string[] & Record<symbol, string>;
+    symbolVersions[Symbol('extra')] = '0.2';
+    const symbolError = expectError(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: symbolVersions } } },
+        stubDeps,
+      ),
+    );
+    expect(symbolError.error.code).toBe(-32602);
+    expect(symbolError.error.message).toContain('protocolVersions');
+  });
+
   it('rejects hostile protocolVersions arrays without invoking accessors or throwing', () => {
     let reads = 0;
     const accessor: unknown[] = [];
