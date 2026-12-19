@@ -464,17 +464,17 @@ export class TxSession {
       throw new RangeError('TxSession options must be an object');
     }
     if (isArrayOptions) throw new RangeError('TxSession options must be an object');
-    let optionKeys: string[];
+    let optionKeys: (string | symbol)[];
     try {
-      optionKeys = Object.getOwnPropertyNames(options);
+      optionKeys = Reflect.ownKeys(options);
     } catch {
       throw new RangeError('TxSession options keys are not readable');
     }
     for (const key of optionKeys) {
       // A misspelled option key ("ledgr") used to be ignored: the session
       // silently created a private ledger instead of using the injected one.
-      if (key !== 'ledger') {
-        throw new RangeError(`TxSession options has unknown key "${key}" (known: ledger)`);
+      if (typeof key !== 'string' || key !== 'ledger') {
+        throw new RangeError(`TxSession options has unknown key "${String(key)}" (known: ledger)`);
       }
     }
     const ledgerRead = readOwnField(options, 'ledger');

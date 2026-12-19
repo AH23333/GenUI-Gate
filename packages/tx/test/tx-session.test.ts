@@ -1629,6 +1629,14 @@ it('rejects non-enumerable unknown constructor option keys', () => {
     Object.defineProperty(hiddenOptions, 'ledgr', { value: new TxLedger(), enumerable: false });
     expect(() => new TxSession(hiddenOptions as unknown as { ledger?: TxLedger })).toThrow(/unknown key "ledgr"/);
   });
+
+  it('rejects symbol own constructor option keys', () => {
+    const options: Record<PropertyKey, unknown> = { ledger: new TxLedger() };
+    options[Symbol('extra')] = true;
+    expect(() => new TxSession(options as unknown as { ledger?: TxLedger })).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+  });
 });
 
 describe('TxSession constructor hostile descriptors', () => {
