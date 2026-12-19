@@ -663,6 +663,25 @@ describe('applyFixes', () => {
     });
   });
 
+  it('degrades fixes when an ancestor slots record carries symbol own keys', () => {
+    const slots = {
+      content: [makeNode('t1', 'Text', { text: 'hello' }, {})],
+    } as Record<PropertyKey, IRNode[]>;
+    slots[Symbol('extra')] = [makeNode('x', 'Text', { text: 'hidden' }, {})];
+    const symbolicIr = makeNode('r', 'Row', { title: 'menu' }, slots as unknown as Record<string, IRNode[]>);
+    const result = applyFixes(symbolicIr, [request({ nodePath: '<root>/slots.content[0]' })], FIXERS);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(symbolicIr);
+    expect(result.trace).toHaveLength(1);
+    expect(result.trace[0]).toMatchObject({
+      ruleId: 'test.needs-label',
+      severity: 'error',
+      action: 'block',
+      nodePath: '<root>/slots.content[0]',
+      message: 'component needs a label; fixer "ensureLabel" not applicable',
+    });
+  });
+
   it('degrades unreadable or malformed fixer results without running getters', () => {
     let reads = 0;
     const invalidResults: unknown[] = [undefined, 0, 'bad', [], {}, { node: root, before: null }, { node: null, before: null, after: null }];

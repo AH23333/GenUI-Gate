@@ -124,16 +124,19 @@ function cloneSlotsWithUpdate(
   updatedSlot: string,
   newChildren: IRNode[],
 ): Record<string, IRNode[]> | null {
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
     // Preserve every own slot name, including hidden non-enumerable ones, so
     // rebuilding an ancestor path cannot silently drop part of the IR.
-    keys = Object.getOwnPropertyNames(slots);
+    // Symbol-keyed slots are not representable in IR: fail closed instead of
+    // dropping them from the rebuilt ancestor.
+    keys = Reflect.ownKeys(slots);
   } catch {
     return null;
   }
   const out: Record<string, IRNode[]> = {};
   for (const key of keys) {
+    if (typeof key !== 'string') return null;
     const read = readOwnField(slots, key);
     if (!read.ok || !read.present) return null;
     const value = key === updatedSlot ? newChildren : (read.value as IRNode[]);
