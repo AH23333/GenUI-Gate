@@ -198,6 +198,22 @@ function snapshotOwnArray(raw: unknown, label: string): SnapshotResult<unknown[]
   ) {
     return { ok: false, detail: `${label} must have a valid array length descriptor` };
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(raw as object);
+  } catch {
+    return { ok: false, detail: `${label} is not readable` };
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
+        continue;
+      }
+    }
+    return { ok: false, detail: `${label} must not carry extra properties` };
+  }
   const values: unknown[] = [];
   for (let i = 0; i < lengthRead.value; i += 1) {
     const read = readOwnField(raw as object, String(i));

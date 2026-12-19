@@ -504,4 +504,48 @@ describe('hostile policy evaluation results', () => {
     expect(evalResult.verdict).toBe('block');
     expect(evalResult.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
   });
+
+  it('rejects policy evaluation arrays carrying extra own named or symbol properties', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const validRequest = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      nodePath: '<root>',
+      fixer: 'ensureLabel',
+      message: 'fix',
+    };
+    const expectBlocked = (result: ReturnType<typeof gate>, label: string): void => {
+      expect(result.verdict, label).toBe('block');
+      expect(result.trace.some((entry) => entry.ruleId === 'policy.unreadable-result'), label).toBe(true);
+    };
+    const checkBoth = (decorate: (array: unknown[]) => void): void => {
+      const entries: unknown[] = [validEntry];
+      decorate(entries);
+      expectBlocked(
+        gate(tree(), { policy: () => ({ entries, fixRequests: [] }) as never }),
+        'entries',
+      );
+      const fixRequests: unknown[] = [validRequest];
+      decorate(fixRequests);
+      expectBlocked(
+        gate(tree(), { policy: () => ({ entries: [], fixRequests }) as never, fixers: FIXERS }),
+        'fixRequests',
+      );
+    };
+    for (const enumerable of [true, false]) {
+      checkBoth((array) => {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      });
+    }
+    checkBoth((array) => {
+      (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+    });
+    expect(gate(tree(), { policy: () => ({ entries: [], fixRequests: [] }) }).verdict).toBe('pass');
+  });
 });
