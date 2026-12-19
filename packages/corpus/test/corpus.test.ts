@@ -652,6 +652,29 @@ describe('corpus loader descriptor boundaries', () => {
     expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
   });
 
+  it('rejects io.list arrays carrying extra own named or symbol properties', () => {
+    const base = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
+    const withList = (decorate: (paths: string[]) => void): CorpusIo => ({
+      ...base,
+      list(dir) {
+        const paths = [...base.list(dir)];
+        decorate(paths);
+        return paths;
+      },
+    });
+    for (const enumerable of [true, false]) {
+      const io = withList((paths) => {
+        Object.defineProperty(paths, 'extra', { value: 'hidden.json', enumerable, configurable: true });
+      });
+      expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(RangeError);
+    }
+    const symbolIo = withList((paths) => {
+      (paths as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden.json';
+    });
+    expect(() => loadCorpus(symbolIo, FAKE_ROOTS)).toThrow(RangeError);
+    expect(loadCorpus(base, FAKE_ROOTS)).toHaveLength(2);
+  });
+
   it('validates io.list results via own descriptors without running getters', () => {
     const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
     let reads = 0;

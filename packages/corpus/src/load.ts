@@ -93,6 +93,22 @@ function snapshotPathList(raw: unknown, label: string): string[] {
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     throw new RangeError(`${label}.length must be a non-negative safe integer`);
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(raw as object);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
   const paths: string[] = [];
   for (let index = 0; index < length; index += 1) {
     const value = readOwnDataField(raw, String(index), label);
