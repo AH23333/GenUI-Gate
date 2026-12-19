@@ -123,7 +123,14 @@ function scanProps(
     }
     let keys: string[];
     try {
-      keys = Object.getOwnPropertyNames(item);
+      const ownKeys = Reflect.ownKeys(item);
+      for (const key of ownKeys) {
+        if (typeof key !== 'string') {
+          budget.exhausted = true;
+          return;
+        }
+      }
+      keys = ownKeys as string[];
     } catch {
       budget.exhausted = true;
       return;

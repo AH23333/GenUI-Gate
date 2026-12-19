@@ -214,6 +214,28 @@ it('fails closed on arrays carrying extra own properties inside props', () => {
     ).toBe(true);
     expect(checkBudget(node('n3', { config: { list: ['a'] } as never }), DEFAULT_BUDGETS)).toEqual([]);
   });
+
+  it('fails closed on objects carrying symbol own properties inside props', () => {
+    const hidden: Record<PropertyKey, unknown> = {};
+    hidden[Symbol('hidden')] = 'x'.repeat(DEFAULT_BUDGETS.maxTextLength + 1);
+    expect(
+      checkBudget(node('s1', { config: hidden as never }), DEFAULT_BUDGETS).some(
+        (v) =>
+          v.ruleId === 'budget.scan-budget' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>.props.config',
+      ),
+    ).toBe(true);
+
+    const small: Record<PropertyKey, unknown> = {};
+    small[Symbol('meta')] = 'ok';
+    expect(
+      checkBudget(node('s2', { config: small as never }), DEFAULT_BUDGETS).some(
+        (v) => v.ruleId === 'budget.scan-budget' && v.action === 'block',
+      ),
+    ).toBe(true);
+    expect(checkBudget(node('s3', { config: { list: ['a'] } as never }), DEFAULT_BUDGETS)).toEqual([]);
+  });
 });
 
 describe('aggregate (verdict projection, all four actions)', () => {
