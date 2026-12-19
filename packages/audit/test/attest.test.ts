@@ -917,7 +917,15 @@ describe('audit attestation bundles', () => {
   it('validates build options even when the run has no live surfaces to sign', () => {
     const base = runAudit(PASSING_SPEC);
     const emptyRun: AuditRun = {
-      report: { ...base.report, surfaceCount: 0, liveSurfaceCount: 0, blockedSurfaceCount: 0, surfaces: [] },
+      report: {
+        ...base.report,
+        surfaceCount: 0,
+        liveSurfaceCount: 0,
+        blockedSurfaceCount: 0,
+        totalComponents: 0,
+        totalNodes: 0,
+        surfaces: [],
+      },
       gateResults: [],
     };
     const valid = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };

@@ -389,12 +389,12 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
       `audit report.blockedSurfaceCount (${blockedSurfaceCount}) must equal the blocked surface count (${blockedSurfaces})`,
     );
   }
-  if (totalComponents !== summedComponents && surfaces.length > 0) {
+  if (totalComponents !== summedComponents) {
     throw new RangeError(
       `audit report.totalComponents (${totalComponents}) must equal the sum of surface componentCount (${summedComponents})`,
     );
   }
-  if (totalNodes !== summedNodes && surfaces.length > 0) {
+  if (totalNodes !== summedNodes) {
     throw new RangeError(
       `audit report.totalNodes (${totalNodes}) must equal the sum of surface nodeCount (${summedNodes})`,
     );

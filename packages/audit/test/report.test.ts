@@ -294,6 +294,22 @@ describe('audit report numeric validation', () => {
     expect(() => renderJson({ ...base, totalNodes: base.totalNodes + 1 })).toThrow(RangeError);
   });
 
+  it('rejects nonzero component/node totals when there are no surfaces', () => {
+    const base = passingReport();
+    const empty = {
+      ...base,
+      surfaceCount: 0,
+      liveSurfaceCount: 0,
+      blockedSurfaceCount: 0,
+      totalComponents: 0,
+      totalNodes: 0,
+      surfaces: [],
+    } as AuditReport;
+    expect(renderJson(empty)).toContain('"surfaceCount": 0');
+    expect(() => renderJson({ ...empty, totalComponents: 1 })).toThrow(/totalComponents/);
+    expect(() => renderJson({ ...empty, totalNodes: 1 })).toThrow(/totalNodes/);
+  });
+
   it('rejects adapterIssueCount that disagrees with adapterIssues group totals', () => {
     const base = passingReport();
     expect(base.adapterIssueCount).toBe(0);
