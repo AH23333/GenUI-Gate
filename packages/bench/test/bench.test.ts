@@ -430,6 +430,38 @@ describe('corpus task model', () => {
     expect(() => scoreCorpus([duplicated], rounds)).toThrow(/duplicate/);
   });
 
+  it('rejects scoring arrays carrying extra own named or symbol properties', () => {
+    const original = CORPUS[0]!;
+    const assertAllPathsReject = (decorate: (array: string[]) => void): void => {
+      const expected = [...original.expectedRuleIds];
+      decorate(expected);
+      const task = { ...original, expectedRuleIds: expected } as BenchTask;
+      expect(() => scoreRepair(task, original.referenceRepair)).toThrow(RangeError);
+      expect(() => scoreRepairSeries(task, [original.referenceRepair])).toThrow(RangeError);
+      expect(() => scoreCorpus([task], new Map())).toThrow(RangeError);
+
+      const submissions = [original.referenceRepair];
+      decorate(submissions);
+      expect(() => scoreRepairSeries(original, submissions)).toThrow(RangeError);
+
+      const tasks = [original];
+      decorate(tasks as unknown as string[]);
+      expect(() => scoreCorpus(tasks as unknown as BenchTask[], new Map())).toThrow(RangeError);
+
+      const mapRounds = [original.referenceRepair];
+      decorate(mapRounds);
+      expect(() => scoreCorpus([original], new Map([[original.id, mapRounds]]))).toThrow(RangeError);
+    };
+    for (const enumerable of [true, false]) {
+      assertAllPathsReject((array) => {
+        Object.defineProperty(array, 'extra', { value: 'rule-x', enumerable, configurable: true });
+      });
+    }
+    assertAllPathsReject((array) => {
+      (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'rule-x';
+    });
+  });
+
   it('scoreRepair and scoreRepairSeries validate full task fields like scoreCorpus', () => {
     const original = CORPUS[0]!;
     const badTasks = [

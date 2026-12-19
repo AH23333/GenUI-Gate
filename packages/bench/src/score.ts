@@ -58,6 +58,25 @@ function readOwnData(target: unknown, key: string, label: string): unknown {
   return descriptor.value;
 }
 
+function assertOnlyArrayIndexes(value: object, length: number, label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new RangeError(`${label} keys are not readable`);
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
+}
+
 function readTaskString(task: unknown, key: string): string {
   const value = readOwnData(task, key, 'bench task');
   if (typeof value !== 'string') throw new RangeError(`bench task.${key} must be a string`);
@@ -88,6 +107,7 @@ function readTaskExpectedRuleIds(task: unknown): string[] {
   ) {
     throw new RangeError('bench task.expectedRuleIds.length must be an own data property');
   }
+  assertOnlyArrayIndexes(value as object, lengthDescriptor.value, 'bench task.expectedRuleIds');
   const ids: string[] = [];
   for (let i = 0; i < lengthDescriptor.value; i += 1) {
     let descriptor: PropertyDescriptor | undefined;
@@ -133,6 +153,7 @@ function readSubmissions(submissions: unknown): string[] {
   ) {
     throw new RangeError('bench submissions.length must be an own data property');
   }
+  assertOnlyArrayIndexes(submissions as object, lengthDescriptor.value, 'bench submissions');
   const rounds: string[] = [];
   for (let i = 0; i < lengthDescriptor.value; i += 1) {
     let descriptor: PropertyDescriptor | undefined;
@@ -175,6 +196,7 @@ function snapshotArrayItems(value: unknown, label: string): unknown[] {
   ) {
     throw new RangeError(`${label}.length must be an own data property`);
   }
+  assertOnlyArrayIndexes(value as object, lengthDescriptor.value, label);
   const items: unknown[] = [];
   for (let i = 0; i < lengthDescriptor.value; i += 1) {
     let descriptor: PropertyDescriptor | undefined;
