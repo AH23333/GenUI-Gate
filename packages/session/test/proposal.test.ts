@@ -404,6 +404,36 @@ describe('stage (v2 §9.1/§9.2)', () => {
     });
   });
 
+  it('rejects gateResult.trace arrays carrying extra own named or symbol properties', () => {
+    const entry = {
+      ruleId: 'r',
+      severity: 'info' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'x',
+    };
+    const decorate = (array: unknown[], kind: 'named' | 'symbol', enumerable = true): void => {
+      if (kind === 'named') {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      } else {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      }
+    };
+    for (const kind of ['named', 'symbol'] as const) {
+      for (const enumerable of kind === 'named' ? [true, false] : [true]) {
+        const { session, events } = newSession();
+        const trace = [entry];
+        decorate(trace, kind, enumerable);
+        const gateResult = { ir: T1, verdict: 'pass', trace } as unknown as GateResult;
+        expect(() => session.stage('z', gateResult, { agentRequest: 'auto' })).toThrow(RangeError);
+        expect(session.getStaged('z')).toBeNull();
+        expect(events).toEqual([]);
+      }
+    }
+    const { session } = newSession();
+    expect(session.stage('z', mkGate(T1, 'pass', [entry]), { agentRequest: 'auto' }).status).toBe('staged');
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);

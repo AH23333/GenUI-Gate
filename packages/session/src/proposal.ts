@@ -230,6 +230,22 @@ function snapshotTraceEntries(raw: unknown): TraceEntry[] {
   ) {
     throw new RangeError('gateResult.trace must have a valid array length');
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(raw as object);
+  } catch {
+    throw new RangeError('gateResult.trace is not readable');
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
+        continue;
+      }
+    }
+    throw new RangeError('gateResult.trace must not carry extra properties');
+  }
   const trace: TraceEntry[] = [];
   for (let i = 0; i < lengthRead.value; i++) {
     const read = readOwnField(raw as object, String(i));
