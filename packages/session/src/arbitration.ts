@@ -109,17 +109,19 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
     throw new RangeError('arbitration inputs must be an object');
   }
   if (isArray) throw new RangeError('arbitration inputs must be an object');
-  let inputKeys: string[];
+  let inputKeys: (string | symbol)[];
   try {
-    inputKeys = Object.getOwnPropertyNames(inputs);
+    inputKeys = Reflect.ownKeys(inputs);
   } catch {
     throw new RangeError('arbitration inputs must be a readable object');
   }
   for (const key of inputKeys) {
     // A misspelled key (userPrefernce) must not silently fall through to the
     // conservative default as if no preference was supplied.
-    if (!(ARBITRATION_INPUT_KEYS as readonly string[]).includes(key)) {
-      throw new RangeError(`arbitration inputs has unknown key "${key}" (known: ${ARBITRATION_INPUT_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !(ARBITRATION_INPUT_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `arbitration inputs has unknown key "${String(key)}" (known: ${ARBITRATION_INPUT_KEYS.join(', ')})`,
+      );
     }
   }
   // fail-closed：非法 confirmation 字符串（宿主/Agent 运行时脏值）若静默透传，

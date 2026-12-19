@@ -193,4 +193,12 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
       arbitrate(Object.assign([], { userLock: false }) as unknown as Parameters<typeof arbitrate>[0]),
     ).toThrow(/arbitration inputs must be an object/);
   });
+
+  it('rejects symbol own keys on arbitration inputs', () => {
+    const inputs: Record<PropertyKey, unknown> = { userLock: false };
+    inputs[Symbol('extra')] = 'auto';
+    expect(() =>
+      arbitrate(inputs as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
 });
