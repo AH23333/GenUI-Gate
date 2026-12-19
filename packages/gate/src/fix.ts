@@ -187,12 +187,14 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
 }
 
 function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): IRNode | null {
-  let keys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(node);
+    ownKeys = Reflect.ownKeys(node);
   } catch {
     return null;
   }
+  if (ownKeys.some((key) => typeof key !== 'string')) return null;
+  const keys = ownKeys as string[];
   const out: Record<string, unknown> = {};
   let placedSlots = false;
   for (const key of keys) {

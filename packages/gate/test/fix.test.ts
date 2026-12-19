@@ -147,6 +147,23 @@ describe('applyFixes', () => {
     expect((result.ir as unknown as { meta?: unknown }).meta).toEqual({ source: 'host' });
   });
 
+  it('fails closed instead of dropping symbol fields from nodes on a rebuilt path', () => {
+    const node = makeNode('r-symbol', 'Row', { title: 'menu' }, { content: root.slots['content']! });
+    const symbol = Symbol('host-meta');
+    Object.defineProperty(node, symbol, { value: 'host data', enumerable: true });
+
+    const result = applyFixes(
+      node,
+      [request({ nodePath: '<root>/slots.content[1]/slots.icon[0]' })],
+      FIXERS,
+    );
+
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(node);
+    expect(result.trace[0]).toMatchObject({ action: 'block' });
+    expect(node[symbol as never]).toBe('host data');
+  });
+
   it('applies multiple fixes sequentially to distinct nodes', () => {
     const result = applyFixes(
       root,
