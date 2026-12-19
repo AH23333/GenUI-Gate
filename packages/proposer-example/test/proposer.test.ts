@@ -74,6 +74,27 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects goal params arrays carrying extra own named or symbol properties', () => {
+    const proposer = new RuleProposer(createDemoRules());
+    const decorate = (array: unknown[], kind: 'named' | 'symbol', enumerable = true): void => {
+      if (kind === 'named') {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      } else {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      }
+    };
+    for (const kind of ['named', 'symbol'] as const) {
+      for (const enumerable of kind === 'named' ? [true, false] : [true]) {
+        const restaurants = [...RESTAURANTS];
+        decorate(restaurants, kind, enumerable);
+        expect(() =>
+          proposer.propose({ ruleId: 'create-restaurant-list', params: { restaurants } }),
+        ).toThrow(RangeError);
+      }
+    }
+    expect(proposer.propose(CREATE)).toBeDefined();
+  });
+
   it('rejects unsafe rule array length descriptors before probing entries', () => {
     let indexReads = 0;
     const proxy = new Proxy([] as unknown[], {

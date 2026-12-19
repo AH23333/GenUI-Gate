@@ -31,10 +31,91 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   }
 }
 
+function hasOnlyArrayIndexesDeep(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (value === null || typeof value !== 'object') continue;
+    let isArray: boolean;
+    try {
+      isArray = Array.isArray(value);
+    } catch {
+      return false;
+    }
+    if (isArray) {
+      let lengthDescriptor: PropertyDescriptor | undefined;
+      try {
+        lengthDescriptor = Object.getOwnPropertyDescriptor(value as object, 'length');
+      } catch {
+        return false;
+      }
+      if (
+        lengthDescriptor === undefined ||
+        !('value' in lengthDescriptor) ||
+        typeof lengthDescriptor.value !== 'number' ||
+        !Number.isSafeInteger(lengthDescriptor.value) ||
+        lengthDescriptor.value < 0
+      ) {
+        return false;
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value as object);
+      } catch {
+        return false;
+      }
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (
+            Number.isSafeInteger(index) &&
+            index >= 0 &&
+            index < lengthDescriptor.value &&
+            String(index) === key
+          ) {
+            continue;
+          }
+        }
+        return false;
+      }
+      for (let i = 0; i < lengthDescriptor.value; i++) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(value as object, String(i));
+        } catch {
+          return false;
+        }
+        if (descriptor === undefined || !('value' in descriptor)) return false;
+        stack.push(descriptor.value);
+      }
+    } else {
+      let keys: string[];
+      try {
+        keys = Object.keys(value as object);
+      } catch {
+        return false;
+      }
+      for (const key of keys) {
+        let descriptor: PropertyDescriptor | undefined;
+        try {
+          descriptor = Object.getOwnPropertyDescriptor(value as object, key);
+        } catch {
+          return false;
+        }
+        if (descriptor === undefined || !('value' in descriptor)) return false;
+        stack.push(descriptor.value);
+      }
+    }
+  }
+  return true;
+}
+
 function snapshotJsonObject(value: unknown): JsonObject | null {
   if (!isJsonObject(value)) return null;
   try {
     if (!isJsonValue(value)) return null;
+    if (!hasOnlyArrayIndexesDeep(value)) return null;
     return JSON.parse(canonicalize(value as JsonValue)) as JsonObject;
   } catch {
     return null;
