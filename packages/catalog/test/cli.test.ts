@@ -148,6 +148,17 @@ describe('catalog CLI', () => {
     expect(runCatalogCli(['--version'], version.io, '0.1.0')).toBe(0);
     expect(version.captured.stdoutText).toBe('0.1.0\n');
   });
+  it('rejects non-string version values before writing output', () => {
+    for (const version of [undefined, null, 123, { toString: () => '0.1.0' }] as unknown[]) {
+      const { io, captured } = makeIo();
+      expect(() => runCatalogCli(['--version'], io, version as string)).toThrow(
+        /catalog: version must be an own data string/,
+      );
+      expect(captured.stdoutText).toBe('');
+      expect(captured.written.size).toBe(0);
+    }
+  });
+
   it('rejects argv arrays carrying extra named or symbol properties', () => {
     for (const enumerable of [true, false]) {
       const argv = ['--help'];

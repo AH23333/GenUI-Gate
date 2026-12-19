@@ -123,6 +123,9 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
 export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string): number {
   const safeArgv = snapshotCatalogArgv(argv);
   const safeIo = snapshotCatalogIo(io);
+  if (typeof version !== 'string') {
+    throw new RangeError('catalog: version must be an own data string');
+  }
   let entry: string | undefined;
   let mapName = DEFAULT_MAP_NAME;
   let out: string | undefined;
