@@ -117,6 +117,29 @@ function sameSurfaceState(a: SurfaceState, b: SurfaceState): boolean {
   );
 }
 
+function readQueuedPayload(frame: unknown): JsonValue {
+  if (frame === null || typeof frame !== 'object') {
+    throw new RangeError('queued frame must be an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(frame);
+  } catch {
+    throw new RangeError('queued frame is not readable');
+  }
+  if (isArray) throw new RangeError('queued frame must be an object');
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(frame, 'payload');
+  } catch {
+    throw new RangeError('queued frame.payload is not readable');
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError('queued frame.payload must be an own data property');
+  }
+  return descriptor.value as JsonValue;
+}
+
 function readOwnData(target: object, key: string, label: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -394,7 +417,15 @@ export class GateSurfaceController implements SurfaceController {
     for (;;) {
       const frame = this.queue.takeOldest();
       if (frame === null) break;
-      this.processFrame(frame.payload);
+      let payload: JsonValue;
+      try {
+        payload = readQueuedPayload(frame);
+      } catch (error) {
+        this.setDenied('gate-error', `Malformed queued frame: ${errorMessage(error)}`);
+        processed += 1;
+        continue;
+      }
+      this.processFrame(payload);
       processed += 1;
     }
     this.refresh();

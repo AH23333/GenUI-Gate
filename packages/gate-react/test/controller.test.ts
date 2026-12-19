@@ -526,6 +526,70 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
       message: 'Gate evaluation failed: plain string',
     });
   });
+
+  it('quarantines malformed queue frames and reads payloads without running getters', () => {
+    const withFirstFrame = (first: unknown): GateSurfaceController => {
+      const queue = new PendingFrameQueue();
+      let emitted = false;
+      Object.defineProperty(queue, 'takeOldest', {
+        configurable: true,
+        value: () => {
+          if (emitted) return null;
+          emitted = true;
+          return first;
+        },
+      });
+      return new GateSurfaceController({
+        zone: 'main',
+        session: new ProposalSession(),
+        evaluate: specEvaluate,
+        queue,
+      });
+    };
+
+    for (const kind of ['primitive', 'undefined', 'accessor'] as const) {
+      let reads = 0;
+      let bad: unknown;
+      if (kind === 'primitive') bad = 'bad-frame';
+      if (kind === 'undefined') bad = undefined;
+      if (kind === 'accessor') {
+        bad = {};
+        Object.defineProperty(bad, 'payload', {
+          enumerable: true,
+          get() {
+            reads += 1;
+            return frame(1, 'pass');
+          },
+        });
+      }
+      const controller = withFirstFrame(bad);
+      let processed = -1;
+      expect(() => {
+        processed = controller.processQueue();
+      }, kind).not.toThrow();
+      expect(processed, kind).toBe(1);
+      const state = controller.getSnapshot();
+      expect(state.denied?.reason, kind).toBe('gate-error');
+      expect(state.denied?.message, kind).toContain('Malformed queued frame');
+      expect(state.staged, kind).toBeNull();
+      expect(reads, kind).toBe(0);
+    }
+
+    let proxyReads = 0;
+    const proxied = new Proxy(
+      { payload: frame(1, 'pass') },
+      {
+        get() {
+          proxyReads += 1;
+          throw new Error('get trap must not run');
+        },
+      },
+    );
+    const controller = withFirstFrame(proxied);
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(proxyReads).toBe(0);
+    expect(controller.getSnapshot().staged?.irPrime.id).toBe('n1');
+  });
 });
 
 describe('autoCommit（v2 §5.2 流式语义：pass/transform 帧边界摘除 inert）', () => {
