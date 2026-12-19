@@ -24,16 +24,16 @@ function assertKnownKeys(value: unknown, allowed: readonly string[], label: stri
     throw new RangeError(`${label} is not readable`);
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(target);
+    keys = Reflect.ownKeys(target);
   } catch {
     throw new RangeError(`${label} is not readable`);
   }
   for (const key of keys) {
     // A misspelled key must not silently disappear when renderers snapshot the report.
-    if (!allowed.includes(key)) {
-      throw new RangeError(`${label} has unknown key "${key}" (known: ${allowed.join(', ')})`);
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
     }
   }
 }

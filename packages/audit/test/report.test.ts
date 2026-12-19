@@ -554,6 +554,26 @@ describe('audit report key validation', () => {
     ).toThrow(/unknown key "extra"/);
   });
 
+  it('rejects symbol own keys on report and nested records', () => {
+    const base = passingReport();
+    const symbolicReport = { ...base } as Record<PropertyKey, unknown>;
+    symbolicReport[Symbol('extra')] = true;
+    expect(() => renderJson(symbolicReport as unknown as AuditReport)).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+    const surface = base.surfaces[0]!;
+    const symbolicSurface = { ...surface } as Record<PropertyKey, unknown>;
+    symbolicSurface[Symbol('extra')] = true;
+    expect(() =>
+      renderJson({ ...base, surfaces: [symbolicSurface] } as unknown as AuditReport),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+    const symbolicPolicy = { ...base.policy } as Record<PropertyKey, unknown>;
+    symbolicPolicy[Symbol('extra')] = true;
+    expect(() =>
+      renderJson({ ...base, policy: symbolicPolicy } as unknown as AuditReport),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('rejects report arrays carrying extra named or symbol properties', () => {
     const base = passingReport();
     for (const enumerable of [true, false]) {
