@@ -131,6 +131,12 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue(options as never)).toThrow(/unknown key "maxFrames"/);
   });
 
+  it('rejects symbol own keys on queue limits', () => {
+    const options: Record<PropertyKey, unknown> = { maxQueueFrames: 1 };
+    options[Symbol('extra')] = true;
+    expect(() => new PendingFrameQueue(options as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('rejects array options instead of treating them as empty overrides', () => {
     expect(() => new PendingFrameQueue([] as never)).toThrow(RangeError);
     expect(() => new PendingFrameQueue(Object.assign([], { maxQueueFrames: 1 }) as never)).toThrow(RangeError);

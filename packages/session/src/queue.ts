@@ -83,9 +83,9 @@ function readLimits(limits: unknown): SessionLimits {
     throw new RangeError('PendingFrameQueue options must be an object');
   }
   if (limitsIsArray) throw new RangeError('PendingFrameQueue options must be an object');
-  let ownKeys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    ownKeys = Object.getOwnPropertyNames(limits);
+    ownKeys = Reflect.ownKeys(limits);
   } catch {
     throw new RangeError('PendingFrameQueue options keys are not readable');
   }
@@ -94,9 +94,9 @@ function readLimits(limits: unknown): SessionLimits {
     // A typo in a limit key (maxFrames vs maxQueueFrames) must not silently keep
     // the default: the host would believe backpressure is tightened while the
     // queue still buffers up to the 64-frame / 1 MiB defaults.
-    if (!(knownKeys as readonly string[]).includes(key)) {
+    if (typeof key !== 'string' || !(knownKeys as readonly string[]).includes(key)) {
       throw new RangeError(
-        `PendingFrameQueue options has unknown key "${key}" (known: ${knownKeys.join(', ')})`,
+        `PendingFrameQueue options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
       );
     }
   }
