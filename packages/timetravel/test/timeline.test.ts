@@ -557,4 +557,12 @@ describe('snapshot field descriptors', () => {
     ]);
     expect(tracedThrow.entries[0]!.flaggedTrace).toBe(0);
   });
+
+  it('falls back to 0 for fractional, negative, or unsafe seq display fields', () => {
+    const valid = commitAll([T1])[0]!;
+    for (const bad of [1.5, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      const timeline = buildTimeline([{ ...valid, seq: bad, committedSeq: bad }]);
+      expect(timeline.entries[0]).toMatchObject({ seq: 0, committedSeq: 0 });
+    }
+  });
 });

@@ -104,6 +104,10 @@ function snapshotRecord(value: unknown): Partial<CommittedProposal> {
   return value !== null && typeof value === 'object' ? (value as Partial<CommittedProposal>) : {};
 }
 
+function safeSeq(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
 /** Poisoned snapshots may define throwing getters; display fields only read own data descriptors. */
 function readRecordField(record: object, key: string): unknown {
   const read = readOwnField(record, key);
@@ -278,8 +282,8 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
       index: i,
       proposalId: typeof rawId === 'string' ? rawId : '',
       zone: typeof rawZone === 'string' ? rawZone : '',
-      seq: typeof rawSeq === 'number' && Number.isFinite(rawSeq) ? rawSeq : 0,
-      committedSeq: typeof rawCommittedSeq === 'number' && Number.isFinite(rawCommittedSeq) ? rawCommittedSeq : 0,
+      seq: safeSeq(rawSeq),
+      committedSeq: safeSeq(rawCommittedSeq),
       verdict,
       irPrimeHash: typeof rawIrPrimeHash === 'string' ? rawIrPrimeHash : '',
       integrity,
