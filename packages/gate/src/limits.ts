@@ -17,7 +17,38 @@ export const DEFAULT_LIMITS: Limits = {
 
 const PROP_SCAN_BUDGET = 100_000;
 
-const encoder = new TextEncoder();
+/** UTF-8 byte length of JSON.stringify(value), including its quote delimiters. */
+function jsonStringByteSize(value: string): number {
+  let total = 2;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 0x22 || code === 0x5c) {
+      // Quotes and backslashes each gain one escape character.
+      total += 2;
+    } else if (code <= 0x1f) {
+      // JSON uses short escapes for the five named controls and \u00XX for the rest.
+      total += code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 2 : 6;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        total += 4;
+        i += 1;
+      } else {
+        // Well-formed JSON.stringify emits lone surrogates as \uXXXX.
+        total += 6;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      total += 6;
+    } else if (code <= 0x7f) {
+      total += 1;
+    } else if (code <= 0x7ff) {
+      total += 2;
+    } else {
+      total += 3;
+    }
+  }
+  return total;
+}
 
 function hasOnlyArrayIndexes(value: object, length: number): boolean {
   let keys: (string | symbol)[];
@@ -38,7 +69,7 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
 }
 
 /**
- * JSON-serialized size of a prop subtree. Counts string bytes (UTF-8) *and*
+ * JSON-serialized size of a prop subtree. Counts escaped string bytes (UTF-8) *and*
  * object keys and non-string scalars: keys and digit strings are attacker-
  * controlled JSON too, so counting only string values let a payload like
  * `{ ["k".repeat(4000)]: 1 }` or a 90k-element numeric array weigh 0 bytes and
@@ -52,7 +83,7 @@ function propByteSize(value: JsonValue): number {
     const current = stack.pop()!;
     if (budget-- <= 0) return Number.POSITIVE_INFINITY;
     if (typeof current === 'string') {
-      total += encoder.encode(current).length;
+      total += jsonStringByteSize(current);
       continue;
     }
     if (typeof current === 'number') {
@@ -118,11 +149,11 @@ function propByteSize(value: JsonValue): number {
       return Number.POSITIVE_INFINITY;
     }
     // Structural bytes: braces plus each key's UTF-8 bytes, quotes and colon.
-    total += 2;
+    total += 2 + Math.max(keys.length - 1, 0);
     for (let i = keys.length - 1; i >= 0; i--) {
       let descriptor: PropertyDescriptor | undefined;
       try {
-        total += encoder.encode(keys[i]!).length + 3;
+        total += jsonStringByteSize(keys[i]!) + 1;
         descriptor = Object.getOwnPropertyDescriptor(current, keys[i]!);
       } catch {
         return Number.POSITIVE_INFINITY;

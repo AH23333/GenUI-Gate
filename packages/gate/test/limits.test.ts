@@ -90,21 +90,77 @@ describe('checkLimits', () => {
 
   it('does not flag props at exactly the byte limit', () => {
     // A prop value is measured on its own JSON size; a plain string contributes
-    // exactly its UTF-8 bytes.
+    // its UTF-8 bytes plus the two JSON quote delimiters.
     const node: IRNode = {
       id: 'a',
       type: 'Text',
-      props: { content: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes) },
+      props: { content: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes - 2) },
       slots: {},
     };
     expect(checkLimits(node, DEFAULT_LIMITS)).toEqual([]);
     const over: IRNode = {
       id: 'a',
       type: 'Text',
-      props: { content: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes + 1) },
+      props: { content: 'x'.repeat(DEFAULT_LIMITS.maxPropBytes - 1) },
       slots: {},
     };
     expect(checkLimits(over, DEFAULT_LIMITS)).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+  });
+
+  it('counts JSON escaping and object separators toward the prop byte limit', () => {
+    const mixedString =
+      '"\\\b\t\n\f\r\0\u001f你好😀' + String.fromCharCode(0xd800) + 'x' + String.fromCharCode(0xdc00);
+    const mixedStringBytes = new TextEncoder().encode(JSON.stringify(mixedString)).length;
+    const exactMixedString = mixedString + 'x'.repeat(DEFAULT_LIMITS.maxPropBytes - mixedStringBytes);
+    expect(new TextEncoder().encode(JSON.stringify(exactMixedString)).length).toBe(DEFAULT_LIMITS.maxPropBytes);
+    expect(
+      checkLimits(
+        { id: 'exact-mixed-string', type: 'Text', props: { value: exactMixedString }, slots: {} },
+        DEFAULT_LIMITS,
+      ),
+    ).toEqual([]);
+    expect(
+      checkLimits(
+        { id: 'over-mixed-string', type: 'Text', props: { value: `${exactMixedString}x` }, slots: {} },
+        DEFAULT_LIMITS,
+      ),
+    ).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+
+    const escapedString = '\0'.repeat(Math.floor((DEFAULT_LIMITS.maxPropBytes - 2) / 6) + 1);
+    expect(new TextEncoder().encode(JSON.stringify(escapedString)).length).toBeGreaterThan(
+      DEFAULT_LIMITS.maxPropBytes,
+    );
+    const escapedStringNode: IRNode = {
+      id: 'escaped-string',
+      type: 'Text',
+      props: { value: escapedString },
+      slots: {},
+    };
+    expect(checkLimits(escapedStringNode, DEFAULT_LIMITS)).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+
+    const escapedKey = '\0'.repeat(Math.floor((DEFAULT_LIMITS.maxPropBytes - 4) / 6) + 1);
+    const escapedKeyNode: IRNode = {
+      id: 'escaped-key',
+      type: 'Text',
+      props: { value: { [escapedKey]: 0 } },
+      slots: {},
+    };
+    expect(new TextEncoder().encode(JSON.stringify(escapedKeyNode.props.value)).length).toBeGreaterThan(
+      DEFAULT_LIMITS.maxPropBytes,
+    );
+    expect(checkLimits(escapedKeyNode, DEFAULT_LIMITS)).toMatchObject([{ ruleId: 'limits.prop-size' }]);
+
+    const separatedEntries: Record<string, JsonValue> = { a: 0, b: 0 };
+    const separatedNode: IRNode = {
+      id: 'separators',
+      type: 'Text',
+      props: { value: separatedEntries },
+      slots: {},
+    };
+    const separatorLimit = new TextEncoder().encode(JSON.stringify(separatedEntries)).length - 1;
+    expect(
+      checkLimits(separatedNode, { ...DEFAULT_LIMITS, maxPropBytes: separatorLimit }),
+    ).toMatchObject([{ ruleId: 'limits.prop-size' }]);
   });
 
   it('counts object keys and numeric arrays, closing the key/digit size bypass', () => {
@@ -130,7 +186,7 @@ describe('checkLimits', () => {
     expect(checkLimits(small, DEFAULT_LIMITS)).toEqual([]);
   });
 
-  it('measures nested array/object props by total string bytes', () => {
+  it('measures nested array/object props by serialized JSON bytes', () => {
     const within: IRNode = {
       id: 'a',
       type: 'Text',
