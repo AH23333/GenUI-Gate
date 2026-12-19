@@ -194,17 +194,17 @@ function snapshotLimits(limits: Limits): Limits {
     throw new RangeError('limits must be an object');
   }
   if (isArray) throw new RangeError('limits must be an object');
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(limits);
+    keys = Reflect.ownKeys(limits);
   } catch {
     throw new RangeError('limits must be a readable object');
   }
   for (const key of keys) {
     // A misspelled key (maxNode) must not merge as a silent no-op:
     // the host would believe the limit tightened while the default stayed in force.
-    if (!(LIMIT_KEYS as readonly string[]).includes(key)) {
-      throw new RangeError(`limits has unknown key "${key}" (known: ${LIMIT_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !(LIMIT_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`limits has unknown key "${String(key)}" (known: ${LIMIT_KEYS.join(', ')})`);
     }
   }
   const copy: Partial<Record<keyof Limits, number>> = {};

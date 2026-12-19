@@ -433,6 +433,12 @@ describe('checkLimits', () => {
     expect(() => checkLimits(ir, limits as never)).toThrow(/unknown key "maxNode"/);
   });
 
+  it('rejects symbol own limit keys', () => {
+    const limits: Record<PropertyKey, unknown> = { ...DEFAULT_LIMITS };
+    limits[Symbol('extra')] = 1;
+    expect(() => checkLimits(wide(65), limits as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('checks non-enumerable prop and slot names against limits', () => {
     const props: Record<string, JsonValue> = {};
     Object.defineProperty(props, 'big', {
