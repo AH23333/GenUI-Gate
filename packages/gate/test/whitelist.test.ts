@@ -156,6 +156,46 @@ describe('checkWhitelist', () => {
     expect(reads).toBe(0);
   });
 
+  it('fails closed on slot children arrays carrying extra own properties', () => {
+    const named: IRNode[] = [leaf('child', 'Text')];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedViolations = checkWhitelist(
+      { id: 'r1', type: 'Text', props: {}, slots: { default: named } } as IRNode,
+      catalog,
+    );
+    expect(
+      namedViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.default' &&
+          /extra/.test(v.message),
+      ),
+    ).toBe(true);
+
+    const symbolic = [leaf('child', 'Text')] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    const symbolViolations = checkWhitelist(
+      { id: 'r2', type: 'Text', props: {}, slots: { default: symbolic as unknown as IRNode[] } } as IRNode,
+      catalog,
+    );
+    expect(
+      symbolViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.default' &&
+          /extra/.test(v.message),
+      ),
+    ).toBe(true);
+    expect(
+      checkWhitelist(
+        { id: 'r3', type: 'Text', props: {}, slots: { default: [leaf('child', 'Text')] } } as IRNode,
+        catalog,
+      ),
+    ).toEqual([]);
+  });
+
   it('rejects array and non-plain slots records as unreadable instead of whitelisting', () => {
     class SlotsRecord {
       default = [leaf('t', 'Text')];
