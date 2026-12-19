@@ -177,12 +177,22 @@ function snapshotCaptureRoots(roots: CorpusRoots): CorpusRoots {
     }
     return descriptor.value;
   };
-  return {
-    officialRoot: readRoot('officialRoot'),
-    communityRoot: readRoot('communityRoot'),
-    officialDisplay: readRoot('officialDisplay'),
-    communityDisplay: readRoot('communityDisplay'),
-  };
+  const officialRoot = readRoot('officialRoot');
+  const communityRoot = readRoot('communityRoot');
+  const officialDisplay = readRoot('officialDisplay');
+  const communityDisplay = readRoot('communityDisplay');
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(roots as object);
+  } catch {
+    throw new RangeError('capture: roots must be an object');
+  }
+  for (const key of keys) {
+    if (!['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'].includes(key as string)) {
+      throw new RangeError(`capture: roots has unknown key "${String(key)}"`);
+    }
+  }
+  return { officialRoot, communityRoot, officialDisplay, communityDisplay };
 }
 
 export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: CaptureRequest): CaptureResult {

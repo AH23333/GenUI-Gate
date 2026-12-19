@@ -419,6 +419,21 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects unknown roots keys (enumerable, non-enumerable, or symbol)', () => {
+    const { io } = makeIo();
+    expect(() =>
+      captureSpecimen(io, { ...ROOTS, extra: true } as unknown as CorpusRoots, makeRequest()),
+    ).toThrow(/unknown key "extra"/);
+    const hidden: Record<string, unknown> = { ...ROOTS };
+    Object.defineProperty(hidden, 'extra', { value: true, enumerable: false });
+    expect(() => captureSpecimen(io, hidden as unknown as CorpusRoots, makeRequest())).toThrow(
+      /unknown key "extra"/,
+    );
+    const symbolic = { ...ROOTS } as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    expect(() => captureSpecimen(io, symbolic as unknown as CorpusRoots, makeRequest())).toThrow(/unknown key/);
+  });
+
   it('rejects unknown request keys instead of silently dropping provenance', () => {
     const { io, files } = makeIo();
     // "capturedat" (typo) used to be ignored: the specimen was written without
