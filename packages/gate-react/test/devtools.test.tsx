@@ -363,6 +363,50 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(textOf('devtools-count-proposals')).toBe('proposals 1');
   });
 
+  it('rejects malformed eventLog entries instead of crashing or rendering untrusted fields', () => {
+    const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const event = (value: Record<string, unknown>) => ({ seq: 1, event: { zone: 'main', ...value } });
+    const badEntries: unknown[] = [
+      null,
+      [],
+      {},
+      { seq: '1', event: { kind: 'staged', zone: 'main', proposalId: 'p1', verdict: 'pass' } },
+      { seq: 0, event: { kind: 'staged', zone: 'main', proposalId: 'p1', verdict: 'pass' } },
+      { seq: 1.5, event: { kind: 'staged', zone: 'main', proposalId: 'p1', verdict: 'pass' } },
+      { seq: 1, event: null },
+      { seq: 1, event: { kind: 'bogus', zone: 'main' } },
+      { seq: 1, event: { kind: 'staged', zone: 1, proposalId: 'p1', verdict: 'pass' } },
+      event({ kind: 'staged', proposalId: 1, verdict: 'pass' }),
+      event({ kind: 'staged', proposalId: 'p1', verdict: 'bogus' }),
+      event({ kind: 'stage-denied', reason: 'bogus' }),
+      event({ kind: 'staged-aborted', proposalId: 'p1', reason: 'bogus' }),
+      event({ kind: 'committed', proposalId: 'p1', userConfirmed: 'yes' }),
+      event({ kind: 'reverted', restoredProposalId: 'p1', steps: '1' }),
+      event({ kind: 'revert-failed', reason: 'bogus', steps: 1 }),
+      event({ kind: 'revert-failed', reason: 'no-snapshot', steps: -1 }),
+      event({ kind: 'snapshot-evicted', proposalId: null }),
+      event({ kind: 'zone-locked', abortedStagedId: 5 }),
+    ];
+    for (const bad of badEntries) {
+      expect(() => call({ snapshot: { ...snap, eventLog: [bad] } })).toThrow(RangeError);
+    }
+    const validEvents: SessionEvent[] = [
+      staged(1, 'pass'),
+      { kind: 'stage-denied', zone: 'main', reason: 'user-lock', seq: 2 },
+      { kind: 'staged-aborted', zone: 'main', proposalId: 'p1', reason: 'user-abort', seq: 3 },
+      committed(1, true),
+      reverted(),
+      { kind: 'revert-failed', zone: 'main', reason: 'snapshot-corrupted', steps: 1 },
+      { kind: 'snapshot-evicted', zone: 'main', proposalId: 'p1' },
+      { kind: 'zone-locked', zone: 'main', abortedStagedId: null },
+      { kind: 'zone-unlocked', zone: 'main' },
+    ];
+    const validLog = validEvents.map((entry, index) => ({ seq: index + 1, event: entry }));
+    expect(call({ snapshot: { ...snap, eventLog: validLog } })).toBeDefined();
+  });
+
   it('rejects malformed global/zones report shapes instead of crashing during render', () => {
     const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
     const globalRaw = snap['global'] as Record<string, unknown>;

@@ -90,6 +90,21 @@ function eventLine(entry: EventLogEntry): string {
 
 const DENIED_REASONS: readonly DeniedReason[] = ['blocked', 'user-lock', 'gate-error'];
 const ENGAGEMENT_GATES: readonly string[] = ['pass', 'fail', 'insufficient-data'];
+const EVENT_KINDS: readonly string[] = [
+  'staged',
+  'stage-denied',
+  'staged-aborted',
+  'committed',
+  'reverted',
+  'revert-failed',
+  'snapshot-evicted',
+  'zone-locked',
+  'zone-unlocked',
+];
+const VERDICTS: readonly string[] = ['pass', 'transform', 'requireApproval', 'block'];
+const STAGE_DENIED_REASONS: readonly string[] = ['blocked', 'user-lock'];
+const STAGED_ABORTED_REASONS: readonly string[] = ['superseded-by-newer', 'zone-locked', 'user-abort'];
+const REVERT_FAILED_REASONS: readonly string[] = ['no-snapshot', 'snapshot-corrupted'];
 const COUNT_FIELDS = COUNT_ROWS.map(([field]) => field);
 const RATE_FIELDS = RATE_ROWS.map(([field]) => field);
 
@@ -211,6 +226,78 @@ function assertZoneReportShape(value: unknown, label: string): void {
   const pending = readOwnDataField(record, 'pendingProposalId', label);
   if (pending !== null && typeof pending !== 'string') {
     throw new RangeError(`${label}.pendingProposalId must be a string or null`);
+  }
+}
+
+function assertEventLogEntryShape(value: unknown, label: string): void {
+  const entry = asRecord(value, label);
+  const seq = readOwnDataField(entry, 'seq', label);
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) {
+    throw new RangeError(`${label}.seq must be a positive safe integer`);
+  }
+  const event = asRecord(readOwnDataField(entry, 'event', label), `${label}.event`);
+  const kind = readOwnDataField(event, 'kind', `${label}.event`);
+  if (typeof kind !== 'string' || !EVENT_KINDS.includes(kind)) {
+    throw new RangeError(`${label}.event.kind must be a valid SessionEvent kind`);
+  }
+  if (typeof readOwnDataField(event, 'zone', `${label}.event`) !== 'string') {
+    throw new RangeError(`${label}.event.zone must be a string`);
+  }
+  const requireString = (key: string): string => {
+    const field = readOwnDataField(event, key, `${label}.event`);
+    if (typeof field !== 'string') throw new RangeError(`${label}.event.${key} must be a string`);
+    return field;
+  };
+  const requireEnum = (key: string, allowed: readonly string[]): string => {
+    const field = requireString(key);
+    if (!allowed.includes(field)) throw new RangeError(`${label}.event.${key} must be a valid enum value`);
+    return field;
+  };
+  const requireSteps = (): void => {
+    const steps = readOwnDataField(event, 'steps', `${label}.event`);
+    if (typeof steps !== 'number' || !Number.isSafeInteger(steps) || steps < 0) {
+      throw new RangeError(`${label}.event.steps must be a non-negative safe integer`);
+    }
+  };
+  switch (kind) {
+    case 'staged':
+      requireString('proposalId');
+      requireEnum('verdict', VERDICTS);
+      break;
+    case 'stage-denied':
+      requireEnum('reason', STAGE_DENIED_REASONS);
+      break;
+    case 'staged-aborted':
+      requireString('proposalId');
+      requireEnum('reason', STAGED_ABORTED_REASONS);
+      break;
+    case 'committed': {
+      requireString('proposalId');
+      if (typeof readOwnDataField(event, 'userConfirmed', `${label}.event`) !== 'boolean') {
+        throw new RangeError(`${label}.event.userConfirmed must be a boolean`);
+      }
+      break;
+    }
+    case 'reverted':
+      requireString('restoredProposalId');
+      requireSteps();
+      break;
+    case 'revert-failed':
+      requireEnum('reason', REVERT_FAILED_REASONS);
+      requireSteps();
+      break;
+    case 'snapshot-evicted':
+      requireString('proposalId');
+      break;
+    case 'zone-locked': {
+      const aborted = readOwnDataField(event, 'abortedStagedId', `${label}.event`);
+      if (aborted !== null && typeof aborted !== 'string') {
+        throw new RangeError(`${label}.event.abortedStagedId must be a string or null`);
+      }
+      break;
+    }
+    case 'zone-unlocked':
+      break;
   }
 }
 
@@ -350,6 +437,9 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   const globalValue = snapshotData(rawGlobal, 'devtools snapshot.global', new Set());
   const zonesValue = snapshotData(rawZones, 'devtools snapshot.zones', new Set());
   if (!Array.isArray(eventLogValue)) throw new RangeError('devtools snapshot.eventLog must be an array');
+  for (let index = 0; index < eventLogValue.length; index += 1) {
+    assertEventLogEntryShape(eventLogValue[index], `devtools snapshot.eventLog[${index}]`);
+  }
   if (globalValue === null || typeof globalValue !== 'object' || Array.isArray(globalValue)) {
     throw new RangeError('devtools snapshot.global must be an object');
   }
