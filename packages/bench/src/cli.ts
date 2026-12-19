@@ -265,6 +265,20 @@ function snapshotBenchArgv(argv: string[]): string[] {
     throw new RangeError('bench: argv must be an array of own data strings');
   }
   const snapshot: string[] = [];
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(argv as object);
+  } catch {
+    throw new RangeError('bench: argv must be an array of own data strings');
+  }
+  for (const key of ownKeys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    throw new RangeError('bench: argv must not carry extra properties');
+  }
   for (let i = 0; i < length; i++) {
     let descriptor: PropertyDescriptor | undefined;
     try {

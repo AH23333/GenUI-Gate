@@ -411,6 +411,22 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(() => runBenchCli(['--help'], arrayIo, VERSION)).toThrow(/io must be an object/);
   });
 
+  it('rejects argv arrays carrying extra named or symbol properties', () => {
+    for (const enumerable of [true, false]) {
+      const { io, captured } = makeIo();
+      const argv = ['--version'];
+      Object.defineProperty(argv, 'extra', { value: '--json', enumerable, configurable: true });
+      expect(() => runBenchCli(argv, io, VERSION)).toThrow(RangeError);
+      expect(captured.out).toBe('');
+    }
+    const { io, captured } = makeIo();
+    const symbolArgv = ['--version'];
+    (symbolArgv as unknown as Record<symbol, string>)[Symbol('extra')] = '--json';
+    expect(() => runBenchCli(symbolArgv, io, VERSION)).toThrow(RangeError);
+    expect(captured.out).toBe('');
+    expect(runBenchCli(['--version'], io, VERSION)).toBe(0);
+  });
+
   it('rejects unsafe task ids before reading submission files or listing them', () => {
     const { io } = makeIo();
     const original = CORPUS[0]!;
