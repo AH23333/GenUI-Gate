@@ -801,6 +801,42 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
 
+  it('rejects message and components arrays carrying extra own named or symbol properties', () => {
+    const validMessage: A2UIMessage = {
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+    };
+    const attach = (array: unknown[], enumerable?: boolean): void => {
+      if (enumerable === undefined) {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      } else {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      }
+    };
+    for (const enumerable of [true, false, undefined]) {
+      const messages = [validMessage];
+      attach(messages, enumerable);
+      const messageSession = new A2UISession();
+      expect(() => messageSession.applyAll(messages as A2UIMessage[])).not.toThrow();
+      expect(messageSession.snapshot().surfaces).toEqual([]);
+      expect(messageSession.snapshot().issues).toEqual([
+        { code: 'invalid-message-payload', message: 'messages is not an array' },
+      ]);
+
+      const components = [{ id: 'root', component: 'Text' }];
+      attach(components, enumerable);
+      const componentSession = new A2UISession();
+      expect(() =>
+        componentSession.apply({
+          kind: 'createSurface',
+          payload: { surfaceId: 's', components },
+        }),
+      ).not.toThrow();
+      expect(componentSession.snapshot().issues[0]?.code).toBe('invalid-components');
+      expect(componentSession.snapshot().issues.some((issue) => issue.code === 'missing-root')).toBe(true);
+    }
+  });
+
   it('snapshots applyAll message arrays via data descriptors without running getters', () => {
     let reads = 0;
     const hostile: unknown[] = [];

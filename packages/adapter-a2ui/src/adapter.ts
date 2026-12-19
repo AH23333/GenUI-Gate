@@ -389,6 +389,22 @@ function snapshotArrayData(value: unknown): unknown[] | null {
   ) {
     return null;
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value as object);
+  } catch {
+    return null;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < lengthDescriptor.value && String(index) === key) {
+        continue;
+      }
+    }
+    return null;
+  }
   const items: unknown[] = [];
   for (let i = 0; i < lengthDescriptor.value; i++) {
     let descriptor: PropertyDescriptor | undefined;
