@@ -176,6 +176,14 @@ describe('handleMcpLine: other methods', () => {
     expect(send({ jsonrpc: '2.0', method: 'made/up' })).toBeUndefined();
   });
 
+  it('rejects JSON-RPC envelopes carrying symbol own keys', () => {
+    const message: Record<PropertyKey, unknown> = { jsonrpc: '2.0', id: 25, method: 'ping' };
+    message[Symbol('extra')] = true;
+    const invalid = expectError(handleMcpMessage(message, stubDeps));
+    expect(invalid.id).toBeNull();
+    expect(invalid.error.code).toBe(-32600);
+  });
+
   it('does not treat prototype-inherited members as a JSON-RPC request', () => {
     const inheritedAll = Object.create({ id: 1, jsonrpc: '2.0', method: 'ping' });
     expect(handleMcpMessage(inheritedAll, stubDeps)).toBeUndefined();

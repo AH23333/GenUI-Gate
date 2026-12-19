@@ -184,15 +184,18 @@ function snapshotMessage(value: unknown): MessageSnapshot | null {
     return null;
   }
   if (isArray) return null;
-  let names: string[];
+  let names: (string | symbol)[];
   try {
-    names = Object.getOwnPropertyNames(value);
+    names = Reflect.ownKeys(value);
   } catch {
     return null;
   }
   const keys = new Set<string>();
   const values = Object.create(null) as JsonObject;
   for (const key of names) {
+    // JSON-RPC envelopes are JSON objects: symbol members cannot cross the
+    // wire, so accepting one here would silently change the direct API input.
+    if (typeof key !== 'string') return null;
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(value, key);
