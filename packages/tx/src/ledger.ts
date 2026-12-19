@@ -152,6 +152,26 @@ function entryHash(entry: Omit<TxLedgerEntry, 'hash'>): string {
  * 校验任意（可反序列化的）链。全链自创世条起：entry[0].prevHash === ''、
  * seq = 下标 + 1、每条 hash 重算匹配、prevHash 链接前条。空链 ok。
  */
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
 export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerification {
   let length: number;
   try {
@@ -168,6 +188,9 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
     }
     length = lengthDescriptor.value;
   } catch {
+    return { ok: false, firstBrokenIndex: 0 };
+  }
+  if (!hasOnlyArrayIndexes(entries as object, length)) {
     return { ok: false, firstBrokenIndex: 0 };
   }
   let prevHash = '';
@@ -267,6 +290,9 @@ export function inspectLedger(input: unknown): LedgerInspection {
     }
     const length = input.length;
     if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
+      return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
+    }
+    if (!hasOnlyArrayIndexes(input, length)) {
       return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
     }
     const entries: TxLedgerEntry[] = [];
@@ -382,6 +408,9 @@ export class TxLedger {
       length = lengthRead.value;
     } catch (error) {
       if (error instanceof RangeError) throw error;
+      throw new RangeError('entries must be an array of chain entries');
+    }
+    if (!hasOnlyArrayIndexes(entries as unknown as object, length)) {
       throw new RangeError('entries must be an array of chain entries');
     }
     const adopted: TxLedgerEntry[] = [];

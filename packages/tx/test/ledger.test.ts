@@ -1,7 +1,7 @@
 import { canonicalHash } from '@genui/ir';
 import type { JsonObject } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
-import { TxLedger, verifyChain } from '../src/ledger';
+import { TxLedger, inspectLedger, verifyChain } from '../src/ledger';
 import type { TxLedgerEntry } from '../src/ledger';
 
 describe('TxLedger.append', () => {
@@ -394,6 +394,32 @@ describe('TxLedger.fromEntries（切片 4：持久化续链，KAN-040）', () =>
 });
 
 describe('verifyChain hostile descriptors', () => {
+  it('rejects chain entry arrays carrying extra own named or symbol properties', () => {
+    const ledger = new TxLedger();
+    ledger.append('op', { i: 1 });
+    const clean = ledger.getEntries();
+    const decorate = (array: TxLedgerEntry[], kind: 'named' | 'symbol', enumerable = true): void => {
+      if (kind === 'named') {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      } else {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      }
+    };
+    for (const kind of ['named', 'symbol'] as const) {
+      for (const enumerable of kind === 'named' ? [true, false] : [true]) {
+        const entries = [...clean];
+        decorate(entries, kind, enumerable);
+        expect(verifyChain(entries)).toEqual({ ok: false, firstBrokenIndex: 0 });
+        expect(inspectLedger(entries)).toMatchObject({ status: 'shape-error', entryIndex: null });
+        expect(() => TxLedger.fromEntries(entries)).toThrow(RangeError);
+        expect(() => TxLedger.fromEntries(entries)).toThrow(/entries must be an array of chain entries/);
+      }
+    }
+    expect(verifyChain(clean)).toEqual({ ok: true, firstBrokenIndex: null });
+    expect(inspectLedger(clean).status).toBe('ok');
+    expect(() => TxLedger.fromEntries(clean)).not.toThrow();
+  });
+
   it('reads chain entries and fields via own descriptors without invoking getters', () => {
     let reads = 0;
     const ledger = new TxLedger();
