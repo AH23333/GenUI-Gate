@@ -167,7 +167,16 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
     if (read.kind === 'unreadable') {
       throw new RangeError(`options.arbitration.${key} must be an own data property`);
     }
-    if (read.kind === 'data' && read.value !== undefined) copy[key] = read.value;
+    if (read.kind === 'data' && read.value !== undefined) {
+      // Invalid policy values would otherwise sit in the snapshot until
+      // session.stage() rejects every frame as gate-error instead of failing
+      // loud at construction like ProposalSession/arbitrate.
+      const field = read.value;
+      if (field !== 'user-confirm' && field !== 'auto' && field !== 'never') {
+        throw new RangeError(`options.arbitration.${key} must be "user-confirm", "auto", or "never"`);
+      }
+      copy[key] = field;
+    }
   }
   return copy as ArbitrationRequest;
 }

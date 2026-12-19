@@ -215,6 +215,25 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects invalid arbitration policy values at construction', () => {
+    for (const key of ['userPreference', 'platformPolicy', 'agentRequest'] as const) {
+      for (const bad of ['yes', '', 'never ', 1, null, true]) {
+        expect(
+          () => new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: { [key]: bad } as never }),
+        ).toThrow(RangeError);
+      }
+    }
+    const valid = new ClosedLoop({
+      rules: [],
+      surfaceId: 'x',
+      arbitration: { userPreference: 'never', platformPolicy: 'auto', agentRequest: 'user-confirm' },
+    });
+    expect(valid).toBeInstanceOf(ClosedLoop);
+    expect(
+      new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: { userPreference: undefined } }),
+    ).toBeInstanceOf(ClosedLoop);
+  });
+
   it('rejects non-enumerable unknown option and arbitration keys', () => {
     const hiddenOptions: Record<string, unknown> = { rules: [], surfaceId: 'x' };
     Object.defineProperty(hiddenOptions, 'gateOption', { value: {}, enumerable: false });
@@ -267,22 +286,6 @@ describe('stage 异常单帧隔离', () => {
     expect(state.queueFrames).toBe(0);
     expect(loop.adapterSnapshot().surfaces).toEqual([]);
     expect(reads).toBe(0);
-  });
-
-  it('非法 arbitration 导致 stage 抛错时返回 denied gate-error 并回滚 adapter', () => {
-    const loop = createLoop({
-      arbitration: { userPreference: 'bogus' as unknown as 'user-confirm' },
-    });
-    const state = loop.propose(CREATE);
-    expect(state.denied?.reason).toBe('gate-error');
-    expect(state.denied?.message).toContain('Staging failed');
-    expect(state.denied?.message).toContain('userPreference');
-    expect(state.staged).toBeNull();
-    expect(state.applied).toBeNull();
-    expect(state.queueFrames).toBe(0);
-    expect(loop.getStagedFrame()).toBeNull();
-    expect(loop.adapterSnapshot().surfaces).toEqual([]);
-    assertReplayInvariant(loop);
   });
 });
 
