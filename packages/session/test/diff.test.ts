@@ -125,6 +125,22 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     expect(() => diffTrees(null, revoked.proxy)).toThrow(RangeError);
   });
 
+  it('rejects slot children arrays carrying extra own properties', () => {
+    const named = [node('c1', 'Text')];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    expect(() => diffTrees(null, node('root', 'Column', {}, { default: named }))).toThrow(RangeError);
+
+    const symbolic = [node('c1', 'Text')] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    expect(() =>
+      diffTrees(null, node('root', 'Column', {}, { default: symbolic as unknown as IRNode[] })),
+    ).toThrow(RangeError);
+    expect(diffTrees(null, node('root', 'Column', {}, { default: [node('c1', 'Text')] })).added).toEqual([
+      '<root>',
+      '<root>/slots.default[0]',
+    ]);
+  });
+
   it('does not mistake a shared DAG node in sibling slots for a cycle', () => {
     const shared = node('shared', 'Text', { c: 'x' });
     const root = node('root', 'Column', {}, { default: [shared, shared] });
