@@ -1111,6 +1111,42 @@ describe('commit options hostile descriptors', () => {
     expect(session.getStaged('z')).not.toBeNull();
   });
 
+  it('rejects symbol own keys on options, requests, gate results, trace entries, and commit options', () => {
+    const sym = Symbol('extra');
+    const options: Record<PropertyKey, unknown> = { forensic: false };
+    options[sym] = true;
+    expect(() => new ProposalSession(options as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const { session, events } = newSession();
+    const request: Record<PropertyKey, unknown> = { agentRequest: 'auto' };
+    request[sym] = 'never';
+    expect(() => session.stage('z', mkGate(T1, 'pass'), request as never)).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+
+    const gate: Record<PropertyKey, unknown> = { ...mkGate(T1, 'pass') };
+    gate[sym] = 1;
+    expect(() => session.stage('z', gate as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const traceEntry: Record<PropertyKey, unknown> = {
+      ruleId: 'r',
+      severity: 'info',
+      action: 'pass',
+      nodePath: '<root>',
+      message: 'm',
+    };
+    traceEntry[sym] = 1;
+    const gateWithTrace = { ir: T1, verdict: 'pass', trace: [traceEntry] } as unknown as GateResult;
+    expect(() => session.stage('z', gateWithTrace)).toThrow(/unknown key "Symbol\(extra\)"/);
+    expect(events).toEqual([]);
+
+    session.stage('z', mkGate(T1, 'pass'), {});
+    const commit: Record<PropertyKey, unknown> = { confirmed: true };
+    commit[sym] = true;
+    expect(() => session.commit('z', commit as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+    expect(session.getStaged('z')).not.toBeNull();
+  });
+
   it('validates commit options even when no proposal is staged', () => {
     const { session, events } = newSession();
     expect(() => session.commit('z', null as never)).toThrow(RangeError);

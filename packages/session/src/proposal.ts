@@ -102,9 +102,9 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
     throw new RangeError('arbitration request must be an object');
   }
   if (isArray) throw new RangeError('arbitration request must be an object');
-  let requestKeys: string[];
+  let requestKeys: (string | symbol)[];
   try {
-    requestKeys = Object.getOwnPropertyNames(request);
+    requestKeys = Reflect.ownKeys(request);
   } catch {
     throw new RangeError('arbitration request must be a readable object');
   }
@@ -112,12 +112,13 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
     // userLock is tolerated-but-ignored because session lock state is authoritative;
     // any other unknown key (userPrefernce) must not silently fall back to defaults.
     if (
-      key !== 'userPreference' &&
-      key !== 'platformPolicy' &&
-      key !== 'agentRequest' &&
-      key !== 'userLock'
+      typeof key !== 'string' ||
+      (key !== 'userPreference' &&
+        key !== 'platformPolicy' &&
+        key !== 'agentRequest' &&
+        key !== 'userLock')
     ) {
-      throw new RangeError(`arbitration request has unknown key "${key}" (known: userPreference, platformPolicy, agentRequest)`);
+      throw new RangeError(`arbitration request has unknown key "${String(key)}" (known: userPreference, platformPolicy, agentRequest)`);
     }
   }
   const snapshot: {
@@ -153,18 +154,19 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
     throw new RangeError(`${label} is not readable`);
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(raw);
+    keys = Reflect.ownKeys(raw);
   } catch {
     throw new RangeError(`${label} is not readable`);
   }
   for (const key of keys) {
     if (
-      !(TRACE_REQUIRED_KEYS as readonly string[]).includes(key) &&
-      !(TRACE_OPTIONAL_KEYS as readonly string[]).includes(key)
+      typeof key !== 'string' ||
+      (!(TRACE_REQUIRED_KEYS as readonly string[]).includes(key) &&
+        !(TRACE_OPTIONAL_KEYS as readonly string[]).includes(key))
     ) {
-      throw new RangeError(`${label} has unknown key "${key}"`);
+      throw new RangeError(`${label} has unknown key "${String(key)}"`);
     }
   }
   const copy: Record<string, unknown> = {};
@@ -270,16 +272,16 @@ function assertGateResultShape(gateResult: unknown): void {
     throw new RangeError('gateResult must be an object');
   }
   if (isArray) throw new RangeError('gateResult must be an object');
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(gateResult);
+    keys = Reflect.ownKeys(gateResult);
   } catch {
     throw new RangeError('gateResult keys are not readable');
   }
   for (const key of keys) {
-    if (!(GATE_RESULT_KEYS as readonly string[]).includes(key)) {
+    if (typeof key !== 'string' || !(GATE_RESULT_KEYS as readonly string[]).includes(key)) {
       throw new RangeError(
-        `gateResult has unknown key "${key}" (known: ${GATE_RESULT_KEYS.join(', ')})`,
+        `gateResult has unknown key "${String(key)}" (known: ${GATE_RESULT_KEYS.join(', ')})`,
       );
     }
   }
@@ -346,9 +348,9 @@ export class ProposalSession {
       throw new RangeError('ProposalSession options must be an object');
     }
     if (isArrayOptions) throw new RangeError('ProposalSession options must be an object');
-    let optionKeys: string[];
+    let optionKeys: (string | symbol)[];
     try {
-      optionKeys = Object.getOwnPropertyNames(options);
+      optionKeys = Reflect.ownKeys(options);
     } catch {
       throw new RangeError('ProposalSession options keys are not readable');
     }
@@ -356,9 +358,9 @@ export class ProposalSession {
     for (const key of optionKeys) {
       // A typo in an option key (forensik vs forensic, ringSiz vs ringSize) must
       // not be ignored: the forensic ledger would silently stay disabled.
-      if (!knownOptionKeys.includes(key)) {
+      if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
         throw new RangeError(
-          `ProposalSession options has unknown key "${key}" (known: ${knownOptionKeys.join(', ')})`,
+          `ProposalSession options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`,
         );
       }
     }
@@ -500,9 +502,9 @@ export class ProposalSession {
       throw new RangeError('commit options must be an object');
     }
     if (isArrayOptions) throw new RangeError('commit options must be an object');
-    let commitOptionKeys: string[];
+    let commitOptionKeys: (string | symbol)[];
     try {
-      commitOptionKeys = Object.getOwnPropertyNames(options);
+      commitOptionKeys = Reflect.ownKeys(options);
     } catch {
       throw new RangeError('commit options keys are not readable');
     }
@@ -510,9 +512,9 @@ export class ProposalSession {
     for (const key of commitOptionKeys) {
       // A misspelled commit option ("confirm", "focusHints") must fail loud:
       // silently ignoring it turned the call into an unconfirmed commit attempt.
-      if (!knownCommitOptionKeys.includes(key)) {
+      if (typeof key !== 'string' || !knownCommitOptionKeys.includes(key)) {
         throw new RangeError(
-          `commit options has unknown key "${key}" (known: ${knownCommitOptionKeys.join(', ')})`,
+          `commit options has unknown key "${String(key)}" (known: ${knownCommitOptionKeys.join(', ')})`,
         );
       }
     }
