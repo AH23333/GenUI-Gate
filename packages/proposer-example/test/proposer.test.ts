@@ -95,6 +95,31 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     expect(proposer.propose(CREATE)).toBeDefined();
   });
 
+  it('rejects goal params objects carrying extra symbol properties', () => {
+    const proposer = new RuleProposer(createDemoRules());
+    const params: Record<string | symbol, unknown> = { restaurants: [...RESTAURANTS] };
+    params[Symbol('extra')] = 'hidden';
+    expect(() =>
+      proposer.propose({ ruleId: 'create-restaurant-list', params } as unknown as ProposerGoal),
+    ).toThrow(RangeError);
+
+    const restaurants = RESTAURANTS.map((entry) => ({ ...entry }));
+    (restaurants[0] as unknown as Record<string | symbol, unknown>)[Symbol('extra')] = 'hidden';
+    expect(() =>
+      proposer.propose({ ruleId: 'create-restaurant-list', params: { restaurants } }),
+    ).toThrow(RangeError);
+  });
+
+  it('rejects goal objects carrying symbol own keys', () => {
+    const proposer = new RuleProposer(createDemoRules());
+    const goal: Record<string | symbol, unknown> = {
+      ruleId: 'create-restaurant-list',
+      params: { restaurants: [...RESTAURANTS] },
+    };
+    goal[Symbol('extra')] = 'hidden';
+    expect(() => proposer.propose(goal as unknown as ProposerGoal)).toThrow(/unknown key/);
+  });
+
   it('rejects unsafe rule array length descriptors before probing entries', () => {
     let indexReads = 0;
     const proxy = new Proxy([] as unknown[], {

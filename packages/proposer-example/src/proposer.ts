@@ -90,6 +90,18 @@ function hasOnlyArrayIndexesDeep(root: unknown): boolean {
         stack.push(descriptor.value);
       }
     } else {
+      let ownKeys: (string | symbol)[];
+      try {
+        ownKeys = Reflect.ownKeys(value as object);
+      } catch {
+        return false;
+      }
+      // The array branch already fails closed on extra symbol properties; object
+      // params must reject symbol own keys too instead of losing them in the
+      // canonical round-trip.
+      for (const key of ownKeys) {
+        if (typeof key !== 'string') return false;
+      }
       let keys: string[];
       try {
         keys = Object.keys(value as object);
@@ -233,15 +245,15 @@ export class RuleProposer {
     if (!isJsonObject(goal)) {
       throw new TypeError('goal must be an object');
     }
-    let goalKeys: string[];
+    let goalKeys: (string | symbol)[];
     try {
-      goalKeys = Object.getOwnPropertyNames(goal);
+      goalKeys = Reflect.ownKeys(goal);
     } catch {
       throw new TypeError('goal must be a readable object');
     }
     for (const key of goalKeys) {
-      if (key !== 'ruleId' && key !== 'params') {
-        throw new RangeError(`goal has unknown key "${key}" (known: ruleId, params)`);
+      if (typeof key !== 'string' || (key !== 'ruleId' && key !== 'params')) {
+        throw new RangeError(`goal has unknown key "${String(key)}" (known: ruleId, params)`);
       }
     }
     const ruleIdField = readOwnField(goal, 'ruleId');
