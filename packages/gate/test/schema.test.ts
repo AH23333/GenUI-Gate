@@ -440,6 +440,34 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(validateProps(schema, { tags: ['a', 'b', 'c'] })[0]).toMatchObject({ keyword: 'maxItems' });
   });
 
+  it('rejects array props carrying extra own properties as non-JSON values', () => {
+    const schema: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        tags: { type: 'array', maxItems: 2 },
+        style: { type: 'object', properties: { tags: { type: 'array' } } },
+      },
+    };
+    const named: unknown[] = ['a'];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedIssues = validateProps(schema, { tags: named as never });
+    expect(namedIssues).toEqual([
+      expect.objectContaining({ path: 'tags', keyword: 'type', message: 'value is not a JSON value' }),
+    ]);
+    const nestedIssues = validateProps(schema, { style: { tags: named as never } } as never);
+    expect(nestedIssues).toEqual([
+      expect.objectContaining({ path: 'style.tags', keyword: 'type', message: 'value is not a JSON value' }),
+    ]);
+
+    const symbolic: unknown[] = ['a'];
+    (symbolic as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+    const symbolIssues = validateProps(schema, { tags: symbolic as never });
+    expect(symbolIssues).toEqual([
+      expect.objectContaining({ path: 'tags', keyword: 'type', message: 'value is not a JSON value' }),
+    ]);
+    expect(validateProps(schema, { tags: ['a'] })).toEqual([]);
+  });
+
   it('reads array length for maxItems via own descriptor without proxy get traps', () => {
     let reads = 0;
     const proxied = new Proxy([1, 2], {

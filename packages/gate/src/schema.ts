@@ -596,6 +596,19 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
     issues.push({ path, keyword: 'type', message: 'value is not a JSON value' });
     return;
   }
+  if (isArrayValue(value)) {
+    const lengthRead = readOwnDataField(value as object, 'length');
+    if (
+      lengthRead.kind !== 'data' ||
+      typeof lengthRead.value !== 'number' ||
+      !Number.isSafeInteger(lengthRead.value) ||
+      lengthRead.value < 0 ||
+      !hasOnlyArrayIndexes(value as object, lengthRead.value)
+    ) {
+      issues.push({ path, keyword: 'type', message: 'value is not a JSON value' });
+      return;
+    }
+  }
   const typeRead = readSchemaKeyword(schema, 'type');
   if (typeRead.value !== undefined) {
     if (typeof typeRead.value !== 'string') throw new Error('schema.type must be a string');
