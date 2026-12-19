@@ -89,12 +89,17 @@ function typeValue(node: IRNode): unknown {
 }
 
 /** landmark 判定用的 role 读取：accessibility.role 字符串（小写宽容），非字符串 = null */
-export function a11yRole(node: IRNode): string | null {
-  const meta = propValue(node, 'accessibility');
+export function a11yRoleFromProps(props: Record<string, unknown>): string | null {
+  const meta = ownDataValue(props, 'accessibility');
   if (!isPlainObject(meta)) return null;
   const role = ownDataValue(meta, 'role');
   if (typeof role !== 'string') return null;
   return role.toLowerCase();
+}
+
+export function a11yRole(node: IRNode): string | null {
+  const props = ownDataValue(node as object, 'props');
+  return isPlainObject(props) ? a11yRoleFromProps(props) : null;
 }
 
 /** landmark 判定：props.accessibility 是对象且 role 字符串 ∈ LANDMARK_ROLES（大小写宽容） */
@@ -152,11 +157,17 @@ function hasA11yLabel(node: IRNode): boolean {
 }
 
 /** 文档语言声明判定：props.lang 或 accessibility.language 任一非空字符串（WCAG 3.1.1 名源） */
-export function nodeDeclaresLang(node: IRNode): boolean {
-  const lang = propValue(node, 'lang');
+export function nodeDeclaresLangFromProps(props: Record<string, unknown>): boolean {
+  const lang = ownDataValue(props, 'lang');
   if (isNonEmptyString(lang)) return true;
-  const meta = a11yMeta(node);
+  const metaValue = ownDataValue(props, 'accessibility');
+  const meta = isPlainObject(metaValue) ? metaValue : null;
   return meta !== null && isNonEmptyString(ownDataValue(meta, 'language'));
+}
+
+export function nodeDeclaresLang(node: IRNode): boolean {
+  const props = ownDataValue(node as object, 'props');
+  return isPlainObject(props) && nodeDeclaresLangFromProps(props);
 }
 
 /**
