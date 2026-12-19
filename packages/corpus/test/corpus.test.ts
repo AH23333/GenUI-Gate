@@ -296,6 +296,40 @@ describe('corpus manifest', () => {
     ).toThrow(/must be an object/);
   });
 
+  it('rejects symbol own keys on manifest records, specimens and sources', () => {
+    const manifest = buildManifest(specimens);
+    const symbolicManifest = { ...manifest } as Record<PropertyKey, unknown>;
+    symbolicManifest[Symbol('extra')] = true;
+    expect(() => renderManifestJson(symbolicManifest as unknown as CorpusManifest)).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+
+    const entry = manifest.specimens[0]!;
+    const symbolicEntry = { ...entry } as Record<PropertyKey, unknown>;
+    symbolicEntry[Symbol('extra')] = true;
+    expect(() =>
+      renderManifestJson({
+        version: 1,
+        specimenCount: 1,
+        specimens: [symbolicEntry as unknown as CorpusManifestEntry],
+      }),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const symbolicSpecimen = structuredClone(specimens[0]!) as unknown as Record<PropertyKey, unknown>;
+    symbolicSpecimen[Symbol('extra')] = true;
+    expect(() => buildManifest([symbolicSpecimen as unknown as CorpusSpecimen])).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+
+    const symbolicSource = { ...structuredClone(specimens[0]!.source) } as Record<PropertyKey, unknown>;
+    symbolicSource[Symbol('extra')] = true;
+    const specimenWithSymbolicSource = {
+      ...structuredClone(specimens[0]!),
+      source: symbolicSource as unknown as CorpusSpecimen['source'],
+    };
+    expect(() => buildManifest([specimenWithSymbolicSource])).toThrow(/unknown key "Symbol\(extra\)"/);
+  });
+
   it('rejects manifest entries whose ids are unsafe path segments or duplicated', () => {
     const manifest = buildManifest(specimens);
     const entry = manifest.specimens[0]!;

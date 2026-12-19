@@ -106,10 +106,10 @@ function assertKnownKeys(
     throw new RangeError(`${label} must be an object`);
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
-  let keys: string[];
+  let keys: (string | symbol)[];
   let enumerableKeys: string[];
   try {
-    keys = Object.getOwnPropertyNames(value);
+    keys = Reflect.ownKeys(value);
     enumerableKeys = Object.keys(value);
   } catch {
     throw new RangeError(`${label} must be a readable object`);
@@ -119,9 +119,10 @@ function assertKnownKeys(
     // and must never be invoked; it is not part of the JSON shape.
     if (allowHiddenToJSON && key === 'toJSON' && !enumerableKeys.includes(key)) continue;
     // A misspelled key (licence vs license, capturedat vs capturedAt) must not
-    // silently drop provenance from the published manifest.
-    if (!allowed.includes(key)) {
-      throw new RangeError(`${label} has unknown key "${key}" (known: ${allowed.join(', ')})`);
+    // silently drop provenance from the published manifest. Symbol-keyed fields
+    // are not JSON object keys either and must fail closed the same way.
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
     }
   }
 }
