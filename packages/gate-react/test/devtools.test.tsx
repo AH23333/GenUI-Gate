@@ -156,6 +156,26 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     );
   });
 
+  it('rejects unknown denied.reason values on surface context', () => {
+    const snap = new SessionMetrics().snapshot();
+    for (const reason of ['', 'gate-err', 'BLOCKED', 'user-lock ']) {
+      expect(
+        () =>
+          DevtoolsPanel({
+            snapshot: snap,
+            surface: { ...SURFACE, denied: { reason, message: 'x' } },
+          }),
+        reason,
+      ).toThrow(RangeError);
+    }
+    expect(
+      DevtoolsPanel({
+        snapshot: snap,
+        surface: { ...SURFACE, denied: { reason: 'gate-error', message: 'x' } },
+      }),
+    ).toBeDefined();
+  });
+
   it('确定性 ×10：同一 snapshot 恒得同一渲染（逐字节）', () => {
     const metrics = drive(staged(1, 'pass'), committed(1, true), staged(2, 'block'));
     const first = renderOnce();

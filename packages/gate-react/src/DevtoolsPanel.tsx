@@ -7,7 +7,7 @@ import type {
   SessionEvent,
   ZoneReport,
 } from '@genui/session';
-import type { SurfaceState } from './controller';
+import type { DeniedReason, SurfaceState } from './controller';
 
 /**
  * devtools 面板（v3 §6-M1：本地指标呈现，零网络出口）。
@@ -88,12 +88,14 @@ function eventLine(entry: EventLogEntry): string {
   return `#${entry.seq} ${entry.event.kind} [${entry.event.zone}]${suffix}`;
 }
 
+const DENIED_REASONS: readonly DeniedReason[] = ['blocked', 'user-lock', 'gate-error'];
+
 interface SnapshotSurface {
   readonly zone: string;
   readonly locked: boolean;
   readonly queueFrames: number;
   readonly resyncRequired: boolean;
-  readonly denied: { readonly reason: string } | null;
+  readonly denied: { readonly reason: DeniedReason } | null;
 }
 
 function SurfaceLine({ surface }: { readonly surface: SnapshotSurface }): ReactElement {
@@ -257,13 +259,16 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
     throw new RangeError('devtools surface.resyncRequired must be a boolean');
   }
   const deniedRaw = readOwnDataField(surface, 'denied', 'devtools surface');
-  let denied: { readonly reason: string } | null = null;
+  let denied: { readonly reason: DeniedReason } | null = null;
   if (deniedRaw !== null) {
     if (typeof deniedRaw !== 'object') throw new RangeError('devtools surface.denied must be an object or null');
     assertNotArrayRecord(deniedRaw, 'devtools surface.denied must be an object or null');
     const reason = readOwnDataField(deniedRaw, 'reason', 'devtools surface.denied');
     if (typeof reason !== 'string') throw new RangeError('devtools surface.denied.reason must be a string');
-    denied = { reason };
+    if (!(DENIED_REASONS as readonly string[]).includes(reason)) {
+      throw new RangeError('devtools surface.denied.reason must be blocked, user-lock, or gate-error');
+    }
+    denied = { reason: reason as DeniedReason };
   }
   return { zone, locked, queueFrames, resyncRequired, denied };
 }
