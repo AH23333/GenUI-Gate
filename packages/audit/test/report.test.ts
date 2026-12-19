@@ -425,6 +425,36 @@ describe('audit report numeric validation', () => {
     } as AuditReport;
     expect(() => renderJson(tooManySamples)).toThrow(/adapterIssues/);
   });
+
+  it('rejects surface maxDepth values that cannot match nodeCount', () => {
+    const base = passingReport();
+    expect(base.surfaces[0]!.nodeCount).toBeGreaterThan(0);
+    const clone = (): AuditReport => JSON.parse(JSON.stringify(base)) as AuditReport;
+    const zeroDepth = clone();
+    zeroDepth.surfaces[0]!.maxDepth = 0;
+    expect(() => renderJson(zeroDepth)).toThrow(/maxDepth/);
+    expect(() => renderText(zeroDepth)).toThrow(/maxDepth/);
+    expect(() => renderHtml(zeroDepth)).toThrow(/maxDepth/);
+    expect(() => renderGithub(zeroDepth, 'spec.json')).toThrow(/maxDepth/);
+    const tooDeep = clone();
+    tooDeep.surfaces[0]!.maxDepth = base.surfaces[0]!.nodeCount + 1;
+    expect(() => renderJson(tooDeep)).toThrow(/maxDepth/);
+    const emptyWithDepth = clone();
+    const target = emptyWithDepth.surfaces[0]!;
+    target.nodeCount = 0;
+    target.a11y = {
+      nodes: 0,
+      withAccessibility: 0,
+      withLabel: 0,
+      withDescription: 0,
+      withLive: 0,
+      withHidden: 0,
+    };
+    target.maxDepth = 1;
+    target.ruleHits = [];
+    emptyWithDepth.totalNodes = 0;
+    expect(() => renderJson(emptyWithDepth)).toThrow(/maxDepth/);
+  });
 });
 
 describe('audit report key validation', () => {
