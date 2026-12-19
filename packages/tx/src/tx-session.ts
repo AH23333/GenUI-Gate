@@ -238,16 +238,16 @@ function snapshotAction(action: unknown): TxAction {
     throw new RangeError('action must be an object');
   }
   if (isArray) throw new RangeError('action must be an object');
-  let actionKeys: string[];
+  let actionKeys: (string | symbol)[];
   try {
-    actionKeys = Object.getOwnPropertyNames(action);
+    actionKeys = Reflect.ownKeys(action);
   } catch {
     throw new RangeError('action keys are not readable');
   }
   for (const key of actionKeys) {
-    if (!(ACTION_KEYS as readonly string[]).includes(key)) {
+    if (typeof key !== 'string' || !(ACTION_KEYS as readonly string[]).includes(key)) {
       throw new RangeError(
-        `action has unknown key "${key}" (known: ${ACTION_KEYS.join(', ')})`,
+        `action has unknown key "${String(key)}" (known: ${ACTION_KEYS.join(', ')})`,
       );
     }
   }

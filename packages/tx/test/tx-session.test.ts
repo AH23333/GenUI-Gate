@@ -1531,6 +1531,15 @@ describe('TxSession JSON snapshots', () => {
     expect(session.getLedger().length).toBe(0);
   });
 
+  it('stage rejects action objects carrying symbol own keys', () => {
+    const { action } = makeAction({ kind: 'deploy' });
+    (action as unknown as Record<PropertyKey, unknown>)[Symbol('extra')] = true;
+    const session = new TxSession();
+    expect(() => session.stage(action)).toThrow(/unknown key "Symbol\(extra\)"/);
+    expect(() => session.stageBatch([action])).toThrow(/unknown key "Symbol\(extra\)"/);
+    expect(session.getLedger().length).toBe(0);
+  });
+
   it('stage rejects non-boolean requiresConfirmation instead of coercing to false', () => {
     const { action } = makeAction({ kind: 'deploy' });
     (action as unknown as Record<string, unknown>)['requiresConfirmation'] = 'yes';
