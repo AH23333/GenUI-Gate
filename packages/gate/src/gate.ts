@@ -178,6 +178,26 @@ function readOwnField(record: object, key: string): OwnField {
   }
 }
 
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
 type SnapshotResult<T> = { ok: true; value: T } | { ok: false; detail: string };
 
 function snapshotOwnArray(raw: unknown, label: string): SnapshotResult<unknown[]> {
@@ -489,6 +509,15 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
           unreadable: {
             path: `${path}/slots.${slotName}`,
             message: `node at ${path}/slots.${slotName} is unreadable (invalid slot length descriptor)`,
+          },
+        };
+      }
+      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+        return {
+          cyclePath: null,
+          unreadable: {
+            path: `${path}/slots.${slotName}`,
+            message: `node at ${path}/slots.${slotName} is unreadable (slot children carry extra properties)`,
           },
         };
       }

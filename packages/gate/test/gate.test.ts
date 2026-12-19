@@ -336,6 +336,32 @@ describe('gate hostile IR descriptors', () => {
     expect(revokedResult.trace.some((t) => t.ruleId === 'limits.unreadable-node')).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('blocks slot children arrays carrying extra own properties at the cycle gate', () => {
+    const named = [leaf('child')];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedResult = gate({ id: 'r', type: 'Column', props: {}, slots: { default: named } } as IRNode);
+    expect(namedResult.verdict).toBe('block');
+    expect(namedResult.trace).toHaveLength(1);
+    expect(namedResult.trace[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+      nodePath: '<root>/slots.default',
+    });
+    expect(namedResult.trace[0]!.message).toContain('slot children carry extra properties');
+
+    const symbolic = [leaf('child')] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    const symbolResult = gate({
+      id: 'r2',
+      type: 'Column',
+      props: {},
+      slots: { default: symbolic as unknown as IRNode[] },
+    } as IRNode);
+    expect(symbolResult.verdict).toBe('block');
+    expect(symbolResult.trace).toHaveLength(1);
+    expect(symbolResult.trace[0]!.message).toContain('slot children carry extra properties');
+  });
 });
 
 describe('gate property tests', () => {
