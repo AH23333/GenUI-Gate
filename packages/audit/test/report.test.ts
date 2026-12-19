@@ -404,6 +404,27 @@ describe('audit report numeric validation', () => {
     ]);
     expect(() => renderJson(tooManySamples)).toThrow(/ruleHits/);
   });
+
+  it('rejects adapter issue groups with zero count or more samples than count', () => {
+    const base = passingReport();
+    const zeroCount = {
+      ...base,
+      adapterIssueCount: 0,
+      adapterIssues: [{ code: 'invalid-message-payload', count: 0, samples: [] }],
+    } as AuditReport;
+    expect(() => renderJson(zeroCount)).toThrow(/adapterIssues/);
+    expect(() => renderText(zeroCount)).toThrow(/adapterIssues/);
+    expect(() => renderHtml(zeroCount)).toThrow(/adapterIssues/);
+    expect(() => renderGithub(zeroCount, 'spec.json')).toThrow(/adapterIssues/);
+    const tooManySamples = {
+      ...base,
+      adapterIssueCount: 1,
+      adapterIssues: [
+        { code: 'invalid-message-payload', count: 1, samples: ['one', 'two'] },
+      ],
+    } as AuditReport;
+    expect(() => renderJson(tooManySamples)).toThrow(/adapterIssues/);
+  });
 });
 
 describe('audit report key validation', () => {

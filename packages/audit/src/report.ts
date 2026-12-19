@@ -300,12 +300,22 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
 
 function snapshotIssueGroup(value: unknown, label: string): IssueGroup {
   assertKnownKeys(value, ISSUE_GROUP_KEYS, label);
+  const count = numberField(value, 'count', label);
+  if (count < 1) {
+    throw new RangeError(`${label}.count (${count}) must be at least 1`);
+  }
+  const samples = arrayField(value, 'samples', label).map((sample, index) =>
+    asString(sample, `${label}.samples[${index}]`),
+  );
+  if (samples.length > count) {
+    throw new RangeError(
+      `${label}.samples length (${samples.length}) cannot exceed count (${count})`,
+    );
+  }
   return {
     code: stringField(value, 'code', label) as IssueGroup['code'],
-    count: numberField(value, 'count', label),
-    samples: arrayField(value, 'samples', label).map((sample, index) =>
-      asString(sample, `${label}.samples[${index}]`),
-    ),
+    count,
+    samples,
   };
 }
 
