@@ -837,6 +837,21 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot()).toEqual(before);
   });
 
+  it('rejects symbol own keys on metrics options and events', () => {
+    const options: Record<PropertyKey, unknown> = { engagementThreshold: 0.5 };
+    options[Symbol('extra')] = true;
+    expect(() => new SessionMetrics(options as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    const event: Record<PropertyKey, unknown> = { kind: 'zone-unlocked', zone: 'z' };
+    event[Symbol('extra')] = 1;
+    expect(() => metrics.onEvent(event as never)).toThrow(/unknown key "Symbol\(extra\)"/);
+    expect(metrics.snapshot()).toEqual(before);
+    metrics.onEvent({ kind: 'zone-unlocked', zone: 'z' });
+    expect(metrics.snapshot().eventLog).toHaveLength(1);
+  });
+
   it('noteUserEdit 无 pending（竞态/宿主缺序）：仍计 zone 级编辑与交互，不归属任何提案', () => {
     const metrics = new SessionMetrics();
     metrics.noteUserEdit('z');

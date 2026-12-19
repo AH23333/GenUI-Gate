@@ -232,9 +232,9 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
     throw new RangeError('SessionMetrics options must be an object');
   }
   if (isArray) throw new RangeError('SessionMetrics options must be an object');
-  let ownKeys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    ownKeys = Object.getOwnPropertyNames(options);
+    ownKeys = Reflect.ownKeys(options);
   } catch {
     throw new RangeError('SessionMetrics options keys are not readable');
   }
@@ -247,8 +247,8 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
   for (const key of ownKeys) {
     // A misspelled option key (engagementTreshold) used to fall back to the
     // default threshold without warning, silently skewing health verdicts.
-    if (!knownKeys.includes(key)) {
-      throw new RangeError(`SessionMetrics options has unknown key "${key}" (known: ${knownKeys.join(', ')})`);
+    if (typeof key !== 'string' || !knownKeys.includes(key)) {
+      throw new RangeError(`SessionMetrics options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
     }
   }
   const read = (key: string, fallback: number): number => {
@@ -304,14 +304,17 @@ function snapshotEvent(value: unknown): SessionEvent {
     throw new RangeError('event must be an object');
   }
   if (isArray) throw new RangeError('event must be an object');
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(value);
+    keys = Reflect.ownKeys(value);
   } catch {
     throw new RangeError('event keys are not readable');
   }
   const copy: Record<string, unknown> = {};
   for (const key of keys) {
+    if (typeof key !== 'string') {
+      throw new RangeError(`event has unknown key "${String(key)}"`);
+    }
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(value, key);
