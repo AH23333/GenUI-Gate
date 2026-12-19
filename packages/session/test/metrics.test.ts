@@ -790,6 +790,23 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot()).toEqual(before);
   });
 
+  it('rejects non-positive seq and committedSeq event fields before mutating state', () => {
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    const invalid: unknown[] = [
+      { kind: 'staged', zone: 'z', proposalId: 'p1', seq: 0, verdict: 'pass' },
+      { kind: 'staged', zone: 'z', proposalId: 'p1', seq: -1, verdict: 'pass' },
+      { kind: 'stage-denied', zone: 'z', reason: 'blocked', seq: 0 },
+      { kind: 'staged-aborted', zone: 'z', proposalId: 'p1', seq: -2, reason: 'user-abort' },
+      { kind: 'committed', zone: 'z', proposalId: 'p1', committedSeq: 0, supersededId: null, userConfirmed: true },
+      { kind: 'committed', zone: 'z', proposalId: 'p1', committedSeq: -3, supersededId: null, userConfirmed: true },
+    ];
+    for (const event of invalid) {
+      expect(() => metrics.onEvent(event as SessionEvent)).toThrow(RangeError);
+    }
+    expect(metrics.snapshot()).toEqual(before);
+  });
+
   it('rejects events with unknown keys instead of logging arbitrary payloads', () => {
     const metrics = new SessionMetrics();
     const before = metrics.snapshot();

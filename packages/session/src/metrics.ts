@@ -358,7 +358,8 @@ function assertEventNullableString(name: string, value: unknown): void {
 
 function assertEventInteger(name: string, value: unknown, min = Number.MIN_SAFE_INTEGER): void {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {
-    throw new RangeError(`event.${name} must be a${min === 0 ? ' non-negative' : 'n'} integer`);
+    const kind = min === 1 ? 'a positive' : min === 0 ? 'a non-negative' : 'an';
+    throw new RangeError(`event.${name} must be ${kind} integer`);
   }
 }
 
@@ -421,25 +422,25 @@ export class SessionMetrics {
     switch (event.kind) {
       case 'staged':
         assertEventString('proposalId', event.proposalId);
-        assertEventInteger('seq', event.seq);
+        assertEventInteger('seq', event.seq, 1);
         if (!VERDICT_ACTIONS.includes(event.verdict)) {
           throw new RangeError(`event.verdict must be a VerdictAction, got ${describeInvalidValue(event.verdict)}`);
         }
         break;
       case 'stage-denied':
-        assertEventInteger('seq', event.seq);
+        assertEventInteger('seq', event.seq, 1);
         if (event.reason !== 'blocked' && event.reason !== 'user-lock') {
           throw new RangeError(`event.reason must be "blocked" or "user-lock", got ${describeInvalidValue(event.reason)}`);
         }
         break;
       case 'staged-aborted':
         assertEventString('proposalId', event.proposalId);
-        assertEventInteger('seq', event.seq);
+        assertEventInteger('seq', event.seq, 1);
         assertEventReason('reason', event.reason, ['superseded-by-newer', 'zone-locked', 'user-abort']);
         break;
       case 'committed':
         assertEventString('proposalId', event.proposalId);
-        assertEventInteger('committedSeq', event.committedSeq);
+        assertEventInteger('committedSeq', event.committedSeq, 1);
         assertEventNullableString('supersededId', event.supersededId);
         if (typeof event.userConfirmed !== 'boolean') {
           throw new RangeError('event.userConfirmed must be a boolean');
