@@ -91,6 +91,24 @@ function readSlotsRecord(node: object): Record<string, unknown> | null {
   return read.value as Record<string, unknown>;
 }
 
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 function copyDataArray(value: object, length: number): unknown[] | null {
   const out = new Array<unknown>(length);
   for (let i = 0; i < length; i++) {
@@ -230,6 +248,7 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Appli
   ) {
     return null;
   }
+  if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) return null;
   if (seg.index >= lengthRead.value) return null;
   const childRead = readOwnField(children as object, String(seg.index));
   if (!childRead.ok || !childRead.present) return null;

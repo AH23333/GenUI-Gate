@@ -413,6 +413,25 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('degrades fixes whose slot children array carries extra own properties', () => {
+    const named = [makeNode('t1', 'Text', { text: 'hello' }, {})];
+    Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });
+    const namedIr = makeNode('r', 'Row', {}, { content: named });
+    const namedResult = applyFixes(namedIr, [request({ nodePath: '<root>/slots.content[0]' })], FIXERS);
+    expect(namedResult.applied).toBe(0);
+    expect(namedResult.ir).toBe(namedIr);
+    expect(namedResult.trace).toHaveLength(1);
+    expect(namedResult.trace[0]).toMatchObject({ action: 'block', nodePath: '<root>/slots.content[0]' });
+
+    const symbolic = [makeNode('t1', 'Text', { text: 'hello' }, {})] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    const symbolIr = makeNode('r', 'Row', {}, { content: symbolic as unknown as IRNode[] });
+    const symbolResult = applyFixes(symbolIr, [request({ nodePath: '<root>/slots.content[0]' })], FIXERS);
+    expect(symbolResult.applied).toBe(0);
+    expect(symbolResult.ir).toBe(symbolIr);
+    expect(symbolResult.trace[0]).toMatchObject({ action: 'block' });
+  });
+
   it('degrades hostile fix requests and fixer maps without running getters', () => {
     let reads = 0;
     const hostileFixers: Record<string, unknown> = {};
