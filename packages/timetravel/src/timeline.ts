@@ -159,6 +159,20 @@ function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
   } catch {
     return { flagged, shadow };
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(rawTrace as object);
+  } catch {
+    return { flagged, shadow };
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    return { flagged, shadow };
+  }
   for (let i = 0; i < length; i++) {
     let entry: unknown;
     try {

@@ -205,6 +205,30 @@ describe('buildTimeline', () => {
     expect(entryReads).toBe(0);
   });
 
+  it('ignores trace arrays carrying extra own named or symbol properties', () => {
+    const named = [{ action: 'block', shadowAction: 'block' }] as unknown as Record<PropertyKey, unknown>;
+    Object.defineProperty(named, 'extra', { value: true, enumerable: false });
+    const symbolic = [{ action: 'block', shadowAction: 'block' }] as unknown as Record<PropertyKey, unknown>;
+    symbolic[Symbol('extra')] = true;
+    for (const trace of [named, symbolic]) {
+      const timeline = buildTimeline([
+        {
+          id: 'p-extra',
+          zone: ZONE,
+          seq: 1,
+          committedSeq: 2,
+          verdict: 'pass',
+          irPrime: T1,
+          irPrimeHash: specHash(T1),
+          trace: trace as unknown as GateResult['trace'],
+          focusHint: null,
+        } as unknown as CommittedProposal,
+      ]);
+      expect(timeline.tampered).toBe(false);
+      expect(timeline.entries[0]).toMatchObject({ flaggedTrace: 0, shadowTrace: 0 });
+    }
+  });
+
   it('reads history arrays via descriptors without invoking index or length getters', () => {
     let indexReads = 0;
     const valid = commitAll([T1]);
