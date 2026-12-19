@@ -460,6 +460,19 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(files).toEqual({});
   });
 
+  it('rejects symbol own request keys in captureSpecimen and captureSpecimenId', () => {
+    const { io, files } = makeIo();
+    const request = { ...makeRequest() } as Record<PropertyKey, unknown>;
+    request[Symbol('extra')] = 'hidden';
+    expect(() => captureSpecimen(io, ROOTS, request as unknown as CaptureRequest)).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+    expect(() =>
+      captureSpecimenId(request as unknown as Pick<CaptureRequest, 'file' | 'group'>),
+    ).toThrow(/unknown key "Symbol\(extra\)"/);
+    expect(files).toEqual({});
+  });
+
   it('rejects unknown keys in captureSpecimenId instead of silently dropping a misspelled group', () => {
     // "grop" used to be ignored: callers comparing ids saw an ungrouped slug
     // while the request carried a group name.

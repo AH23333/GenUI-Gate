@@ -84,15 +84,15 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   }
   // Checked after the descriptor reads so a revoked proxy still reports the
   // own-data-property error the request contract promises.
-  let requestKeys: string[];
+  let requestKeys: (string | symbol)[];
   try {
-    requestKeys = Object.getOwnPropertyNames(request);
+    requestKeys = Reflect.ownKeys(request);
   } catch {
     throw new Error('capture: request must be an object');
   }
   for (const key of requestKeys) {
-    if (!(CAPTURE_REQUEST_KEYS as readonly string[]).includes(key)) {
-      throw new Error(`capture: request has unknown key "${key}" (known: ${CAPTURE_REQUEST_KEYS.join(', ')})`);
+    if (typeof key !== 'string' || !(CAPTURE_REQUEST_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`capture: request has unknown key "${String(key)}" (known: ${CAPTURE_REQUEST_KEYS.join(', ')})`);
     }
   }
   if (!FILE_RE.test(file)) {
@@ -265,9 +265,9 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
   const capturedAt = readOwnDataField(request, 'capturedAt', true);
   // Checked after the descriptor reads so a revoked proxy still reports the
   // own-data-property error the request contract promises.
-  let requestKeys: string[];
+  let requestKeys: (string | symbol)[];
   try {
-    requestKeys = Object.getOwnPropertyNames(request);
+    requestKeys = Reflect.ownKeys(request);
   } catch {
     throw new Error('capture: request must be an object');
   }
@@ -275,8 +275,11 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
   for (const key of requestKeys) {
     // A misspelled request key ("capturedat", "licence") used to be ignored:
     // the specimen was written without provenance the host believed it passed.
-    if (!knownRequestKeys.includes(key as (typeof CAPTURE_REQUEST_KEYS)[number])) {
-      throw new Error(`capture: request has unknown key "${key}" (known: ${knownRequestKeys.join(', ')})`);
+    if (
+      typeof key !== 'string' ||
+      !knownRequestKeys.includes(key as (typeof CAPTURE_REQUEST_KEYS)[number])
+    ) {
+      throw new Error(`capture: request has unknown key "${String(key)}" (known: ${knownRequestKeys.join(', ')})`);
     }
   }
   return {
