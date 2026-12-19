@@ -293,14 +293,24 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
     const props = propsRead.value;
     const slots = slotsRead.value;
 
-    let propKeys: string[];
+    let propKeys: (string | symbol)[];
     try {
-      propKeys = Object.getOwnPropertyNames(props);
+      propKeys = Reflect.ownKeys(props);
     } catch {
       pushUnreadable(violations, path, `node props keys at ${path} are not readable`);
       continue;
     }
     for (const key of propKeys) {
+      if (typeof key !== 'string') {
+        violations.push({
+          ruleId: 'limits.prop-size',
+          severity: 'critical',
+          action: 'block',
+          nodePath: `${path}.props.${String(key)}`,
+          message: `prop "${String(key)}" is over scan budget, exceeds limit ${resolved.maxPropBytes}`,
+        });
+        continue;
+      }
       const read = readOwnDataField(props, key);
       if (read.kind !== 'data') {
         violations.push({
@@ -324,9 +334,9 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       }
     }
 
-    let slotNames: string[];
+    let slotNames: (string | symbol)[];
     try {
-      slotNames = Object.getOwnPropertyNames(slots);
+      slotNames = Reflect.ownKeys(slots);
     } catch {
       pushUnreadable(violations, path, `node slots keys at ${path} are not readable`);
       continue;
@@ -334,6 +344,14 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
     let childCount = 0;
     const resolvedSlots: Array<{ readonly name: string; readonly children: unknown; readonly length: number }> = [];
     for (const slotName of slotNames) {
+      if (typeof slotName !== 'string') {
+        pushUnreadable(
+          violations,
+          `${path}/slots.${String(slotName)}`,
+          'slot name must be a string (symbol keys are not allowed)',
+        );
+        continue;
+      }
       const slotRead = readOwnDataField(slots, slotName);
       if (slotRead.kind !== 'data') {
         pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not an own data property`);

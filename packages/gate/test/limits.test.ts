@@ -454,4 +454,36 @@ describe('checkLimits', () => {
     const slotViolations = checkLimits(slotIr, DEFAULT_LIMITS);
     expect(slotViolations.some((v) => v.ruleId === 'limits.children-count')).toBe(true);
   });
+
+  it('fails closed on symbol prop and slot keys', () => {
+    const props: Record<PropertyKey, JsonValue> = {};
+    props[Symbol('extra')] = 'x'.repeat(DEFAULT_LIMITS.maxPropBytes + 1);
+    const propViolations = checkLimits(
+      { id: 'root', type: 'Text', props: props as unknown as Record<string, JsonValue>, slots: {} } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(
+      propViolations.some(
+        (v) =>
+          v.ruleId === 'limits.prop-size' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>.props.Symbol(extra)',
+      ),
+    ).toBe(true);
+
+    const slots: Record<PropertyKey, IRNode[]> = { default: [leaf('child')] };
+    slots[Symbol('extra')] = [leaf('hidden')];
+    const slotViolations = checkLimits(
+      { id: 'root', type: 'Row', props: {}, slots: slots as unknown as Record<string, IRNode[]> } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(
+      slotViolations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.Symbol(extra)',
+      ),
+    ).toBe(true);
+  });
 });
