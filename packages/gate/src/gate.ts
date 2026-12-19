@@ -272,12 +272,19 @@ function validateTraceEntrySnapshot(record: Record<string, unknown>, label: stri
   if (!ACTION_VALUES.includes(record.action as VerdictAction)) {
     return `${label}.action must be a valid VerdictAction`;
   }
-  if (
-    Object.hasOwn(record, 'shadowAction') &&
-    record.shadowAction !== undefined &&
-    !ACTION_VALUES.includes(record.shadowAction as VerdictAction)
+  const hasShadowAction =
+    Object.hasOwn(record, 'shadowAction') && record.shadowAction !== undefined;
+  if (hasShadowAction) {
+    if (!ACTION_VALUES.includes(record.shadowAction as VerdictAction)) {
+      return `${label}.shadowAction must be a valid VerdictAction`;
+    }
+    if (record.action !== 'pass') {
+      return `${label}.shadowAction is only valid on pass entries`;
+    }
+  } else if (
+    !isValidVerdictCombo(record.severity as Severity, record.action as VerdictAction)
   ) {
-    return `${label}.shadowAction must be a valid VerdictAction`;
+    return `${label}.severity/action combination is not legal`;
   }
   // `before`/`after` are part of the TraceEntry JSON contract (v2 §6.3): a function,
   // NaN or Date smuggled in by a host evaluator would make the gate trace

@@ -402,6 +402,43 @@ describe('hostile policy evaluation results', () => {
     }
   });
 
+  it('rejects policy trace entries that violate severity/action legality or shadow pairing', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const badEntries: unknown[] = [
+      { ...validEntry, severity: 'info', action: 'block' },
+      { ...validEntry, severity: 'critical', action: 'pass' },
+      { ...validEntry, severity: 'error', action: 'pass' },
+      { ...validEntry, action: 'block', shadowAction: 'transform' },
+      { ...validEntry, severity: 'error', action: 'transform', shadowAction: 'block' },
+    ];
+    for (const entry of badEntries) {
+      const result = gate(tree(), {
+        policy: () => ({ entries: [entry as never], fixRequests: [] }),
+      });
+      expect(result.verdict).toBe('block');
+      expect(result.trace).toHaveLength(1);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'policy.unreadable-result',
+        severity: 'critical',
+        action: 'block',
+      });
+    }
+    const legalShadow = gate(tree(), {
+      policy: () => ({
+        entries: [{ ...validEntry, severity: 'error', action: 'pass', shadowAction: 'block' }],
+        fixRequests: [],
+      }),
+    });
+    expect(legalShadow.verdict).toBe('pass');
+    expect(legalShadow.trace[0]).toMatchObject({ shadowAction: 'block', severity: 'error', action: 'pass' });
+  });
+
   it('rejects unknown keys and array records in policy evaluation results', () => {
     const validEntry = {
       ruleId: 'policy.test',
