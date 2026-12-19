@@ -259,16 +259,28 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
       );
     }
   }
+  const surfaceId = stringField(value, 'surfaceId', label);
+  const deleted = booleanField(value, 'deleted', label);
+  const componentCount = numberField(value, 'componentCount', label);
+  const maxDepth = numberField(value, 'maxDepth', label);
+  const verdict = stringField(value, 'verdict', label) as SurfaceAudit['verdict'];
+  const blocked = booleanField(value, 'blocked', label);
+  const expectedBlocked = !deleted && (irHash === undefined || verdict === 'block');
+  if (blocked !== expectedBlocked) {
+    throw new RangeError(
+      `${label}.blocked (${blocked}) must match live/IR/verdict state (deleted=${deleted}, irHash=${irHash === undefined ? 'absent' : 'present'}, verdict=${verdict})`,
+    );
+  }
   return {
-    surfaceId: stringField(value, 'surfaceId', label),
+    surfaceId,
     ...(catalogId !== undefined ? { catalogId } : {}),
-    deleted: booleanField(value, 'deleted', label),
-    componentCount: numberField(value, 'componentCount', label),
+    deleted,
+    componentCount,
     ...(irHash !== undefined ? { irHash } : {}),
     nodeCount,
-    maxDepth: numberField(value, 'maxDepth', label),
-    verdict: stringField(value, 'verdict', label) as SurfaceAudit['verdict'],
-    blocked: booleanField(value, 'blocked', label),
+    maxDepth,
+    verdict,
+    blocked,
     ruleHits: arrayField(value, 'ruleHits', label).map((hit, index) =>
       snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
     ),

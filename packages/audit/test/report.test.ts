@@ -347,6 +347,34 @@ describe('audit report numeric validation', () => {
       expect(() => renderJson(overSubtotal)).toThrow(/a11y/);
     }
   });
+
+  it('rejects surface blocked flags that contradict live/IR/verdict state', () => {
+    const base = passingReport();
+    const surface = base.surfaces[0]!;
+    expect(surface.deleted).toBe(false);
+    expect(surface.irHash).toBeDefined();
+    expect(surface.blocked).toBe(false);
+    const clone = (): AuditReport => JSON.parse(JSON.stringify(base)) as AuditReport;
+    const blockVerdictUnflagged = clone();
+    blockVerdictUnflagged.surfaces[0]!.verdict = 'block';
+    expect(() => renderJson(blockVerdictUnflagged)).toThrow(/blocked/);
+    expect(() => renderText(blockVerdictUnflagged)).toThrow(/blocked/);
+    expect(() => renderHtml(blockVerdictUnflagged)).toThrow(/blocked/);
+    expect(() => renderGithub(blockVerdictUnflagged, 'spec.json')).toThrow(/blocked/);
+    const missingIrUnflagged = clone();
+    delete missingIrUnflagged.surfaces[0]!.irHash;
+    expect(() => renderJson(missingIrUnflagged)).toThrow(/blocked/);
+    const flaggedPassing = clone();
+    flaggedPassing.surfaces[0]!.blocked = true;
+    flaggedPassing.blockedSurfaceCount = 1;
+    expect(() => renderJson(flaggedPassing)).toThrow(/blocked/);
+    const deletedFlagged = clone();
+    deletedFlagged.surfaces[0]!.deleted = true;
+    deletedFlagged.surfaces[0]!.blocked = true;
+    deletedFlagged.liveSurfaceCount = 0;
+    deletedFlagged.blockedSurfaceCount = 0;
+    expect(() => renderJson(deletedFlagged)).toThrow(/blocked/);
+  });
 });
 
 describe('audit report key validation', () => {
