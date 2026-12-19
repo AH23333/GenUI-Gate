@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { aggregate, gate, type GateOptions } from '../src/gate';
 import type { Budgets } from '../src/budget';
+import { DEFAULT_LIMITS } from '../src/limits';
 import type { Limits } from '../src/limits';
 import type { TraceEntry } from '../src/types';
 
@@ -380,6 +381,45 @@ describe('gate hostile IR descriptors', () => {
     expect(symbolResult.verdict).toBe('block');
     expect(symbolResult.trace).toHaveLength(1);
     expect(symbolResult.trace[0]!.message).toContain('slot children carry extra properties');
+  });
+
+  it('bounds cycle preflight on shared DAGs by maxNodes', () => {
+    let slotReads = 0;
+    const countNode = (value: Record<string, unknown>): IRNode =>
+      new Proxy(value, {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'slots') slotReads += 1;
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      }) as unknown as IRNode;
+
+    let shared = countNode({ id: 'leaf', type: 'Text', props: {}, slots: {} });
+    for (let depth = 0; depth < 16; depth++) {
+      shared = countNode({
+        id: `n${depth}`,
+        type: 'Column',
+        props: {},
+        slots: { default: [shared, shared] },
+      });
+    }
+    const rawRoot: Record<string, unknown> = {
+      id: 'root',
+      type: 'Column',
+      slots: { default: [shared, shared] },
+    };
+    Object.defineProperty(rawRoot, 'props', { get: () => { throw new Error('must not run'); } });
+
+    const result = gate(countNode(rawRoot), {
+      limits: { ...DEFAULT_LIMITS, maxNodes: 8 },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.trace[0]).toMatchObject({
+      ruleId: 'limits.node-count',
+      severity: 'critical',
+      action: 'block',
+    });
+    expect(slotReads).toBeLessThanOrEqual(9);
   });
 });
 

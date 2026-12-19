@@ -425,11 +425,16 @@ function unreadablePolicyTrace(detail: string): TraceEntry {
 interface SlotCycleResult {
   cyclePath: string | null;
   unreadable: { path: string; message: string } | null;
+  nodeLimitExceeded?: { path: string; count: number };
 }
 
-function findSlotCycle(root: IRNode): SlotCycleResult {
+function findSlotCycle(root: IRNode, maxNodes: number): SlotCycleResult {
   const onPath = new Set<IRNode>();
   const stack: CycleFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
+  // Shared DAG nodes expand once per reference in later stages. Bound this
+  // preflight's scheduled occurrences so it cannot outrun the configured gate
+  // node limit before checkLimits gets a chance to reject the tree.
+  let scheduledNodeCount = 1;
   while (stack.length > 0) {
     const frame = stack.pop()!;
     if (frame.kind === 'exit') {
@@ -437,6 +442,13 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
       continue;
     }
     const { node, path } = frame;
+    if (scheduledNodeCount > maxNodes) {
+      return {
+        cyclePath: null,
+        unreadable: null,
+        nodeLimitExceeded: { path, count: scheduledNodeCount },
+      };
+    }
     if (node === null || typeof node !== 'object') {
       return {
         cyclePath: null,
@@ -532,6 +544,14 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
       }
       for (let j = lengthRead.value - 1; j >= 0; j--) {
         const childPath = `${path}/slots.${slotName}[${j}]`;
+        if (scheduledNodeCount >= maxNodes) {
+          return {
+            cyclePath: null,
+            unreadable: null,
+            nodeLimitExceeded: { path: childPath, count: scheduledNodeCount + 1 },
+          };
+        }
+        scheduledNodeCount += 1;
         const childRead = readOwnField(children as object, String(j));
         if (!childRead.ok || !childRead.present) {
           return {
@@ -591,7 +611,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, limitsOption as Partial<Limits> | undefined, 'limits');
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, budgetOption as Partial<Budgets> | undefined, 'budget');
   assertLimitsAndBudgets(limits, budgets);
-  const slotCheck = findSlotCycle(ir);
+  const slotCheck = findSlotCycle(ir, limits.maxNodes);
   if (slotCheck.unreadable !== null) {
     return {
       ir,
@@ -603,6 +623,22 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           action: 'block',
           nodePath: slotCheck.unreadable.path,
           message: slotCheck.unreadable.message,
+        },
+      ],
+    };
+  }
+  if (slotCheck.nodeLimitExceeded !== undefined) {
+    const { path, count } = slotCheck.nodeLimitExceeded;
+    return {
+      ir,
+      verdict: 'block',
+      trace: [
+        {
+          ruleId: 'limits.node-count',
+          severity: 'critical',
+          action: 'block',
+          nodePath: path,
+          message: `node count ${count} exceeds limit ${limits.maxNodes}`,
         },
       ],
     };
