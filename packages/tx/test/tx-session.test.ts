@@ -597,6 +597,21 @@ describe('TxSession.stageBatch（切片 3：all-or-nothing）', () => {
     expect(session.getStaged()).toBeNull();
   });
 
+  it('stageBatch rejects action arrays carrying extra named or symbol properties', () => {
+    const session = new TxSession();
+    for (const enumerable of [true, false]) {
+      const actions = [makeAction({ kind: 'a' }).action];
+      Object.defineProperty(actions, 'extra', { value: 'ignored', enumerable, configurable: true });
+      expect(() => session.stageBatch(actions)).toThrow(RangeError);
+    }
+    const symbolActions = [makeAction({ kind: 'a' }).action];
+    (symbolActions as unknown as Record<symbol, string>)[Symbol('extra')] = 'ignored';
+    expect(() => session.stageBatch(symbolActions)).toThrow(RangeError);
+    expect(session.getLedger().length).toBe(0);
+    expect(session.getStaged()).toBeNull();
+    expect(session.stageBatch([makeAction({ kind: 'ok' }).action]).status).toBe('staged');
+  });
+
   it('locked → denied-locked 带 actionCount；lock 顶替 staged 批', () => {
     const session = new TxSession();
     const staged = session.stageBatch([

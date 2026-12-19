@@ -330,6 +330,20 @@ function snapshotActionList(actions: unknown): TxAction[] {
     if (error instanceof RangeError) throw error;
     throw new RangeError('stageBatch requires at least one action');
   }
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(actions as object);
+  } catch {
+    throw new RangeError('stageBatch actions are not readable');
+  }
+  for (const key of ownKeys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    throw new RangeError('stageBatch actions must not carry extra properties');
+  }
   if (length === 0) throw new RangeError('stageBatch requires at least one action');
   const list: TxAction[] = [];
   for (let i = 0; i < length; i++) {
