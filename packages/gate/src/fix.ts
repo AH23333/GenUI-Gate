@@ -291,6 +291,22 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
   ) {
     return null;
   }
+  let arrayKeys: (string | symbol)[];
+  try {
+    arrayKeys = Reflect.ownKeys(raw as object);
+  } catch {
+    return null;
+  }
+  for (const key of arrayKeys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
+        continue;
+      }
+    }
+    return null;
+  }
   const requests: FixRequest[] = [];
   for (let i = 0; i < lengthRead.value; i++) {
     const itemRead = readOwnField(raw as object, String(i));

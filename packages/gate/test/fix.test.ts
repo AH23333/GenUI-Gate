@@ -492,6 +492,33 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('degrades fix request arrays carrying extra own named or symbol properties', () => {
+    const decorate = (array: FixRequest[], kind: 'named' | 'symbol', enumerable = true): void => {
+      if (kind === 'named') {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      } else {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      }
+    };
+    for (const kind of ['named', 'symbol'] as const) {
+      for (const enumerable of kind === 'named' ? [true, false] : [true]) {
+        const requests = [request({ nodePath: '<root>', fixer: 'ensureLabel' })];
+        decorate(requests, kind, enumerable);
+        const result = applyFixes(root, requests, FIXERS);
+        expect(result.applied).toBe(0);
+        expect(result.ir).toBe(root);
+        expect(result.trace).toEqual([
+          expect.objectContaining({
+            ruleId: 'fix.unreadable-request',
+            severity: 'error',
+            action: 'block',
+          }),
+        ]);
+      }
+    }
+    expect(applyFixes(root, [request({ nodePath: '<root>', fixer: 'ensureLabel' })], FIXERS).applied).toBe(1);
+  });
+
   it('rejects request fields with invalid types instead of throwing or emitting invalid traces', () => {
     const valid = request({ nodePath: '<root>' });
     const invalid: unknown[] = [
