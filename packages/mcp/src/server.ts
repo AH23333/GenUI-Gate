@@ -226,14 +226,17 @@ function isJsonObject(value: unknown): value is JsonObject {
 
 function snapshotJsonRecord(value: unknown): JsonObject | null {
   if (!isJsonObject(value)) return null;
-  let names: string[];
+  let names: (string | symbol)[];
   try {
-    names = Object.getOwnPropertyNames(value);
+    names = Reflect.ownKeys(value);
   } catch {
     return null;
   }
   const record: JsonObject = {};
   for (const key of names) {
+    // JSON object keys are strings: symbol-keyed params/arguments cannot be
+    // serialized and must fail closed instead of being silently dropped.
+    if (typeof key !== 'string') return null;
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(value, key);

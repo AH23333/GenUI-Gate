@@ -211,6 +211,30 @@ describe('handleMcpLine: other methods', () => {
     ).toBe(-32602);
   });
 
+  it('rejects params and tool arguments carrying symbol own keys', () => {
+    const params: Record<PropertyKey, unknown> = {
+      name: 'genui_hello',
+      arguments: { protocolVersions: ['0.1'] },
+    };
+    params[Symbol('extra')] = true;
+    const paramsError = expectError(
+      handleMcpMessage({ jsonrpc: '2.0', id: 19, method: 'tools/call', params }, stubDeps),
+    );
+    expect(paramsError.error.code).toBe(-32600);
+    expect(paramsError.error.message).toContain('params');
+
+    const args: Record<PropertyKey, unknown> = { protocolVersions: ['0.1'] };
+    args[Symbol('extra')] = true;
+    const argsError = expectError(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'genui_hello', arguments: args } },
+        stubDeps,
+      ),
+    );
+    expect(argsError.error.code).toBe(-32602);
+    expect(argsError.error.message).toContain('arguments');
+  });
+
   it('rejects sparse protocolVersions arrays instead of negotiating past holes', () => {
     const sparse: unknown[] = [];
     sparse[1] = '0.1';
