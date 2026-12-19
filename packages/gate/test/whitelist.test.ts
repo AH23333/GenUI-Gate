@@ -196,6 +196,24 @@ describe('checkWhitelist', () => {
     ).toEqual([]);
   });
 
+  it('fails closed on slots carrying symbol own keys', () => {
+    const slots: Record<PropertyKey, IRNode[]> = { default: [leaf('child', 'Text')] };
+    slots[Symbol('extra')] = [leaf('hidden', 'Spinner')];
+    const violations = checkWhitelist(
+      { id: 'root', type: 'Text', props: {}, slots: slots as unknown as Record<string, IRNode[]> } as IRNode,
+      catalog,
+    );
+    expect(
+      violations.some(
+        (v) =>
+          v.ruleId === 'limits.unreadable-node' &&
+          v.action === 'block' &&
+          v.nodePath === '<root>/slots.Symbol(extra)' &&
+          /symbol/.test(v.message),
+      ),
+    ).toBe(true);
+  });
+
   it('rejects array and non-plain slots records as unreadable instead of whitelisting', () => {
     class SlotsRecord {
       default = [leaf('t', 'Text')];
