@@ -310,6 +310,25 @@ describe('checkLimits', () => {
     expect(revokedViolations.some((v) => v.action === 'block')).toBe(true);
   });
 
+  it('fails closed on slot children arrays carrying extra own properties', () => {
+    const extraNamed: IRNode[] = [leaf('a')];
+    Object.defineProperty(extraNamed, 'extra', { value: 'hidden', enumerable: false });
+    const namedViolations = checkLimits(
+      { id: 'e1', type: 'Column', props: {}, slots: { default: extraNamed } } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(namedViolations.some((v) => v.action === 'block' && /extra/.test(v.message))).toBe(true);
+
+    const extraSymbol = [leaf('b')] as unknown as Record<PropertyKey, unknown>;
+    extraSymbol[Symbol('extra')] = true;
+    const symbolViolations = checkLimits(
+      { id: 'e2', type: 'Column', props: {}, slots: { default: extraSymbol as unknown as IRNode[] } } as IRNode,
+      DEFAULT_LIMITS,
+    );
+    expect(symbolViolations.some((v) => v.action === 'block' && /extra/.test(v.message))).toBe(true);
+    expect(checkLimits(wide(1), DEFAULT_LIMITS)).toEqual([]);
+  });
+
   it('rejects invalid or accessor limit values before traversing nodes', () => {
     const ir = wide(65);
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '10', undefined]) {

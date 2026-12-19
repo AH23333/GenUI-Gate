@@ -19,6 +19,24 @@ const PROP_SCAN_BUDGET = 100_000;
 
 const encoder = new TextEncoder();
 
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 /**
  * JSON-serialized size of a prop subtree. Counts string bytes (UTF-8) *and*
  * object keys and non-string scalars: keys and digit strings are attacker-
@@ -336,6 +354,10 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
         lengthRead.value < 0
       ) {
         pushUnreadable(violations, path, `slot "${slotName}" length at ${path} is not readable`);
+        continue;
+      }
+      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+        pushUnreadable(violations, path, `slot "${slotName}" at ${path} carries extra properties`);
         continue;
       }
       childCount += lengthRead.value;
