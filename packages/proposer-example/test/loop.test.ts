@@ -310,7 +310,7 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
 });
 
 describe('stage 异常单帧隔离', () => {
-  it('hostile non-Error thrown by evaluate is quarantined without coercion', () => {
+  it('hostile non-Error thrown by policy evaluation becomes a block without coercion', () => {
     let reads = 0;
     const hostile = {
       toString() {
@@ -334,7 +334,7 @@ describe('stage 异常单帧隔离', () => {
       },
     });
     const state = loop.propose(CREATE);
-    expect(state.denied).toEqual({ reason: 'gate-error', message: 'frame evaluation failed: <object>' });
+    expect(state.denied).toEqual({ reason: 'blocked', message: 'proposal blocked by gate' });
     expect(state.staged).toBeNull();
     expect(state.applied).toBeNull();
     expect(state.queueFrames).toBe(0);

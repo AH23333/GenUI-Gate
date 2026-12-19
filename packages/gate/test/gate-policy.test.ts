@@ -408,6 +408,27 @@ describe('hostile policy evaluation results', () => {
     expect(reads).toBe(0);
   });
 
+  it('fails closed when a policy evaluator throws', () => {
+    const ir = tree();
+    const result = gate(ir, {
+      policy: () => {
+        throw new Error('policy boom');
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace).toEqual([
+      {
+        ruleId: 'policy.unreadable-result',
+        severity: 'critical',
+        action: 'block',
+        nodePath: '<root>',
+        message: 'policy evaluation result is unreadable (policy evaluator threw an exception)',
+      },
+    ]);
+  });
+
   it('rejects wrong-typed fields and invalid enums in policy entries and fix requests', () => {
     const validEntry = {
       ruleId: 'policy.test',

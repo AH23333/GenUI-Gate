@@ -406,6 +406,14 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
   return { ok: true, value: { entries, fixRequests } };
 }
 
+function evaluatePolicySnapshot(evaluate: PolicyEvaluator, ir: IRNode): SnapshotResult<PolicyEvaluation> {
+  try {
+    return snapshotPolicyEvaluation(evaluate(ir));
+  } catch {
+    return { ok: false, detail: 'policy evaluator threw an exception' };
+  }
+}
+
 function unreadablePolicyTrace(detail: string): TraceEntry {
   return {
     ruleId: 'policy.unreadable-result',
@@ -497,7 +505,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   let workingIr = ir;
   if (policyOption !== undefined) {
     const evaluate = policyOption as PolicyEvaluator;
-    const evaluationSnapshot = snapshotPolicyEvaluation(evaluate(ir));
+    const evaluationSnapshot = evaluatePolicySnapshot(evaluate, ir);
     if (!evaluationSnapshot.ok) {
       trace.push(unreadablePolicyTrace(evaluationSnapshot.detail));
       return { ir: workingIr, verdict: 'block', trace };
@@ -560,7 +568,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       // 不完备修复的效果不得进入返回 IR（否则下一遍 gate 的规则判定漂移，违反 §15.0），
       // 故剔除后以剩余请求重跑 applyFixes；保留请求的完备性已由本次复检验证
       // （fixer 为节点级纯函数，剔除其他修复不影响保留节点的规则判定），不再二次复检。
-      const recheckSnapshot = snapshotPolicyEvaluation(evaluate(fixResult.ir));
+      const recheckSnapshot = evaluatePolicySnapshot(evaluate, fixResult.ir);
       if (!recheckSnapshot.ok) {
         trace.push(unreadablePolicyTrace(`recheck: ${recheckSnapshot.detail}`));
         return { ir: workingIr, verdict: 'block', trace };
