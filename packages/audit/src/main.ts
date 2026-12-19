@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { runCli } from './cli';
+import { MAX_INPUT_BYTES, runCli } from './cli';
+import { readBoundedUtf8File } from './file-io';
 
 function readVersion(): string {
   try {
@@ -17,13 +18,17 @@ const code = runCli(
   process.argv.slice(2),
   {
     size: (path) => statSync(path).size,
-    read: (path) => readFileSync(path, 'utf8'),
+    read: (path) => readBoundedUtf8File(path, MAX_INPUT_BYTES),
     write: (path, text, mode) => {
       if (mode === undefined) writeFileSync(path, text, 'utf8');
       else writeFileSync(path, text, { encoding: 'utf8', mode });
     },
     writeExclusive: (path, text, mode) => {
-      writeFileSync(path, text, { encoding: 'utf8', ...(mode !== undefined ? { mode } : {}), flag: 'wx' });
+      writeFileSync(path, text, {
+        encoding: 'utf8',
+        ...(mode !== undefined ? { mode } : {}),
+        flag: 'wx',
+      });
     },
     exists: (path) => existsSync(path),
     remove: (path) => {
