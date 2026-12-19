@@ -89,6 +89,38 @@ describe('gate with policy + fix wiring', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'limits.node-count' && entry.action === 'block')).toBe(true);
   });
 
+  it('rechecks schema and whitelist after a policy callback mutates props', () => {
+    const ir = makeNode('r', 'Text', {}, {});
+    const catalog = { Text: { propsSchema: { type: 'object', additionalProperties: false } } } as const;
+    const result = gate(ir, {
+      catalog,
+      policy: (current) => {
+        current.props = { injected: true };
+        return { entries: [], fixRequests: [] };
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.trace.some((entry) => entry.ruleId === 'schema.additionalProperties')).toBe(true);
+  });
+
+  it('does not return an IR produced by a fixer that violates limits', () => {
+    const ir = makeNode('r', 'Text', {}, {});
+    const result = gate(ir, {
+      policy: () => ({
+        entries: [],
+        fixRequests: [{ ruleId: 'bad-fix', severity: 'warn', nodePath: '<root>', fixer: 'bad', message: 'bad fix' }],
+      }),
+      fixers: {
+        bad: (node) => ({ node: { ...node, props: { bad: new Date() } } as never, before: null, after: null }),
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.prop-size')).toBe(true);
+  });
+
   it('applies a complete transform fixer and projects the fixed IR (v2 6.3)', () => {
     const result = gate(tree(), {
       policy: (ir) => policy(ir, { baseline: [unlabeledButtonRule] }),

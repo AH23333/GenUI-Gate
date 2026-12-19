@@ -423,6 +423,23 @@ const LIMITS_STOP_RULES = new Set([
   'limits.children-count',
 ]);
 
+function traceEntryKey(entry: TraceEntry): string {
+  return JSON.stringify([entry.ruleId, entry.severity, entry.action, entry.nodePath, entry.message, entry.shadowAction]);
+}
+
+function appendDistinctTrace(target: TraceEntry[], additions: readonly TraceEntry[]): number {
+  const seen = new Set(target.map(traceEntryKey));
+  let appended = 0;
+  for (const entry of additions) {
+    const key = traceEntryKey(entry);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    target.push(entry);
+    appended += 1;
+  }
+  return appended;
+}
+
 const GATE_OPTION_KEYS: readonly (keyof GateOptions)[] = ['limits', 'catalog', 'budget', 'policy', 'fixers'];
 
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
@@ -506,12 +523,38 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
     trace.push(...policyBudgetTrace);
+    let postPolicyCatalogTrace: TraceEntry[] = [];
+    if (catalogOption !== undefined) {
+      postPolicyCatalogTrace = [
+        ...checkSchema(ir, catalogOption as Catalog),
+        ...checkWhitelist(ir, catalogOption as Catalog),
+      ];
+      const newPostPolicyCatalogEntries = appendDistinctTrace(trace, postPolicyCatalogTrace);
+      if (newPostPolicyCatalogEntries > 0) {
+        return { ir: workingIr, verdict: 'block', trace };
+      }
+    }
     if (postPolicyLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
       return { ir: workingIr, verdict: 'block', trace };
     }
     if (evaluation.fixRequests.length > 0) {
       const fixers = (fixersOption ?? {}) as Readonly<Record<string, Fixer>>;
       const fixResult = applyFixes(workingIr, evaluation.fixRequests, fixers);
+      const postFixBudgetTrace: TraceEntry[] = [];
+      const postFixLimits = checkLimits(fixResult.ir, limits, createBudgetPropVisitor(budgets, postFixBudgetTrace));
+      const newPostFixLimitEntries = appendDistinctTrace(trace, postFixLimits);
+      const newPostFixBudgetEntries = appendDistinctTrace(trace, postFixBudgetTrace);
+      let postFixCatalogTrace: TraceEntry[] = [];
+      if (catalogOption !== undefined) {
+        postFixCatalogTrace = [
+          ...checkSchema(fixResult.ir, catalogOption as Catalog),
+          ...checkWhitelist(fixResult.ir, catalogOption as Catalog),
+        ];
+      }
+      const newPostFixCatalogEntries = catalogOption === undefined ? 0 : appendDistinctTrace(trace, postFixCatalogTrace);
+      if (newPostFixLimitEntries > 0 || newPostFixBudgetEntries > 0 || newPostFixCatalogEntries > 0) {
+        return { ir: workingIr, verdict: 'block', trace };
+      }
       // §6.4 完备性契约运行时复检：fix 后该规则不得再触发，仍触发则禁 transform
       // （降级 error+requireApproval，v2 §6.4「只能降级为 requireApproval/block」）。
       // 不完备修复的效果不得进入返回 IR（否则下一遍 gate 的规则判定漂移，违反 §15.0），
