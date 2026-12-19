@@ -444,6 +444,9 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       }
       expectedRuleIds.push(rulesDescriptor.value);
     }
+    if (new Set(expectedRuleIds).size !== expectedRuleIds.length) {
+      throw new RangeError(`bench: tasks[${i}].expectedRuleIds must not contain duplicate rule ids`);
+    }
     const id = stringField('id');
     if (!/^[A-Za-z0-9._-]+$/.test(id) || id === '.' || id === '..') {
       throw new RangeError(`bench: tasks[${i}].id must be a safe file-name segment`);

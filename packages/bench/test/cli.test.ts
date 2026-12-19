@@ -450,6 +450,19 @@ describe('genui-bench CLI multi-round submissions', () => {
     ).toThrow(`duplicate bench task id "${original.id}"`);
   });
 
+  it('rejects duplicate expectedRuleIds in CLI tasks before listing or self-testing them', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    const rule = original.expectedRuleIds[0]!;
+    const task = { ...original, expectedRuleIds: [rule, rule] };
+    expect(() => runBenchCli(['--list'], io, VERSION, [task])).toThrow(
+      /must not contain duplicate rule ids/,
+    );
+    expect(() => runBenchCli(['--self-test'], io, VERSION, [task])).toThrow(
+      /must not contain duplicate rule ids/,
+    );
+  });
+
   it('runs modes on the snapshotted io and tasks instead of the raw proxy objects', () => {
     const { io, captured } = makeIo();
     const task = CORPUS[0]!;
