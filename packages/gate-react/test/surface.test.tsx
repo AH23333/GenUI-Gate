@@ -425,4 +425,50 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     );
     expect(fallback.container.querySelector('[data-genui-fallback]')).not.toBeNull();
   });
+
+  it('rejects invalid staged verdict and denied reason enum values', () => {
+    const w = wired();
+    const catalog = makeCatalog(w.onClick);
+    const baseState = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeBridge = (state: unknown): SurfaceController => ({
+      subscribe: () => () => undefined,
+      getSnapshot: () => state as SurfaceState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    });
+    const treeNode = tree('1');
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const verdict of ['PASS', 'pwned']) {
+        expect(() =>
+          render(
+            <GateSurface
+              controller={makeBridge({ ...baseState, staged: { verdict, irPrime: treeNode } })}
+              catalog={catalog}
+            />,
+          ),
+        ).toThrow(RangeError);
+      }
+      for (const reason of ['nope', 'locked']) {
+        expect(() =>
+          render(
+            <GateSurface
+              controller={makeBridge({ ...baseState, denied: { reason, message: 'denied' } })}
+              catalog={catalog}
+            />,
+          ),
+        ).toThrow(RangeError);
+      }
+    } finally {
+      suppressed.mockRestore();
+    }
+  });
 });

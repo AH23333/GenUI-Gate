@@ -198,6 +198,9 @@ function readNullableStateObject(value: unknown, label: string): Record<string, 
   return value as Record<string, unknown>;
 }
 
+const VERDICT_ACTIONS: readonly string[] = ['pass', 'transform', 'requireApproval', 'block'];
+const DENIED_REASONS: readonly string[] = ['blocked', 'user-lock', 'gate-error'];
+
 function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   if (raw === null || typeof raw !== 'object') {
     throw new RangeError('gate-surface: snapshot must be an object with own data fields');
@@ -237,6 +240,9 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
     if (typeof verdict !== 'string') {
       throw new RangeError('gate-surface: snapshot.staged.verdict must be an own data string');
     }
+    if (!VERDICT_ACTIONS.includes(verdict)) {
+      throw new RangeError('gate-surface: snapshot.staged.verdict must be a valid VerdictAction');
+    }
     staged = {
       verdict: verdict as VerdictAction,
       irPrime: readOwnDataField(stagedRaw, 'irPrime', 'gate-surface: snapshot.staged') as IRNode,
@@ -248,6 +254,9 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
     const message = readOwnDataField(deniedRaw, 'message', 'gate-surface: snapshot.denied');
     if (typeof reason !== 'string' || typeof message !== 'string') {
       throw new RangeError('gate-surface: snapshot.denied fields must be own data strings');
+    }
+    if (!DENIED_REASONS.includes(reason)) {
+      throw new RangeError('gate-surface: snapshot.denied.reason must be blocked, user-lock, or gate-error');
     }
     denied = { reason: reason as DeniedState['reason'], message };
   }
