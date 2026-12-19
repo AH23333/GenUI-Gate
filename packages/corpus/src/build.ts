@@ -179,6 +179,22 @@ function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecim
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     throw new RangeError('corpus specimens.length must be a non-negative integer');
   }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(specimens as object);
+  } catch {
+    throw new RangeError('corpus specimens keys are not readable');
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    throw new RangeError('corpus specimens must not carry extra properties');
+  }
   const snapshots: SnapshotSpecimen[] = [];
   const seen = new Set<string>();
   for (let index = 0; index < length; index += 1) {

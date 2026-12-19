@@ -152,6 +152,21 @@ describe('corpus manifest', () => {
     expect(() => buildSite([structuredClone(base), structuredClone(base)])).toThrow(RangeError);
   });
 
+  it('rejects specimen arrays carrying extra own named or symbol properties', () => {
+    const base = structuredClone(specimens[0]!);
+    for (const enumerable of [true, false]) {
+      const input = [structuredClone(base)];
+      Object.defineProperty(input, 'extra', { value: 'hidden', enumerable, configurable: true });
+      expect(() => buildManifest(input)).toThrow(RangeError);
+      expect(() => buildSite(input)).toThrow(RangeError);
+    }
+    const symbolInput = [structuredClone(base)] as CorpusSpecimen[] & Record<symbol, unknown>;
+    symbolInput[Symbol('extra')] = 'hidden';
+    expect(() => buildManifest(symbolInput)).toThrow(RangeError);
+    expect(() => buildSite(symbolInput)).toThrow(RangeError);
+    expect(buildManifest([structuredClone(base)])).toBeDefined();
+  });
+
   it('reads manifest specimen fields via own data descriptors without running getters', () => {
     const base = structuredClone(specimens[0]!);
     let reads = 0;
