@@ -363,6 +363,21 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(textOf('devtools-count-proposals')).toBe('proposals 1');
   });
 
+  it('snapshotData rejects arrays carrying extra own named or symbol properties', () => {
+    const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    for (const enumerable of [true, false]) {
+      const zones = [...(snap['zones'] as unknown[])];
+      Object.defineProperty(zones, 'extra', { value: 'hidden', enumerable, configurable: true });
+      expect(() => call({ snapshot: { ...snap, zones } })).toThrow(RangeError);
+    }
+    const symbolZones = [...(snap['zones'] as unknown[])] as unknown[] & Record<symbol, unknown>;
+    symbolZones[Symbol('extra')] = 'hidden';
+    expect(() => call({ snapshot: { ...snap, zones: symbolZones } })).toThrow(RangeError);
+    expect(call({ snapshot: snap })).toBeDefined();
+  });
+
   it('rejects malformed eventLog entries instead of crashing or rendering untrusted fields', () => {
     const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot() as unknown as Record<string, unknown>;
     const call = (props: Record<string, unknown>): unknown =>
