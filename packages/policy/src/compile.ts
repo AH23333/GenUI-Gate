@@ -118,12 +118,16 @@ function snapshotPlainRecord(value: unknown): SnapshotResult<Record<string, unkn
   // Policy documents are plain JSON data: a custom prototype could smuggle fields
   // past the closed field set (own keys only) and into validation.
   if (proto !== Object.prototype && proto !== null) return { ok: false, reason: 'not-object' };
-  let keys: string[];
+  let ownKeys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(value);
+    ownKeys = Reflect.ownKeys(value);
   } catch {
     return { ok: false, reason: 'hostile' };
   }
+  if (ownKeys.some((key) => typeof key !== 'string')) {
+    return { ok: false, reason: 'extra-properties' };
+  }
+  const keys = ownKeys as string[];
   const record: Record<string, unknown> = {};
   for (const key of keys) {
     let descriptor: PropertyDescriptor | undefined;
@@ -472,9 +476,9 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
     collector.add(null, null, 'compile options must be an object');
     return checks as CheckRegistry;
   }
-  let optionKeys: string[];
+  let optionKeys: (string | symbol)[];
   try {
-    optionKeys = Object.getOwnPropertyNames(options);
+    optionKeys = Reflect.ownKeys(options);
   } catch {
     collector.add(null, null, 'compile options could not be read safely');
     return checks as CheckRegistry;
@@ -482,8 +486,8 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
   for (const key of optionKeys) {
     // A misspelled option key ("check" vs "checks") must not be dropped:
     // the host would believe custom predicates were registered when they were not.
-    if (key !== 'checks') {
-      collector.add(null, null, `compile options has unknown key "${key}" (known: checks)`);
+    if (typeof key !== 'string' || key !== 'checks') {
+      collector.add(null, null, `compile options has unknown key "${String(key)}" (known: checks)`);
     }
   }
   let optionsDescriptor: PropertyDescriptor | undefined;
@@ -504,14 +508,18 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
     collector.add(null, null, 'compile options.checks must be an object');
     return checks as CheckRegistry;
   }
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(host);
+    keys = Reflect.ownKeys(host);
   } catch {
     collector.add(null, null, 'compile options.checks could not be read safely');
     return checks as CheckRegistry;
   }
   for (const key of keys) {
+    if (typeof key !== 'string') {
+      collector.add(null, null, `compile options.checks has unknown key "${String(key)}" (check names must be strings)`);
+      continue;
+    }
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(host, key);

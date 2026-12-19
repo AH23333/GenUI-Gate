@@ -546,3 +546,26 @@ describe('compilePolicy hostile options descriptors', () => {
     ).toThrow(/compile options must be an object/);
   });
 });
+
+describe('compilePolicy symbol keys', () => {
+  it('rejects symbol keys on policy documents, options, and custom check registries', () => {
+    const doc: Record<PropertyKey, unknown> = { baseline: [] };
+    doc[Symbol('extra-document-field')] = true;
+    expectIssue(
+      doc as unknown as PolicyDocument,
+      'policy document must not carry extra properties',
+    );
+
+    const options: Record<PropertyKey, unknown> = {};
+    options[Symbol('extra-option')] = true;
+    expect(() => compilePolicy({ baseline: [] }, options as unknown as CompilePolicyOptions)).toThrow(
+      /Symbol\(extra-option\)/,
+    );
+
+    const checks: Record<PropertyKey, unknown> = {};
+    checks[Symbol('extra-check')] = () => true;
+    expect(() =>
+      compilePolicy({ baseline: [] }, { checks: checks as never }),
+    ).toThrow(/Symbol\(extra-check\)/);
+  });
+});
