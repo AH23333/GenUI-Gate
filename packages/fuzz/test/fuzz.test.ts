@@ -48,6 +48,22 @@ describe('rng', () => {
     expect(() => rng.pick([])).toThrow(RangeError);
     expect(rng.pick([7])).toBe(7);
   });
+
+  it('int covers ranges above 32 bits and rejects non-safe bounds', () => {
+    const rng = seedRng('wide-range');
+    const upper = 2 ** 40;
+    let sawHigh = false;
+    for (let i = 0; i < 64; i++) {
+      const value = rng.int(upper);
+      expect(Number.isSafeInteger(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(upper);
+      if (value >= 2 ** 32) sawHigh = true;
+    }
+    expect(sawHigh).toBe(true);
+    expect(() => rng.int(2 ** 53)).toThrow(RangeError);
+    expect(() => rng.int(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+  });
 });
 
 describe('gen', () => {

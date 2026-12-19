@@ -52,10 +52,18 @@ export function seedRng(...parts: string[]): Rng {
   return {
     nextUint32: () => rand(),
     int: (maxExclusive: number) => {
-      if (!Number.isInteger(maxExclusive) || maxExclusive <= 0) {
-        throw new RangeError(`int() expects a positive integer, got ${maxExclusive}`);
+      if (!Number.isSafeInteger(maxExclusive) || maxExclusive <= 0) {
+        throw new RangeError(`int() expects a positive safe integer, got ${maxExclusive}`);
       }
-      return rand() % maxExclusive;
+      if (maxExclusive <= 0x100000000) return rand() % maxExclusive;
+      // One 32-bit draw cannot cover > 2^32 values; build a 53-bit draw and
+      // reject the short tail so the result stays uniform across the range.
+      const random53Range = 0x20000000000000;
+      const limit = Math.floor(random53Range / maxExclusive) * maxExclusive;
+      for (;;) {
+        const value = (rand() & 0x1fffff) * 0x100000000 + rand();
+        if (value < limit) return value % maxExclusive;
+      }
     },
     pick: <T>(items: readonly T[]): T => {
       if (items.length === 0) throw new RangeError('pick() of empty list');
