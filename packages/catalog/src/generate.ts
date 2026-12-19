@@ -462,12 +462,16 @@ export function generateCatalog(options: GenerateOptions): GenerateResult {
   for (const symbol of symbols) {
     const componentId = symbol.getName();
     const declaration = symbol.getDeclarations()[0];
-    if (!(declaration instanceof PropertySignature) && !(declaration instanceof PropertyDeclaration)) {
+    if (
+      declaration !== undefined &&
+      !(declaration instanceof PropertySignature) &&
+      !(declaration instanceof PropertyDeclaration)
+    ) {
       throw new CatalogGenerateError(
         `component "${componentId}" in "${mapName}" has no resolvable props declaration`,
       );
     }
-    let propsType = declaration.getType();
+    let propsType = symbol.getTypeAtLocation(declaration ?? entry);
     if (propsType.isUnion()) {
       const members = propsType.getUnionTypes().filter((member) => !isVoidish(member));
       if (members.length === 1) propsType = members[0]!;

@@ -309,6 +309,34 @@ describe('catalog derivation', () => {
     });
   });
 
+  it('uses instantiated map-level props types for mapped component maps', () => {
+    const transformed = generateFromSource(`
+      interface BaseProps { Card: { text: string }; Badge: { count: number } }
+      export type GenuiCatalogProps = { [K in keyof BaseProps]: { n: number } };
+    `);
+    expect(transformed.warnings).toEqual([]);
+    for (const id of ['Card', 'Badge'] as const) {
+      expect(transformed.catalog[id]!.propsSchema).toEqual({
+        type: 'object',
+        properties: { n: { type: 'number' } },
+        required: ['n'],
+        additionalProperties: false,
+      });
+    }
+    const synthetic = generateFromSource(`
+      export type GenuiCatalogProps = { [K in 'Card' | 'Badge']: { text: number } };
+    `);
+    expect(synthetic.warnings).toEqual([]);
+    for (const id of ['Card', 'Badge'] as const) {
+      expect(synthetic.catalog[id]!.propsSchema).toEqual({
+        type: 'object',
+        properties: { text: { type: 'number' } },
+        required: ['text'],
+        additionalProperties: false,
+      });
+    }
+  });
+
   it('treats Record<string, number> as an indexed object without additionalProperties', () => {
     const { catalog } = generateFromSource(`
       export interface RecProps { dict: Record<string, number> }
