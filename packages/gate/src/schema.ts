@@ -123,6 +123,26 @@ function readOwnDataField(target: object, key: string): OwnDataRead {
   }
 }
 
+function hasOnlyArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
 function snapshotDataArray(value: unknown): unknown[] | null {
   if (!isArrayValue(value)) return null;
   const lengthRead = readOwnDataField(value as object, 'length');
@@ -134,6 +154,7 @@ function snapshotDataArray(value: unknown): unknown[] | null {
   ) {
     return null;
   }
+  if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) return null;
   const items: unknown[] = [];
   for (let index = 0; index < lengthRead.value; index++) {
     const read = readOwnDataField(value as object, String(index));
@@ -373,6 +394,9 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
     ) {
       throw new Error(`${label} has an unreadable length descriptor`);
     }
+    if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) {
+      throw new Error(`${label} must not carry extra properties`);
+    }
     const items: JsonValue[] = [];
     for (let i = 0; i < lengthRead.value; i++) {
       const read = readOwnDataField(value as object, String(i));
@@ -438,6 +462,9 @@ function schemaRequired(schema: unknown): string[] {
   ) {
     throw new Error('schema.required has an unreadable length descriptor');
   }
+  if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) {
+    throw new Error('schema.required must not carry extra properties');
+  }
   const required: string[] = [];
   for (let i = 0; i < lengthRead.value; i++) {
     const read = readOwnDataField(value as object, String(i));
@@ -492,6 +519,9 @@ function validateEqualityKeywords(schema: JsonSchemaSubset, value: JsonValue, pa
       lengthRead.value < 0
     ) {
       throw new Error('schema.enum has an unreadable length descriptor');
+    }
+    if (!hasOnlyArrayIndexes(enumRead.value as object, lengthRead.value)) {
+      throw new Error('schema.enum must not carry extra properties');
     }
     let matched = false;
     for (let i = 0; i < lengthRead.value && !matched; i++) {

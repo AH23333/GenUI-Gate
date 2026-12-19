@@ -177,6 +177,58 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     );
   });
 
+  it('rejects schema enum, required, and const arrays carrying extra own named or symbol properties', () => {
+    const decorate = (array: unknown[], kind: 'named' | 'symbol', enumerable = true): void => {
+      if (kind === 'named') {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      } else {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      }
+    };
+    for (const kind of ['named', 'symbol'] as const) {
+      for (const enumerable of kind === 'named' ? [true, false] : [true]) {
+        const enumValues = ['x'];
+        decorate(enumValues, kind, enumerable);
+        expect(() => validateCatalog({ X: { propsSchema: { enum: enumValues as never } } })).toThrow(
+          SchemaManifestError,
+        );
+        const enumIssues = validateProps(
+          { type: 'object', properties: { v: { enum: enumValues } } } as unknown as JsonSchemaSubset,
+          { v: 'x' },
+        );
+        expect(enumIssues).toHaveLength(1);
+        expect(enumIssues[0]!.message).toContain('schema is not readable');
+
+        const required = ['v'];
+        decorate(required, kind, enumerable);
+        expect(() => validateCatalog({ X: { propsSchema: { required: required as never } } })).toThrow(
+          SchemaManifestError,
+        );
+        const requiredIssues = validateProps(
+          { type: 'object', required } as unknown as JsonSchemaSubset,
+          {},
+        );
+        expect(requiredIssues).toHaveLength(1);
+        expect(requiredIssues[0]!.message).toContain('schema is not readable');
+
+        const cleanConst = ['x'];
+        const constIssues = validateProps(
+          { type: 'object', properties: { v: { const: cleanConst } } } as unknown as JsonSchemaSubset,
+          { v: ['x'] },
+        );
+        const decoratedConst = ['x'];
+        decorate(decoratedConst, kind, enumerable);
+        const constArrayIssues = validateProps(
+          { type: 'object', properties: { v: { const: decoratedConst } } } as unknown as JsonSchemaSubset,
+          { v: ['x'] },
+        );
+        expect(constIssues).toHaveLength(0);
+        expect(constArrayIssues).toHaveLength(1);
+        expect(constArrayIssues[0]!.message).toContain('schema is not readable');
+      }
+    }
+  });
+
   it('rejects custom-prototype catalog, entry, and schema objects', () => {
     const inheritedSchema = Object.create({ type: 'string' }) as JsonSchemaSubset;
     expect(schemaShapeErrors(inheritedSchema).length).toBeGreaterThan(0);
