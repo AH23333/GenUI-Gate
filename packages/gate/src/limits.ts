@@ -89,6 +89,7 @@ function propByteSize(value: JsonValue): number {
       // A single array larger than the whole scan budget cannot fit; fail closed
       // before pushing/visiting one stack entry per index (huge sparse arrays OOM).
       if (length > PROP_SCAN_BUDGET) return Number.POSITIVE_INFINITY;
+      if (!hasOnlyArrayIndexes(current as object, length)) return Number.POSITIVE_INFINITY;
       // Structural bytes: brackets plus one comma per element separator.
       total += 2 + Math.max(length - 1, 0);
       for (let i = length - 1; i >= 0; i--) {
