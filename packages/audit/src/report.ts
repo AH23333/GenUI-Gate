@@ -223,14 +223,24 @@ function snapshotRuleHit(value: unknown, label: string): RuleHit {
   assertKnownKeys(value, RULE_HIT_KEYS, label);
   const shadow = optionalBooleanField(value, 'shadow', label);
   const shadowAction = optionalStringField(value, 'shadowAction', label);
+  const count = numberField(value, 'count', label);
+  if (count < 1) {
+    throw new RangeError(`${label}.count (${count}) must be at least 1`);
+  }
+  const samples = arrayField(value, 'samples', label).map((sample, index) =>
+    snapshotSample(sample, `${label}.samples[${index}]`),
+  );
+  if (samples.length > count) {
+    throw new RangeError(
+      `${label}.samples length (${samples.length}) cannot exceed count (${count})`,
+    );
+  }
   return {
     ruleId: stringField(value, 'ruleId', label),
     severity: stringField(value, 'severity', label) as RuleHit['severity'],
     action: stringField(value, 'action', label) as RuleHit['action'],
-    count: numberField(value, 'count', label),
-    samples: arrayField(value, 'samples', label).map((sample, index) =>
-      snapshotSample(sample, `${label}.samples[${index}]`),
-    ),
+    count,
+    samples,
     ...(shadow !== undefined ? { shadow } : {}),
     ...(shadowAction !== undefined ? { shadowAction: shadowAction as RuleHit['action'] } : {}),
   };

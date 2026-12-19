@@ -375,6 +375,35 @@ describe('audit report numeric validation', () => {
     deletedFlagged.blockedSurfaceCount = 0;
     expect(() => renderJson(deletedFlagged)).toThrow(/blocked/);
   });
+
+  it('rejects rule hits with zero count or more samples than count', () => {
+    const base = passingReport();
+    const mutateHits = (hits: AuditReport['surfaces'][number]['ruleHits']): AuditReport => {
+      const copy = JSON.parse(JSON.stringify(base)) as AuditReport;
+      copy.surfaces[0]!.ruleHits = hits;
+      return copy;
+    };
+    const zeroCount = mutateHits([
+      { ruleId: 'r', severity: 'warn', action: 'pass', count: 0, samples: [] },
+    ]);
+    expect(() => renderJson(zeroCount)).toThrow(/ruleHits/);
+    expect(() => renderText(zeroCount)).toThrow(/ruleHits/);
+    expect(() => renderHtml(zeroCount)).toThrow(/ruleHits/);
+    expect(() => renderGithub(zeroCount, 'spec.json')).toThrow(/ruleHits/);
+    const tooManySamples = mutateHits([
+      {
+        ruleId: 'r',
+        severity: 'warn',
+        action: 'pass',
+        count: 1,
+        samples: [
+          { nodePath: '<root>', message: 'one' },
+          { nodePath: '<root>', message: 'two' },
+        ],
+      },
+    ]);
+    expect(() => renderJson(tooManySamples)).toThrow(/ruleHits/);
+  });
 });
 
 describe('audit report key validation', () => {
