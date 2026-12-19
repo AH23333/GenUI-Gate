@@ -73,6 +73,22 @@ describe('gate with policy + fix wiring', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
   });
 
+  it('reapplies structural limits after a policy callback expands the IR into a shared DAG', () => {
+    const ir = makeNode('r', 'Text', {}, {});
+    const leaf = makeNode('leaf', 'Text', {}, {});
+    const shared = makeNode('shared', 'Row', {}, { children: [leaf, leaf] });
+    const result = gate(ir, {
+      limits: { maxNodes: 3 },
+      policy: (current) => {
+        current.slots = { children: [shared, shared] };
+        return { entries: [], fixRequests: [] };
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.node-count' && entry.action === 'block')).toBe(true);
+  });
+
   it('applies a complete transform fixer and projects the fixed IR (v2 6.3)', () => {
     const result = gate(tree(), {
       policy: (ir) => policy(ir, { baseline: [unlabeledButtonRule] }),

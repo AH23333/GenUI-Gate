@@ -487,9 +487,28 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
     }
     const evaluation = evaluationSnapshot.value;
     trace.push(...evaluation.entries);
-    // Policy callbacks may mutate IR. Keep budget evaluation after the callback
-    // so the gate checks the same tree state that will continue through fixes.
-    trace.push(...checkBudget(ir, budgets));
+    // Policy callbacks may mutate IR. Re-run the bounded limits walk after the
+    // callback and collect budgets in that same pass, so an expanded DAG cannot
+    // bypass maxNodes before the later policy/fix stages.
+    const policyBudgetTrace: TraceEntry[] = [];
+    const postPolicyLimits = checkLimits(ir, limits, createBudgetPropVisitor(budgets, policyBudgetTrace));
+    const seenLimitEntries = new Set<string>();
+    for (const entry of trace) {
+      if (entry.ruleId.startsWith('limits.')) {
+        seenLimitEntries.add(JSON.stringify([entry.ruleId, entry.nodePath, entry.message]));
+      }
+    }
+    for (const entry of postPolicyLimits) {
+      const key = JSON.stringify([entry.ruleId, entry.nodePath, entry.message]);
+      if (!seenLimitEntries.has(key)) {
+        trace.push(entry);
+        seenLimitEntries.add(key);
+      }
+    }
+    trace.push(...policyBudgetTrace);
+    if (postPolicyLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+      return { ir: workingIr, verdict: 'block', trace };
+    }
     if (evaluation.fixRequests.length > 0) {
       const fixers = (fixersOption ?? {}) as Readonly<Record<string, Fixer>>;
       const fixResult = applyFixes(workingIr, evaluation.fixRequests, fixers);
