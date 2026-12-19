@@ -158,12 +158,13 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
 
   it('rejects unknown denied.reason values on surface context', () => {
     const snap = new SessionMetrics().snapshot();
-    for (const reason of ['', 'gate-err', 'BLOCKED', 'user-lock ']) {
+    const reasons: string[] = ['', 'gate-err', 'BLOCKED', 'user-lock '];
+    for (const reason of reasons) {
       expect(
         () =>
           DevtoolsPanel({
             snapshot: snap,
-            surface: { ...SURFACE, denied: { reason, message: 'x' } },
+            surface: { ...SURFACE, denied: { reason, message: 'x' } } as unknown as SurfaceState,
           }),
         reason,
       ).toThrow(RangeError);
