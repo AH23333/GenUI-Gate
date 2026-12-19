@@ -159,6 +159,36 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     expect(() => validateCatalog({ Text: hiddenExtra as never })).toThrow(/unknown key "extra"/);
   });
 
+  it('rejects symbol own keys in catalog and schema records', () => {
+    const extra = Symbol('extra');
+
+    const entry: Record<PropertyKey, unknown> = { propsSchema: { type: 'string' } };
+    Object.defineProperty(entry, extra, { value: true });
+    expect(() => validateCatalog({ Text: entry as never })).toThrow(/unknown key "Symbol\(extra\)"/);
+
+    const catalog: Record<PropertyKey, unknown> = { Text: { propsSchema: { type: 'string' } } };
+    Object.defineProperty(catalog, extra, { value: { propsSchema: { type: 'string' } } });
+    expect(() => validateCatalog(catalog as never)).toThrow(/Symbol\(extra\)/);
+
+    const schema: Record<PropertyKey, unknown> = { type: 'string' };
+    Object.defineProperty(schema, extra, { value: true });
+    expect(schemaShapeErrors(schema as never).some((error) => error.includes('Symbol(extra)'))).toBe(true);
+    expect(validateProps(schema as never, {}).length).toBeGreaterThan(0);
+
+    const properties: Record<PropertyKey, unknown> = { known: { type: 'string' } };
+    Object.defineProperty(properties, extra, { value: { type: 'number' } });
+    const nested = { type: 'object', properties } as unknown as JsonSchemaSubset;
+    expect(schemaShapeErrors(nested).some((error) => error.includes('Symbol(extra)'))).toBe(true);
+
+    const constValue: Record<PropertyKey, unknown> = { value: 1 };
+    Object.defineProperty(constValue, extra, { value: 'metadata' });
+    const constSchema = { const: constValue } as unknown as JsonSchemaSubset;
+    expect(schemaShapeErrors(constSchema).some((error) => error.includes('.const: must be a JSON value'))).toBe(true);
+    expect(() => validateCatalog({ Text: { propsSchema: constSchema } })).toThrow(SchemaManifestError);
+    const constPropSchema = { type: 'object', properties: { value: constSchema } } as JsonSchemaSubset;
+    expect(validateProps(constPropSchema, { value: { value: 1 } }).length).toBeGreaterThan(0);
+  });
+
   it('rejects catalog entries that are not objects (hostile catalog)', () => {
     expect(() => validateCatalog({ NotAnObject: null as never })).toThrow(/entry must be an object/);
     expect(() => validateCatalog({ AlsoBad: 'nope' as never })).toThrow(/entry must be an object/);
@@ -456,7 +486,7 @@ describe('validateProps (JSON Schema subset)', () => {
     ]);
     const nestedIssues = validateProps(schema, { style: { tags: named as never } } as never);
     expect(nestedIssues).toEqual([
-      expect.objectContaining({ path: 'style.tags', keyword: 'type', message: 'value is not a JSON value' }),
+      expect.objectContaining({ path: 'style', keyword: 'type', message: 'value is not a JSON value' }),
     ]);
 
     const symbolic: unknown[] = ['a'];
@@ -621,9 +651,9 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(validateProps(schema, symbolicNested as unknown as JsonObject)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          keyword: 'additionalProperties',
-          path: 'nested.Symbol(extra)',
-          message: 'property "Symbol(extra)" is not allowed',
+          keyword: 'type',
+          path: 'nested',
+          message: 'value is not a JSON value',
         }),
       ]),
     );

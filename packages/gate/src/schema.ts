@@ -59,13 +59,16 @@ const KEYWORD_SUBSET_HINT =
 
 function assertKnownSchemaKeywords(schema: unknown, depth = 0): void {
   if (depth > MAX_SCHEMA_DEPTH || !isPlainObject(schema)) return;
-  let keys: string[];
+  let keys: (string | symbol)[];
   try {
-    keys = Object.getOwnPropertyNames(schema);
+    keys = Reflect.ownKeys(schema);
   } catch {
     return;
   }
   for (const key of keys) {
+    if (typeof key !== 'string') {
+      throw new Error(`schema has unsupported keyword "${String(key)}" (${KEYWORD_SUBSET_HINT})`);
+    }
     if (!ALLOWED_KEYWORDS.has(key)) {
       // validateCatalog rejects unknown keywords, but validateProps/checkSchema
       // are public entry points: a misspelled keyword ("typ", "requird") must
@@ -75,13 +78,16 @@ function assertKnownSchemaKeywords(schema: unknown, depth = 0): void {
   }
   const propertiesRead = readOwnDataField(schema, 'properties');
   if (propertiesRead.kind !== 'data' || !isPlainObject(propertiesRead.value)) return;
-  let propertyKeys: string[];
+  let propertyKeys: (string | symbol)[];
   try {
-    propertyKeys = Object.getOwnPropertyNames(propertiesRead.value);
+    propertyKeys = Reflect.ownKeys(propertiesRead.value);
   } catch {
     return;
   }
   for (const key of propertyKeys) {
+    if (typeof key !== 'string') {
+      throw new Error(`schema.properties has unsupported key "${String(key)}"`);
+    }
     const child = readOwnDataField(propertiesRead.value, key);
     if (child.kind === 'data') assertKnownSchemaKeywords(child.value, depth + 1);
   }
@@ -225,15 +231,19 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
     errors.push(`${path}: schema must be an object`);
     return;
   }
-  let schemaKeys: string[];
+  let schemaKeys: (string | symbol)[];
   try {
-    schemaKeys = Object.getOwnPropertyNames(schema);
+    schemaKeys = Reflect.ownKeys(schema);
   } catch {
     errors.push(`${path}: schema keys are not readable`);
     return;
   }
   const data: Record<string, unknown> = {};
   for (const key of schemaKeys) {
+    if (typeof key !== 'string') {
+      errors.push(`${path}: unsupported keyword "${String(key)}" (${KEYWORD_SUBSET_HINT})`);
+      continue;
+    }
     if (!ALLOWED_KEYWORDS.has(key)) {
       errors.push(`${path}: unsupported keyword "${key}" (subset: type/const/enum/required/properties/additionalProperties/minimum/maximum/minLength/maxLength/maxItems)`);
       continue;
@@ -254,14 +264,18 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
     if (!isPlainObject(data.properties)) {
       errors.push(`${path}.properties: must be an object`);
     } else {
-      let propertyKeys: string[];
+      let propertyKeys: (string | symbol)[];
       try {
-        propertyKeys = Object.getOwnPropertyNames(data.properties);
+        propertyKeys = Reflect.ownKeys(data.properties);
       } catch {
         errors.push(`${path}.properties: keys are not readable`);
         propertyKeys = [];
       }
       for (const key of propertyKeys) {
+        if (typeof key !== 'string') {
+          errors.push(`${path}.properties: unsupported key "${String(key)}"`);
+          continue;
+        }
         const child = readOwnDataField(data.properties, key);
         if (child.kind !== 'data') {
           errors.push(`${path}.properties.${key}: schema must be an own data property`);
@@ -288,13 +302,17 @@ export function validateCatalog(catalog: Catalog): void {
   if (!isPlainObject(catalog)) {
     throw new SchemaManifestError('invalid catalog manifest: catalog must be a plain object');
   }
-  let componentIds: string[];
+  let componentIds: (string | symbol)[];
   try {
-    componentIds = Object.getOwnPropertyNames(catalog);
+    componentIds = Reflect.ownKeys(catalog);
   } catch {
     throw new SchemaManifestError('invalid catalog manifest: catalog keys are not readable');
   }
   for (const componentId of componentIds) {
+    if (typeof componentId !== 'string') {
+      errors.push(`catalog has unknown key "${String(componentId)}"`);
+      continue;
+    }
     const entryRead = readOwnDataField(catalog, componentId);
     if (entryRead.kind !== 'data') {
       errors.push(`component "${componentId}": entry must be an own data property`);
@@ -305,14 +323,18 @@ export function validateCatalog(catalog: Catalog): void {
       errors.push(`component "${componentId}": entry must be an object`);
       continue;
     }
-    let entryKeys: string[];
+    let entryKeys: (string | symbol)[];
     try {
-      entryKeys = Object.getOwnPropertyNames(entry);
+      entryKeys = Reflect.ownKeys(entry);
     } catch {
       errors.push(`component "${componentId}": entry keys are not readable`);
       continue;
     }
     for (const key of entryKeys) {
+      if (typeof key !== 'string') {
+        errors.push(`component "${componentId}": unknown key "${String(key)}" (known: propsSchema)`);
+        continue;
+      }
       if (key !== 'propsSchema') {
         errors.push(`component "${componentId}": unknown key "${key}" (known: propsSchema)`);
       }
@@ -409,6 +431,15 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
   }
   if (typeof value === 'object') {
     if (!isPlainObject(value)) throw new Error(`${label} must be a JSON value`);
+    let ownKeys: (string | symbol)[];
+    try {
+      ownKeys = Reflect.ownKeys(value);
+    } catch {
+      throw new Error(`${label} keys are not readable`);
+    }
+    if (ownKeys.some((key) => typeof key !== 'string')) {
+      throw new Error(`${label} must be a JSON value`);
+    }
     let keys: string[];
     try {
       keys = Object.keys(value);

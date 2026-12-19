@@ -7,6 +7,7 @@ import {
   MAX_JSON_DEPTH,
 } from '../src/json';
 import type { JsonValue } from '../src/types';
+import { canonicalHash } from '../src/hash';
 import { jsonArb, reverseKeys, wrapArrays } from './helpers';
 
 const GOLDEN: ReadonlyArray<{ value: JsonValue; expected: string }> = [
@@ -110,6 +111,23 @@ describe('canonicalize', () => {
     ];
     for (const value of bad) {
       expect(() => canonicalize(value as JsonValue)).toThrow(CanonicalizationError);
+    }
+  });
+
+  it('rejects symbol keys and extra array properties instead of hashing a lossy projection', () => {
+    const symbolicRecord: Record<PropertyKey, unknown> = { value: 1 };
+    Object.defineProperty(symbolicRecord, Symbol('metadata'), { value: 'hidden' });
+
+    const symbolicArray: unknown[] = [1];
+    Object.defineProperty(symbolicArray, Symbol('metadata'), { value: 'hidden' });
+
+    const namedArray: unknown[] = [1];
+    Object.defineProperty(namedArray, 'metadata', { value: 'hidden' });
+
+    for (const value of [symbolicRecord, symbolicArray, namedArray]) {
+      expect(isJsonValue(value)).toBe(false);
+      expect(() => canonicalize(value as JsonValue)).toThrow(CanonicalizationError);
+      expect(() => canonicalHash(value as JsonValue)).toThrow(CanonicalizationError);
     }
   });
 

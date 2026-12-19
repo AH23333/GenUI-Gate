@@ -32,6 +32,36 @@ function readOwnDataProperty(target: object, key: string): { ok: true; value: un
   }
 }
 
+function hasOnlyArrayIndexKeys(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
+function hasOnlyStringKeys(value: object): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  return keys.every((key) => typeof key === 'string');
+}
+
 type EnterTask = { kind: 'enter'; value: unknown; depth: number };
 type ExitTask = { kind: 'exit'; container: object };
 type Task = EnterTask | ExitTask;
@@ -69,12 +99,16 @@ export function isJsonValue(value: unknown): boolean {
         ) {
           return false;
         }
+        if (!hasOnlyArrayIndexKeys(current, lengthRead.value)) return false;
         for (let i = lengthRead.value - 1; i >= 0; i--) {
           const read = readOwnDataProperty(current, String(i));
           if (!read.ok) return false;
           stack.push({ kind: 'enter', value: read.value, depth: depth + 1 });
         }
       } else {
+        // Symbols cannot be represented in JSON and must not disappear from the
+        // validated value when canonicalization or snapshotting enumerates keys.
+        if (!hasOnlyStringKeys(current)) return false;
         const source = current as Record<string, unknown>;
         const keys = Object.keys(source);
         for (let i = keys.length - 1; i >= 0; i--) {
@@ -161,9 +195,15 @@ export function canonicalize(root: JsonValue): string {
       ) {
         throw new CanonicalizationError('array length is not an own data property', path);
       }
+      if (!hasOnlyArrayIndexKeys(value, lengthRead.value)) {
+        throw new CanonicalizationError('array has extra own properties', path);
+      }
       stack.push({ kind: 'array', length: lengthRead.value, index: 0, path, container: value });
       out.push('[');
     } else {
+      if (!hasOnlyStringKeys(value)) {
+        throw new CanonicalizationError('object contains a symbol key or its keys are unreadable', path);
+      }
       let keys: string[];
       try {
         keys = Object.keys(value).sort();
