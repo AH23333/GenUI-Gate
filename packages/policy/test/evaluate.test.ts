@@ -211,6 +211,31 @@ describe('evaluatePolicy', () => {
     expect(() => computeTreeContext(revoked.proxy)).toThrow(RangeError);
   });
 
+  it('does not trigger Proxy get traps while traversing or matching node type/props', () => {
+    const doc: PolicyDocument = {
+      baseline: [
+        { id: 'has-text', match: { component: 'Column', props: { present: ['text'] } }, severity: 'warn', action: 'requireApproval', message: 'text present' },
+      ],
+    };
+    const compiled = compilePolicy(doc);
+    let reads = 0;
+    const target = makeNode('r', 'Column', { text: '# Heading', accessibility: { role: 'main' } }, {});
+    const hostile = new Proxy(target, {
+      get() {
+        reads += 1;
+        throw new Error('get trap must not run');
+      },
+    }) as unknown as IRNode;
+
+    const ctx = computeTreeContext(hostile);
+    expect(ctx.mains).toBe(1);
+    expect(ctx.headingPrev.get('<root>')).toBeNull();
+    const result = evaluatePolicy(compiled, hostile);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ ruleId: 'has-text', nodePath: '<root>' });
+    expect(reads).toBe(0);
+  });
+
   it('is deterministic across repeated evaluations', () => {
     const doc: PolicyDocument = {
       baseline: [

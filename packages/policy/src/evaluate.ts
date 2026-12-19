@@ -3,12 +3,12 @@ import type { IRNode } from '@genui/ir';
 import { a11yRole, isLandmarkNode, nodeDeclaresLang, parseHeadingLevel } from './checks';
 import type { CompiledPolicy, CompiledRule, PolicyEvaluation, TreeContext } from './types';
 
-function matchesRule(rule: CompiledRule, node: IRNode): boolean {
+function matchesRule(rule: CompiledRule, props: Record<string, unknown>): boolean {
   for (const prop of rule.presentProps) {
-    if (!Object.hasOwn(node.props, prop)) return false;
+    if (!Object.hasOwn(props, prop)) return false;
   }
   for (const prop of rule.absentProps) {
-    if (Object.hasOwn(node.props, prop)) return false;
+    if (Object.hasOwn(props, prop)) return false;
   }
   return true;
 }
@@ -54,7 +54,10 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
 }
 
-function walkTree(root: IRNode, visit: (node: IRNode, path: string) => void): void {
+function walkTree(
+  root: IRNode,
+  visit: (node: IRNode, path: string, type: string, props: Record<string, unknown>) => void,
+): void {
   const onPath = new Set<IRNode>();
   const stack: WalkFrame[] = [{ node: root, path: '<root>', exit: false }];
   while (stack.length > 0) {
@@ -83,7 +86,7 @@ function walkTree(root: IRNode, visit: (node: IRNode, path: string) => void): vo
       throw new RangeError(`policy traversal: cycle detected at ${frame.path}`);
     }
     onPath.add(frame.node);
-    visit(frame.node, frame.path);
+    visit(frame.node, frame.path, typeRead.value as string, propsRead.value as Record<string, unknown>);
     stack.push({ node: frame.node, path: frame.path, exit: true });
     const slots = slotsRead.value;
     let slotNames: string[];
@@ -146,11 +149,11 @@ export function computeTreeContext(root: IRNode): TreeContext {
   let hasLang = false;
   let lastHeadingLevel: number | null = null;
 
-  walkTree(root, (node, path) => {
+  walkTree(root, (node, path, _type, props) => {
     if (isLandmarkNode(node)) landmarks += 1;
     if (a11yRole(node) === 'main') mains += 1;
     if (!hasLang && nodeDeclaresLang(node)) hasLang = true;
-    const textRead = readOwnDataField(node.props, 'text');
+    const textRead = readOwnDataField(props, 'text');
     const text = textRead.kind === 'data' ? textRead.value : undefined;
     if (typeof text === 'string') {
       const level = parseHeadingLevel(text);
@@ -206,12 +209,12 @@ export function evaluatePolicy(compiled: CompiledPolicy, root: IRNode): PolicyEv
   const fixRequests: FixRequest[] = [];
   const ctx = computeTreeContext(root);
 
-  walkTree(root, (node, path) => {
-    const candidates = mergeCandidates(compiled.buckets.get(node.type), compiled.buckets.get(null));
+  walkTree(root, (node, path, type, props) => {
+    const candidates = mergeCandidates(compiled.buckets.get(type), compiled.buckets.get(null));
     for (const index of candidates) {
       const rule = compiled.rules[index]!;
       if (rule.mode === 'off') continue;
-      if (!matchesRule(rule, node)) continue;
+      if (!matchesRule(rule, props)) continue;
       if (!rule.checkFn(node, path, ctx)) continue;
 
       if (rule.mode === 'shadow') {
