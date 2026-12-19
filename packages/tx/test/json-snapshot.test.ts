@@ -29,4 +29,26 @@ describe('cloneJsonValue', () => {
     const nullProto = Object.assign(Object.create(null), { nested: { list: [1, 'x', true, null] } });
     expect(cloneJsonValue(nullProto as never)).toEqual({ nested: { list: [1, 'x', true, null] } });
   });
+
+  it('rejects arrays carrying extra own named or symbol properties', () => {
+    const decorate = (array: unknown[], kind: 'named' | 'symbol', enumerable = true): void => {
+      if (kind === 'named') {
+        Object.defineProperty(array, 'extra', { value: 'hidden', enumerable, configurable: true });
+      } else {
+        (array as unknown as Record<symbol, unknown>)[Symbol('extra')] = 'hidden';
+      }
+    };
+    for (const kind of ['named', 'symbol'] as const) {
+      for (const enumerable of kind === 'named' ? [true, false] : [true]) {
+        const top = ['x'];
+        decorate(top, kind, enumerable);
+        expect(() => cloneJsonValue(top as never)).toThrow(RangeError);
+
+        const nested = { list: [1, 'x'] };
+        decorate(nested.list, kind, enumerable);
+        expect(() => cloneJsonValue(nested as never)).toThrow(RangeError);
+      }
+    }
+    expect(cloneJsonValue({ list: [1, 'x'] } as never)).toEqual({ list: [1, 'x'] });
+  });
 });
