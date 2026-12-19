@@ -117,16 +117,19 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
     if (!isObjectLike(slotsValue) || isArraySafe(slotsValue, `${frame.path}.slots`)) {
       throw new RangeError(`diffTrees: ${frame.path}.slots must be an object`);
     }
-    let names: string[];
+    let names: (string | symbol)[];
     try {
       // Diff every own slot name, including hidden non-enumerable ones, so the
       // proposal diff matches the policy/gate tree traversal.
-      names = Object.getOwnPropertyNames(slotsValue);
+      names = Reflect.ownKeys(slotsValue);
     } catch {
       throw new RangeError(`diffTrees: unreadable slots at ${frame.path}`);
     }
     for (let n = names.length - 1; n >= 0; n--) {
       const slotName = names[n]!;
+      if (typeof slotName !== 'string') {
+        throw new RangeError(`diffTrees: ${frame.path}.slots must not carry symbol keys`);
+      }
       const where = `${frame.path}/slots.${slotName}`;
       const children = readOwnData(slotsValue, slotName, `${frame.path}.slots`);
       if (!isArraySafe(children, where)) {

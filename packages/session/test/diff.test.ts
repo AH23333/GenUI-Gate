@@ -70,6 +70,17 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     expect(diff.added).toEqual(['<root>', '<root>/slots.hidden[0]']);
   });
 
+  it('rejects slots carrying symbol own keys instead of silently dropping them', () => {
+    const slots: Record<PropertyKey, IRNode[]> = { default: [node('c1', 'Text')] };
+    slots[Symbol('extra')] = [node('hidden', 'Text')];
+    expect(() =>
+      diffTrees(null, node('root', 'Column', {}, slots as unknown as Record<string, IRNode[]>)),
+    ).toThrow(RangeError);
+    expect(() =>
+      diffTrees(null, node('root', 'Column', {}, slots as unknown as Record<string, IRNode[]>)),
+    ).toThrow(/symbol/);
+  });
+
   it('rejects cyclic slots with RangeError instead of looping forever', () => {
     const a = node('a', 'Column');
     const b = node('b', 'Row');
