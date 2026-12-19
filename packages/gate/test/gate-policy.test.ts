@@ -530,6 +530,28 @@ describe('hostile policy evaluation results', () => {
     expect(evalResult.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
   });
 
+  it('blocks symbol-keyed slots before calling policy traversal', () => {
+    const slotKey = Symbol('hidden-slot');
+    const slots: Record<PropertyKey, IRNode[]> = {};
+    slots[slotKey] = [];
+    const malformed = makeNode('symbol-slot', 'Column', {}, slots as Record<string, IRNode[]>);
+    let policyCalled = false;
+
+    const result = gate(malformed, {
+      policy: (ir) => {
+        policyCalled = true;
+        return policy(ir, { baseline: [] });
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(policyCalled).toBe(false);
+    expect(result.trace[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+    });
+  });
+
   it('rejects policy evaluation arrays carrying extra own named or symbol properties', () => {
     const validEntry = {
       ruleId: 'policy.test',

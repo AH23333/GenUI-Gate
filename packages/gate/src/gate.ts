@@ -459,9 +459,9 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
     onPath.add(node);
     stack.push({ kind: 'exit', node, path });
     const slots = slotsRead.value;
-    let slotNames: string[];
+    let slotNames: (string | symbol)[];
     try {
-      slotNames = Object.getOwnPropertyNames(slots);
+      slotNames = Reflect.ownKeys(slots);
     } catch {
       return {
         cyclePath: null,
@@ -470,6 +470,15 @@ function findSlotCycle(root: IRNode): SlotCycleResult {
     }
     for (let i = slotNames.length - 1; i >= 0; i--) {
       const slotName = slotNames[i]!;
+      if (typeof slotName !== 'string') {
+        return {
+          cyclePath: null,
+          unreadable: {
+            path: `${path}/slots.${String(slotName)}`,
+            message: `node at ${path} is unreadable (slot keys must be strings)`,
+          },
+        };
+      }
       const slotRead = readOwnField(slots, slotName);
       if (!slotRead.ok || !slotRead.present) {
         return {
