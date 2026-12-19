@@ -175,6 +175,27 @@ describe('TxSession.stage（单笔）', () => {
     ).toThrow(RangeError);
     expect(session.getLedger().length).toBe(before);
   });
+it('rejects missing or non-function action callbacks before consuming tx ids or ledger', () => {
+    const session = new TxSession();
+    const valid = makeAction().action;
+    const { apply: _apply, ...missingApply } = valid;
+    const { rollback: _rollback, ...missingRollback } = valid;
+    const malformed: unknown[] = [
+      { ...valid, apply: 'nope' },
+      missingApply,
+      { ...valid, rollback: undefined },
+      missingRollback,
+      { ...valid, rollback: 42 },
+      { ...valid, validate: 'nope' },
+      { ...valid, validate: null },
+    ];
+    for (const bad of malformed) {
+      expect(() => session.stage(bad as TxAction)).toThrow(RangeError);
+    }
+    expect(session.getLedger().length).toBe(0);
+    expect(session.getStaged()).toBeNull();
+    expect(session.stage({ ...valid, validate: undefined } as TxAction).status).toBe('staged');
+  });
 });
 
 describe('TxSession.commit（单笔）', () => {

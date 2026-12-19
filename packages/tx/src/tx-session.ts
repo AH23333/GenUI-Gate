@@ -278,24 +278,30 @@ function snapshotAction(action: unknown): TxAction {
   const validateField = readActionField(action, 'validate', 'action.validate must be a data property');
   const applyField = readActionField(action, 'apply', 'action.apply must be a data property');
   const rollbackField = readActionField(action, 'rollback', 'action.rollback must be a data property');
+  if (
+    validateField.present &&
+    validateField.value !== undefined &&
+    typeof validateField.value !== 'function'
+  ) {
+    throw new RangeError('action.validate must be a function');
+  }
+  if (!applyField.present || typeof applyField.value !== 'function') {
+    throw new RangeError('action.apply must be a function');
+  }
+  if (!rollbackField.present || typeof rollbackField.value !== 'function') {
+    throw new RangeError('action.rollback must be a function');
+  }
   const snapshot: Record<string, unknown> = {
     kind: kindField.value,
     describe: cloneJson(describeField.value as JsonValue),
     requiresConfirmation:
       requiresConfirmationField.present && requiresConfirmationField.value === true,
   };
-  if (validateField.present) {
-    snapshot['validate'] =
-      typeof validateField.value === 'function' ? validateField.value.bind(action) : validateField.value;
+  if (validateField.present && validateField.value !== undefined) {
+    snapshot['validate'] = (validateField.value as () => void).bind(action);
   }
-  if (applyField.present) {
-    snapshot['apply'] =
-      typeof applyField.value === 'function' ? applyField.value.bind(action) : applyField.value;
-  }
-  if (rollbackField.present) {
-    snapshot['rollback'] =
-      typeof rollbackField.value === 'function' ? rollbackField.value.bind(action) : rollbackField.value;
-  }
+  snapshot['apply'] = (applyField.value as () => Promise<JsonValue>).bind(action);
+  snapshot['rollback'] = (rollbackField.value as (evidence: JsonValue) => Promise<void>).bind(action);
   return snapshot as unknown as TxAction;
 }
 
