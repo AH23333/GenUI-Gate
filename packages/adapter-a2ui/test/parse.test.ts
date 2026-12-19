@@ -28,6 +28,22 @@ describe('extractMessage', () => {
     expect(extractMessage({ createSurface: { surfaceId: 's' } }, 0).message?.version).toBeUndefined();
   });
 
+  it('flags non-string envelope versions instead of silently dropping them', () => {
+    for (const bad of [7, null, true, { version: '1.0' }, ['1.0']]) {
+      const outcome = extractMessage({ version: bad, createSurface: { surfaceId: 's' } }, 1);
+      expect(outcome.message).toBeUndefined();
+      expect(outcome.issue?.code).toBe('parse-error');
+      expect(outcome.issue?.messageIndex).toBe(1);
+      expect(outcome.issue?.message).toMatch(/version/);
+    }
+    const undefinedVersion = extractMessage(
+      { version: undefined, createSurface: { surfaceId: 's' } },
+      2,
+    );
+    expect(undefinedVersion.issue).toBeUndefined();
+    expect(undefinedVersion.message?.version).toBeUndefined();
+  });
+
   it('flags non-object entries', () => {
     expect(extractMessage('nope', 3).issue?.code).toBe('parse-error');
     expect(extractMessage([1], 3).issue?.code).toBe('parse-error');

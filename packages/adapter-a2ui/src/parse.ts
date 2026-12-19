@@ -110,7 +110,11 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
       };
     }
   }
-  const version = ownData.has('version') ? ownData.get('version') : undefined;
+  const hasVersion = ownData.has('version');
+  const version = hasVersion ? ownData.get('version') : undefined;
+  if (hasVersion && version !== undefined && typeof version !== 'string') {
+    return parseError(index, 'envelope version must be a string');
+  }
   return {
     message: {
       kind,
