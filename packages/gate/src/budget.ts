@@ -58,6 +58,23 @@ function scanProps(
   budget: { left: number; exhausted: boolean },
   findings: PropFinding[],
 ): void {
+  // Scalar props are the common case. Handle them without allocating a scan
+  // stack and frame object; structured values keep the bounded descriptor scan.
+  if (typeof value === 'string') {
+    if (budget.left <= 0) {
+      budget.exhausted = true;
+      return;
+    }
+    budget.left -= 1;
+    findings.push({ key, path, kind: 'text', size: codePointLength(value) });
+    return;
+  }
+  if (value === null || typeof value !== 'object') {
+    if (budget.left <= 0) budget.exhausted = true;
+    else budget.left -= 1;
+    return;
+  }
+
   const stack: { value: JsonValue; key: string; path: string }[] = [{ value, key, path }];
   while (stack.length > 0) {
     if (budget.left <= 0) {
@@ -242,6 +259,84 @@ function snapshotBudgets(budgets: Budgets): Budgets {
   return copy as Budgets;
 }
 
+type BudgetPropVisitor = (path: string, key: string | symbol, value: unknown, readable: boolean) => void;
+
+function appendPropBudgetViolations(
+  path: string,
+  key: string | symbol,
+  value: unknown,
+  readable: boolean,
+  resolved: Budgets,
+  violations: TraceEntry[],
+): void {
+  const label = String(key);
+  if (typeof key !== 'string' || !readable) {
+    violations.push({
+      ruleId: 'budget.scan-budget',
+      severity: 'critical',
+      action: 'block',
+      nodePath: `${path}.props.${label}`,
+      message: `prop "${label}" is unreadable and cannot be proven within budget`,
+    });
+    return;
+  }
+
+  if (typeof value === 'string') {
+    const size = codePointLength(value);
+    if (size > resolved.maxTextLength) {
+      violations.push({
+        ruleId: 'budget.text-length',
+        severity: 'error',
+        action: 'block',
+        nodePath: `${path}.props.${key}`,
+        message: `text prop "${key}" has ${size} code points, exceeds budget ${resolved.maxTextLength}`,
+      });
+    }
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+
+  const budget = { left: PROP_SCAN_BUDGET, exhausted: false };
+  const findings: PropFinding[] = [];
+  scanProps(value as JsonValue, key, key, budget, findings);
+  if (budget.exhausted) {
+    violations.push({
+      ruleId: 'budget.scan-budget',
+      severity: 'critical',
+      action: 'block',
+      nodePath: `${path}.props.${key}`,
+      message: `prop "${key}" exceeds the ${PROP_SCAN_BUDGET}-value scan budget; remaining values cannot be proven within budget`,
+    });
+  }
+  for (const finding of findings) {
+    if (finding.kind === 'text' && finding.size > resolved.maxTextLength) {
+      violations.push({
+        ruleId: 'budget.text-length',
+        severity: 'error',
+        action: 'block',
+        nodePath: `${path}.props.${finding.path}`,
+        message: `text prop "${key}" has ${finding.size} code points, exceeds budget ${resolved.maxTextLength}`,
+      });
+    } else if (finding.kind === 'list' && finding.size > resolved.maxListLength) {
+      violations.push({
+        ruleId: 'budget.list-length',
+        severity: 'error',
+        action: 'block',
+        nodePath: `${path}.props.${finding.path}`,
+        message: `list prop "${key}" has ${finding.size} items, exceeds budget ${resolved.maxListLength}`,
+      });
+    }
+  }
+}
+
+/** Internal gate hook: validate budgets once, then scan each prop during the
+ * gate's existing bounded tree walk instead of traversing every slot twice. */
+export function createBudgetPropVisitor(budgets: Budgets, violations: TraceEntry[]): BudgetPropVisitor {
+  const resolved = snapshotBudgets(budgets);
+  return (path, key, value, readable) =>
+    appendPropBudgetViolations(path, key, value, readable, resolved, violations);
+}
+
 export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
   // Snapshot and validate before traversal: NaN/Infinity silently disable every
   // comparison (`size > NaN` is false), and direct property reads could run getters.
@@ -290,58 +385,18 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
     }
     for (const key of propKeys) {
       if (typeof key !== 'string') {
-        violations.push({
-          ruleId: 'budget.scan-budget',
-          severity: 'critical',
-          action: 'block',
-          nodePath: `${path}.props.${String(key)}`,
-          message: `prop "${String(key)}" is unreadable and cannot be proven within budget`,
-        });
+        appendPropBudgetViolations(path, key, undefined, false, resolved, violations);
         continue;
       }
       const propRead = readOwnField(props, key);
-      if (!propRead.ok || !propRead.present) {
-        violations.push({
-          ruleId: 'budget.scan-budget',
-          severity: 'critical',
-          action: 'block',
-          nodePath: `${path}.props.${key}`,
-          message: `prop "${key}" is unreadable and cannot be proven within budget`,
-        });
-        continue;
-      }
-      const value = propRead.value as JsonValue;
-      const budget = { left: PROP_SCAN_BUDGET, exhausted: false };
-      const findings: PropFinding[] = [];
-      scanProps(value, key, key, budget, findings);
-      if (budget.exhausted) {
-        violations.push({
-          ruleId: 'budget.scan-budget',
-          severity: 'critical',
-          action: 'block',
-          nodePath: `${path}.props.${key}`,
-          message: `prop "${key}" exceeds the ${PROP_SCAN_BUDGET}-value scan budget; remaining values cannot be proven within budget`,
-        });
-      }
-      for (const finding of findings) {
-        if (finding.kind === 'text' && finding.size > resolved.maxTextLength) {
-          violations.push({
-            ruleId: 'budget.text-length',
-            severity: 'error',
-            action: 'block',
-            nodePath: `${path}.props.${finding.path}`,
-            message: `text prop "${key}" has ${finding.size} code points, exceeds budget ${resolved.maxTextLength}`,
-          });
-        } else if (finding.kind === 'list' && finding.size > resolved.maxListLength) {
-          violations.push({
-            ruleId: 'budget.list-length',
-            severity: 'error',
-            action: 'block',
-            nodePath: `${path}.props.${finding.path}`,
-            message: `list prop "${key}" has ${finding.size} items, exceeds budget ${resolved.maxListLength}`,
-          });
-        }
-      }
+      appendPropBudgetViolations(
+        path,
+        key,
+        propRead.value,
+        propRead.ok && propRead.present,
+        resolved,
+        violations,
+      );
     }
 
     const slotsRead = readOwnField(node, 'slots');
@@ -357,7 +412,10 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
       violations.push(unreadableNode(path, 'unreadable slot names'));
       continue;
     }
-    for (const slotName of slotNames) {
+    // Push in reverse key order so the stack visits children in document order,
+    // matching checkLimits, schema, and policy traversals.
+    for (let slotIndex = slotNames.length - 1; slotIndex >= 0; slotIndex -= 1) {
+      const slotName = slotNames[slotIndex]!;
       if (typeof slotName !== 'string') {
         violations.push(
           unreadableNode(

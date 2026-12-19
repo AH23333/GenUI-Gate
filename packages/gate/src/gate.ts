@@ -1,6 +1,6 @@
 import type { IRNode } from '@genui/ir';
 import { isJsonValue } from '@genui/ir';
-import { DEFAULT_BUDGETS, checkBudget, type Budgets } from './budget';
+import { checkBudget, createBudgetPropVisitor, DEFAULT_BUDGETS, type Budgets } from './budget';
 import { applyFixes, type Fixer, type FixRequest } from './fix';
 import { DEFAULT_LIMITS, checkLimits, type Limits } from './limits';
 import { checkSchema, validateCatalog, type Catalog } from './schema';
@@ -153,12 +153,6 @@ function assertLimitsAndBudgets(limits: Limits, budgets: Budgets): void {
   // 非有限值（NaN/Infinity）会让 `size > limit` 恒为 false，静默关闭限制检查（fail-open）。
   for (const key of LIMIT_KEYS) assertFiniteNonNegative(`limits.${key}`, limits[key]);
   for (const key of BUDGET_KEYS) assertFiniteNonNegative(`budget.${key}`, budgets[key]);
-}
-
-interface CycleFrame {
-  kind: 'enter' | 'exit';
-  node: IRNode;
-  path: string;
 }
 
 interface OwnField {
@@ -422,162 +416,12 @@ function unreadablePolicyTrace(detail: string): TraceEntry {
   };
 }
 
-interface SlotCycleResult {
-  cyclePath: string | null;
-  unreadable: { path: string; message: string } | null;
-  nodeLimitExceeded?: { path: string; count: number };
-  childrenLimitExceeded?: { path: string; count: number };
-}
-
-function findSlotCycle(root: IRNode, maxNodes: number, maxChildrenPerNode: number): SlotCycleResult {
-  const onPath = new Set<IRNode>();
-  const stack: CycleFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
-  // Shared DAG nodes expand once per reference in later stages. Bound this
-  // preflight's scheduled occurrences so it cannot outrun the configured gate
-  // node limit before checkLimits gets a chance to reject the tree.
-  let scheduledNodeCount = 1;
-  while (stack.length > 0) {
-    const frame = stack.pop()!;
-    if (frame.kind === 'exit') {
-      onPath.delete(frame.node);
-      continue;
-    }
-    const { node, path } = frame;
-    if (scheduledNodeCount > maxNodes) {
-      return {
-        cyclePath: null,
-        unreadable: null,
-        nodeLimitExceeded: { path, count: scheduledNodeCount },
-      };
-    }
-    if (node === null || typeof node !== 'object') {
-      return {
-        cyclePath: null,
-        unreadable: { path, message: `node at ${path} is unreadable (node must be an object)` },
-      };
-    }
-    if (onPath.has(node)) return { cyclePath: path, unreadable: null };
-    const slotsRead = readOwnField(node, 'slots');
-    if (
-      !slotsRead.ok ||
-      !slotsRead.present ||
-      typeof slotsRead.value !== 'object' ||
-      slotsRead.value === null
-    ) {
-      return {
-        cyclePath: null,
-        unreadable: { path, message: `node at ${path} is unreadable (unreadable slots descriptor)` },
-      };
-    }
-    onPath.add(node);
-    stack.push({ kind: 'exit', node, path });
-    const slots = slotsRead.value;
-    let slotNames: (string | symbol)[];
-    try {
-      slotNames = Reflect.ownKeys(slots);
-    } catch {
-      return {
-        cyclePath: null,
-        unreadable: { path, message: `node at ${path} is unreadable (unreadable slot names)` },
-      };
-    }
-    let childCount = 0;
-    for (let i = slotNames.length - 1; i >= 0; i--) {
-      const slotName = slotNames[i]!;
-      if (typeof slotName !== 'string') {
-        return {
-          cyclePath: null,
-          unreadable: {
-            path: `${path}/slots.${String(slotName)}`,
-            message: `node at ${path} is unreadable (slot keys must be strings)`,
-          },
-        };
-      }
-      const slotRead = readOwnField(slots, slotName);
-      if (!slotRead.ok || !slotRead.present) {
-        return {
-          cyclePath: null,
-          unreadable: {
-            path: `${path}/slots.${slotName}`,
-            message: `node at ${path}/slots.${slotName} is unreadable (unreadable slot descriptor)`,
-          },
-        };
-      }
-      const children = slotRead.value;
-      let isArray = false;
-      try {
-        isArray = Array.isArray(children);
-      } catch {
-        isArray = false;
-      }
-      if (!isArray) {
-        return {
-          cyclePath: null,
-          unreadable: {
-            path: `${path}/slots.${slotName}`,
-            message: `node at ${path}/slots.${slotName} is unreadable (slot value must be an array)`,
-          },
-        };
-      }
-      const lengthRead = readOwnField(children as object, 'length');
-      if (
-        !lengthRead.ok ||
-        !lengthRead.present ||
-        typeof lengthRead.value !== 'number' ||
-        !Number.isSafeInteger(lengthRead.value) ||
-        lengthRead.value < 0
-      ) {
-        return {
-          cyclePath: null,
-          unreadable: {
-            path: `${path}/slots.${slotName}`,
-            message: `node at ${path}/slots.${slotName} is unreadable (invalid slot length descriptor)`,
-          },
-        };
-      }
-      childCount += lengthRead.value;
-      if (childCount > maxChildrenPerNode) {
-        return {
-          cyclePath: null,
-          unreadable: null,
-          childrenLimitExceeded: { path, count: childCount },
-        };
-      }
-      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
-        return {
-          cyclePath: null,
-          unreadable: {
-            path: `${path}/slots.${slotName}`,
-            message: `node at ${path}/slots.${slotName} is unreadable (slot children carry extra properties)`,
-          },
-        };
-      }
-      for (let j = lengthRead.value - 1; j >= 0; j--) {
-        const childPath = `${path}/slots.${slotName}[${j}]`;
-        if (scheduledNodeCount >= maxNodes) {
-          return {
-            cyclePath: null,
-            unreadable: null,
-            nodeLimitExceeded: { path: childPath, count: scheduledNodeCount + 1 },
-          };
-        }
-        scheduledNodeCount += 1;
-        const childRead = readOwnField(children as object, String(j));
-        if (!childRead.ok || !childRead.present) {
-          return {
-            cyclePath: null,
-            unreadable: {
-              path: childPath,
-              message: `node at ${childPath} is unreadable (unreadable child descriptor)`,
-            },
-          };
-        }
-        stack.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
-      }
-    }
-  }
-  return { cyclePath: null, unreadable: null };
-}
+const LIMITS_STOP_RULES = new Set([
+  'limits.unreadable-node',
+  'limits.tree-cycle',
+  'limits.node-count',
+  'limits.children-count',
+]);
 
 const GATE_OPTION_KEYS: readonly (keyof GateOptions)[] = ['limits', 'catalog', 'budget', 'policy', 'fixers'];
 
@@ -621,72 +465,13 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const limits: Limits = mergeDefined(DEFAULT_LIMITS, limitsOption as Partial<Limits> | undefined, 'limits');
   const budgets: Budgets = mergeDefined(DEFAULT_BUDGETS, budgetOption as Partial<Budgets> | undefined, 'budget');
   assertLimitsAndBudgets(limits, budgets);
-  const slotCheck = findSlotCycle(ir, limits.maxNodes, limits.maxChildrenPerNode);
-  if (slotCheck.unreadable !== null) {
-    return {
-      ir,
-      verdict: 'block',
-      trace: [
-        {
-          ruleId: 'limits.unreadable-node',
-          severity: 'critical',
-          action: 'block',
-          nodePath: slotCheck.unreadable.path,
-          message: slotCheck.unreadable.message,
-        },
-      ],
-    };
+  const inlineBudgetScan = catalogOption === undefined && policyOption === undefined;
+  const budgetTrace: TraceEntry[] = [];
+  const visitBudgetProp = inlineBudgetScan ? createBudgetPropVisitor(budgets, budgetTrace) : undefined;
+  const trace: TraceEntry[] = checkLimits(ir, limits, visitBudgetProp);
+  if (trace.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+    return { ir, verdict: 'block', trace };
   }
-  if (slotCheck.nodeLimitExceeded !== undefined) {
-    const { path, count } = slotCheck.nodeLimitExceeded;
-    return {
-      ir,
-      verdict: 'block',
-      trace: [
-        {
-          ruleId: 'limits.node-count',
-          severity: 'critical',
-          action: 'block',
-          nodePath: path,
-          message: `node count ${count} exceeds limit ${limits.maxNodes}`,
-        },
-      ],
-    };
-  }
-  if (slotCheck.childrenLimitExceeded !== undefined) {
-    const { path, count } = slotCheck.childrenLimitExceeded;
-    return {
-      ir,
-      verdict: 'block',
-      trace: [
-        {
-          ruleId: 'limits.children-count',
-          severity: 'critical',
-          action: 'block',
-          nodePath: path,
-          message: `node has ${count} children, exceeds limit ${limits.maxChildrenPerNode}`,
-        },
-      ],
-    };
-  }
-  const cyclePath = slotCheck.cyclePath;
-  if (cyclePath !== null) {
-    // 环状 IR 不是树：任由后续 schema/whitelist/policy/budget 遍历会无限循环。
-    return {
-      ir,
-      verdict: 'block',
-      trace: [
-        {
-          ruleId: 'limits.tree-cycle',
-          severity: 'critical',
-          action: 'block',
-          nodePath: cyclePath,
-          message: `slot cycle detected at ${cyclePath}; recursive IR is not allowed`,
-        },
-      ],
-    };
-  }
-  const trace: TraceEntry[] = checkLimits(ir, limits);
   if (catalogOption !== undefined) {
     validateCatalog(catalogOption as Catalog);
     trace.push(...checkSchema(ir, catalogOption as Catalog));
@@ -702,6 +487,8 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
     }
     const evaluation = evaluationSnapshot.value;
     trace.push(...evaluation.entries);
+    // Policy callbacks may mutate IR. Keep budget evaluation after the callback
+    // so the gate checks the same tree state that will continue through fixes.
     trace.push(...checkBudget(ir, budgets));
     if (evaluation.fixRequests.length > 0) {
       const fixers = (fixersOption ?? {}) as Readonly<Record<string, Fixer>>;
@@ -756,7 +543,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
   } else {
-    trace.push(...checkBudget(ir, budgets));
+    trace.push(...(inlineBudgetScan ? budgetTrace : checkBudget(ir, budgets)));
   }
   return { ir: workingIr, verdict: aggregate(trace), trace };
 }

@@ -362,6 +362,23 @@ describe('gate pipeline with budget stage', () => {
     expect(result.trace[0]!.ruleId).toBe('budget.list-length');
   });
 
+  it('reuses the limits walk for budget checks and preserves slot traversal order', () => {
+    const tooLong = 'x'.repeat(DEFAULT_BUDGETS.maxTextLength + 1);
+    const ir = node('root', {}, {
+      first: [node('a', { content: tooLong })],
+      second: [node('b', { content: tooLong })],
+    });
+
+    const expected = checkBudget(ir, DEFAULT_BUDGETS);
+    const result = gate(ir);
+
+    expect(result.trace).toEqual(expected);
+    expect(result.trace.map((entry) => entry.nodePath)).toEqual([
+      '<root>/slots.first[0].props.content',
+      '<root>/slots.second[0].props.content',
+    ]);
+  });
+
   it('terminates on cyclic slots and fails closed instead of hanging', () => {
     const a = node('a', {});
     const b = node('b', {}, { default: [a] });

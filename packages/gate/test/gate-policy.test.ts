@@ -59,6 +59,20 @@ function tree(): IRNode {
 }
 
 describe('gate with policy + fix wiring', () => {
+  it('checks budgets after a policy callback changes the IR', () => {
+    const ir = makeNode('r', 'Text', { content: 'ok' }, {});
+    const result = gate(ir, {
+      budget: { maxTextLength: 4 },
+      policy: (current) => {
+        current.props['content'] = 'too long';
+        return { entries: [], fixRequests: [] };
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
+  });
+
   it('applies a complete transform fixer and projects the fixed IR (v2 6.3)', () => {
     const result = gate(tree(), {
       policy: (ir) => policy(ir, { baseline: [unlabeledButtonRule] }),

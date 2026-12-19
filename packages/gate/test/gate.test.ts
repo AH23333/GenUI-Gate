@@ -383,7 +383,7 @@ describe('gate hostile IR descriptors', () => {
     expect(symbolResult.trace[0]!.message).toContain('slot children carry extra properties');
   });
 
-  it('bounds cycle preflight on shared DAGs by maxNodes', () => {
+  it('bounds gate traversal on shared DAGs by maxNodes', () => {
     let slotReads = 0;
     const countNode = (value: Record<string, unknown>): IRNode =>
       new Proxy(value, {
@@ -405,12 +405,17 @@ describe('gate hostile IR descriptors', () => {
     const rawRoot: Record<string, unknown> = {
       id: 'root',
       type: 'Column',
+      props: {},
       slots: { default: [shared, shared] },
     };
-    Object.defineProperty(rawRoot, 'props', { get: () => { throw new Error('must not run'); } });
+    let policyCalled = false;
 
     const result = gate(countNode(rawRoot), {
       limits: { ...DEFAULT_LIMITS, maxNodes: 8 },
+      policy: () => {
+        policyCalled = true;
+        return { entries: [], fixRequests: [] };
+      },
     });
 
     expect(result.verdict).toBe('block');
@@ -420,9 +425,10 @@ describe('gate hostile IR descriptors', () => {
       action: 'block',
     });
     expect(slotReads).toBeLessThanOrEqual(9);
+    expect(policyCalled).toBe(false);
   });
 
-  it('enforces maxChildrenPerNode before enumerating child indexes in preflight', () => {
+  it('enforces maxChildrenPerNode before enumerating child indexes', () => {
     let ownKeysReads = 0;
     const target = Array.from({ length: DEFAULT_LIMITS.maxChildrenPerNode + 1 }, (_, i) => leaf(`child-${i}`));
     const children = new Proxy(target, {

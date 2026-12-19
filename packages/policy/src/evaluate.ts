@@ -170,14 +170,23 @@ function walkTree(
  * 单遍文档序遍历（显式栈、slots 键序 + 子索引序，与主遍历同序），
  * 收集 landmark/main 计数、文档语言声明与标题跳级序列。纯读，不改 IR。
  */
-export function computeTreeContext(root: IRNode): TreeContext {
+interface PolicyNode {
+  node: IRNode;
+  path: string;
+  type: string;
+  props: Record<string, unknown>;
+}
+
+function collectPolicyContext(root: IRNode): { ctx: TreeContext; nodes: PolicyNode[] } {
   const headingPrev = new Map<string, number | null>();
+  const nodes: PolicyNode[] = [];
   let landmarks = 0;
   let mains = 0;
   let hasLang = false;
   let lastHeadingLevel: number | null = null;
 
-  walkTree(root, (node, path, _type, props) => {
+  walkTree(root, (node, path, type, props) => {
+    nodes.push({ node, path, type, props });
     if (isLandmarkNode(node)) landmarks += 1;
     if (a11yRole(node) === 'main') mains += 1;
     if (!hasLang && nodeDeclaresLang(node)) hasLang = true;
@@ -192,7 +201,11 @@ export function computeTreeContext(root: IRNode): TreeContext {
     }
   });
 
-  return { landmarks, headingPrev, hasLang, mains };
+  return { ctx: { landmarks, headingPrev, hasLang, mains }, nodes };
+}
+
+export function computeTreeContext(root: IRNode): TreeContext {
+  return collectPolicyContext(root).ctx;
 }
 
 function mergeCandidates(componentBucket: number[] | undefined, globalBucket: number[] | undefined): number[] {
@@ -235,10 +248,32 @@ function mergeCandidates(componentBucket: number[] | undefined, globalBucket: nu
 export function evaluatePolicy(compiled: CompiledPolicy, root: IRNode): PolicyEvaluation {
   const entries: TraceEntry[] = [];
   const fixRequests: FixRequest[] = [];
-  const ctx = computeTreeContext(root);
+  // Context checks need whole-tree counts and heading order. Collect those
+  // alongside the validated preorder snapshot so policy evaluation does not
+  // walk and descriptor-check the complete IR a second time.
+  const { ctx, nodes } = collectPolicyContext(root);
+  const candidateCache = new Map<
+    string,
+    {
+      componentBucket: number[] | undefined;
+      globalBucket: number[] | undefined;
+      candidates: number[];
+    }
+  >();
 
-  walkTree(root, (node, path, type, props) => {
-    const candidates = mergeCandidates(compiled.buckets.get(type), compiled.buckets.get(null));
+  for (const { node, path, type, props } of nodes) {
+    const componentBucket = compiled.buckets.get(type);
+    const globalBucket = compiled.buckets.get(null);
+    let cached = candidateCache.get(type);
+    if (cached === undefined || cached.componentBucket !== componentBucket || cached.globalBucket !== globalBucket) {
+      cached = {
+        componentBucket,
+        globalBucket,
+        candidates: mergeCandidates(componentBucket, globalBucket),
+      };
+      candidateCache.set(type, cached);
+    }
+    const candidates = cached.candidates;
     for (const index of candidates) {
       const rule = compiled.rules[index]!;
       if (rule.mode === 'off') continue;
@@ -274,7 +309,7 @@ export function evaluatePolicy(compiled: CompiledPolicy, root: IRNode): PolicyEv
         });
       }
     }
-  });
+  }
 
   return { entries, fixRequests };
 }

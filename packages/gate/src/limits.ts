@@ -76,6 +76,13 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
  * slip past maxPropBytes entirely (a silently disabled size limit).
  */
 function propByteSize(value: JsonValue): number {
+  // Most IR props are scalar JSON values. Avoid allocating a one-entry stack
+  // for that common case; containers still use the bounded iterative scan.
+  if (typeof value === 'string') return jsonStringByteSize(value);
+  if (typeof value === 'number') return String(value).length;
+  if (typeof value === 'boolean') return value ? 4 : 5;
+  if (value === null) return 4;
+
   let total = 0;
   let budget = PROP_SCAN_BUDGET;
   const stack: JsonValue[] = [value];
@@ -253,7 +260,11 @@ function snapshotLimits(limits: Limits): Limits {
   return copy as Limits;
 }
 
-export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
+export function checkLimits(
+  root: IRNode,
+  limits: Limits,
+  visitProp?: (path: string, key: string | symbol, value: unknown, readable: boolean) => void,
+): TraceEntry[] {
   // Snapshot and validate before traversal: NaN/Infinity silently disable every
   // comparison (`size > NaN` is false), and direct property reads could run getters.
   const resolved = snapshotLimits(limits);
@@ -261,9 +272,8 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
   let nodeCount = 0;
   let aborted = false;
   // Ancestor path only: a shared node in two sibling slots is a DAG, not a
-  // cycle, while any back-edge on the current path must be pruned or a cyclic
-  // IR with a large maxNodes would spin forever (gate() rejects cycles first,
-  // but checkLimits is exported and must not hang on its own).
+  // cycle, while any back-edge on the current path must be pruned even when
+  // this exported function is called directly with a large maxNodes limit.
   const onPath = new Set<IRNode>();
   const stack: Frame[] = [{ kind: 'enter', node: root, path: '<root>', depth: 1 }];
 
@@ -333,6 +343,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
     }
     for (const key of propKeys) {
       if (typeof key !== 'string') {
+        visitProp?.(path, key, undefined, false);
         violations.push({
           ruleId: 'limits.prop-size',
           severity: 'critical',
@@ -344,6 +355,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       }
       const read = readOwnDataField(props, key);
       if (read.kind !== 'data') {
+        visitProp?.(path, key, undefined, false);
         violations.push({
           ruleId: 'limits.prop-size',
           severity: 'critical',
@@ -363,6 +375,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
           message: `prop "${key}" is ${size === Number.POSITIVE_INFINITY ? 'over scan budget' : `${size} bytes`}, exceeds limit ${resolved.maxPropBytes}`,
         });
       }
+      visitProp?.(path, key, read.value, true);
     }
 
     let slotNames: (string | symbol)[];
@@ -385,7 +398,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       }
       const slotRead = readOwnDataField(slots, slotName);
       if (slotRead.kind !== 'data') {
-        pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not an own data property`);
+        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" at ${path} is not an own data property`);
         continue;
       }
       const children = slotRead.value;
@@ -393,11 +406,11 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
       try {
         isArray = Array.isArray(children);
       } catch {
-        pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not readable`);
+        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" at ${path} is not readable`);
         continue;
       }
       if (!isArray) {
-        pushUnreadable(violations, path, `slot "${slotName}" at ${path} is not an array`);
+        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" at ${path} is not an array`);
         continue;
       }
       const lengthRead = readOwnDataField(children, 'length');
@@ -407,7 +420,7 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
         !Number.isSafeInteger(lengthRead.value) ||
         lengthRead.value < 0
       ) {
-        pushUnreadable(violations, path, `slot "${slotName}" length at ${path} is not readable`);
+        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" length at ${path} is not readable`);
         continue;
       }
       childCount += lengthRead.value;
@@ -422,7 +435,11 @@ export function checkLimits(root: IRNode, limits: Limits): TraceEntry[] {
         return violations;
       }
       if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
-        pushUnreadable(violations, path, `slot "${slotName}" at ${path} carries extra properties`);
+        pushUnreadable(
+          violations,
+          `${path}/slots.${slotName}`,
+          `slot children carry extra properties at ${path}/slots.${slotName}`,
+        );
         continue;
       }
       resolvedSlots.push({ name: slotName, children, length: lengthRead.value });
