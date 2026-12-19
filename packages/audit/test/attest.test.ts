@@ -448,6 +448,19 @@ describe('audit attestation bundles', () => {
     ).toThrow(RangeError);
   });
 
+  it('validates verify options and public key before returning malformed-bundle bad-format', () => {
+    expect(() =>
+      verifyAuditBundle({}, { publicKeyPem: pair.publicKeyPem, rawspec: PASSING_SPEC } as never),
+    ).toThrow(/unknown key "rawspec"/);
+    expect(() => verifyAuditBundle({}, { publicKeyPem: 'not a key' })).toThrow(RangeError);
+    expect(() => verifyAuditBundle({}, {} as VerifyBundleOptions)).toThrow(RangeError);
+    expect(() => verifyAuditBundle({}, null as unknown as VerifyBundleOptions)).toThrow(RangeError);
+    expect(verifyAuditBundle({}, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+  });
+
   it('rejects unknown keys and arrays in verify policyMeta instead of silently dropping fields', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     expect(() =>
@@ -800,6 +813,8 @@ describe('audit attestation bundles', () => {
     const bundle = signRun(run);
     const drifted = JSON.parse(JSON.stringify(run.report)) as typeof run.report;
     drifted.surfaces[0]!.verdict = 'block';
+    drifted.surfaces[0]!.blocked = true;
+    drifted.blockedSurfaceCount = 1;
     const check = verifyBundleAgainstReport(bundle, drifted);
     expect(check).toMatchObject({ ok: false, reason: 'verdict-mismatch' });
   });

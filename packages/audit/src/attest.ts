@@ -575,10 +575,8 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
  * (fail-closed: a policy-signed bundle requires the policy for that check).
  */
 export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions): AuditBundleCheck {
-  const bundle = snapshotAuditBundle(value);
-  if (bundle === null) {
-    return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
-  }
+  // Validate caller-side options and the public key before consuming the
+  // artifact so malformed bundles cannot mask a configuration error.
   const safeOptions = snapshotVerifyOptions(options);
   if (typeof safeOptions.publicKeyPem !== 'string') {
     throw new RangeError('publicKeyPem is not a parseable verification key');
@@ -587,6 +585,10 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
     createPublicKey(safeOptions.publicKeyPem);
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
+  }
+  const bundle = snapshotAuditBundle(value);
+  if (bundle === null) {
+    return { ok: false, reason: 'bad-format', message: 'value is not a well-formed audit attestation bundle' };
   }
   for (const entry of bundle.attestations) {
     if (entry.irHash !== entry.attestation.irHash) {
