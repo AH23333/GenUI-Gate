@@ -397,6 +397,38 @@ describe('audit attestation bundles', () => {
     expect(isAuditBundle(signed)).toBe(true);
   });
 
+  it('rejects bundle records carrying symbol own keys', () => {
+    const signed = signRun(runAudit(PASSING_SPEC));
+    const symbolicBundle = { ...signed } as Record<PropertyKey, unknown>;
+    symbolicBundle[Symbol('extra')] = true;
+    expect(isAuditBundle(symbolicBundle)).toBe(false);
+    expect(
+      verifyAuditBundle(symbolicBundle as unknown as AuditAttestationBundle, { publicKeyPem: pair.publicKeyPem }),
+    ).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const symbolicEntry = { ...signed.attestations[0]! } as Record<PropertyKey, unknown>;
+    symbolicEntry[Symbol('extra')] = true;
+    const entryCandidate = { ...signed, attestations: [symbolicEntry] };
+    expect(isAuditBundle(entryCandidate)).toBe(false);
+    expect(
+      verifyAuditBundle(entryCandidate as unknown as AuditAttestationBundle, { publicKeyPem: pair.publicKeyPem }),
+    ).toMatchObject({ ok: false, reason: 'bad-format' });
+
+    const symbolicAttestation = { ...signed.attestations[0]!.attestation } as Record<PropertyKey, unknown>;
+    symbolicAttestation[Symbol('extra')] = true;
+    const attestationCandidate = {
+      ...signed,
+      attestations: [{ ...signed.attestations[0]!, attestation: symbolicAttestation }],
+    };
+    expect(isAuditBundle(attestationCandidate)).toBe(false);
+    expect(
+      verifyAuditBundle(attestationCandidate as unknown as AuditAttestationBundle, {
+        publicKeyPem: pair.publicKeyPem,
+      }),
+    ).toMatchObject({ ok: false, reason: 'bad-format' });
+    expect(isAuditBundle(signed)).toBe(true);
+  });
+
   it('reads verify options via own data descriptors without running getters', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     let reads = 0;

@@ -133,15 +133,26 @@ const ENTRY_KEYS = ['surfaceId', 'irHash', 'attestation'] as const;
 const BUNDLE_KEYS = ['formatVersion', 'gateVersion', 'inputSha256', 'policyHash', 'attestations'] as const;
 
 function hasOnlyOwnKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
-  let names: string[];
+  let names: (string | symbol)[];
   try {
-    // Enumerable keys only: hidden non-enumerable helpers (toJSON) are allowed
-    // and must never be invoked; they are not part of the JSON shape.
-    names = Object.keys(value);
+    names = Reflect.ownKeys(value);
   } catch {
     return false;
   }
   for (const name of names) {
+    // Symbol-keyed fields never come from JSON and cannot be part of the closed
+    // bundle shape: reject them instead of silently dropping them in the snapshot.
+    if (typeof name === 'symbol') return false;
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, name);
+    } catch {
+      return false;
+    }
+    if (descriptor === undefined) return false;
+    // Enumerable keys only: hidden non-enumerable helpers (toJSON) are allowed
+    // and must never be invoked; they are not part of the JSON shape.
+    if (!descriptor.enumerable) continue;
     // An unexpected key (typo or injected field) must fail the closed bundle
     // shape instead of being silently dropped by the snapshot.
     if (!allowed.includes(name)) return false;
