@@ -402,9 +402,12 @@ function actionContainsInjection(action: Record<string, unknown>): boolean {
         if (item !== undefined) stack.push(item);
       }
     } else if (isPlainObject(value)) {
-      let keys: string[];
+      let keys: (string | symbol)[];
       try {
-        keys = Object.getOwnPropertyNames(value);
+        // Every own key is scanned, including hidden and symbol-keyed payload
+        // fields: an unscanned string would hide injection wording from the
+        // prompt-injection-action predicate.
+        keys = Reflect.ownKeys(value);
       } catch {
         continue;
       }
