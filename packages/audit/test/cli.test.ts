@@ -1147,6 +1147,20 @@ describe('ledger (real bin integration)', () => {
 });
 
 describe('audit CLI descriptor boundaries', () => {
+  it('rejects argv arrays carrying extra named or symbol properties', () => {
+    for (const enumerable of [true, false]) {
+      const io = new RecordingIo();
+      const argv = ['--version'];
+      Object.defineProperty(argv, 'extra', { value: '--json', enumerable, configurable: true });
+      expect(() => runCli(argv, io, 'v-test')).toThrow(RangeError);
+      expect(io.out).toHaveLength(0);
+    }
+    const symbolArgv = ['--version'];
+    (symbolArgv as unknown as Record<symbol, string>)[Symbol('extra')] = '--json';
+    expect(() => runCli(symbolArgv, new RecordingIo(), 'v-test')).toThrow(RangeError);
+    expect(runCli(['--version'], new RecordingIo(), 'v-test')).toBe(0);
+  });
+
   it('reads argv and io methods via descriptors without running getters', () => {
     const io = new RecordingIo();
     let reads = 0;

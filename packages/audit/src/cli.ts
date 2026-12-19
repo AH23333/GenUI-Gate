@@ -346,6 +346,20 @@ function snapshotArgv(argv: string[]): string[] {
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     throw new RangeError('cli argv must have a readable length');
   }
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(argv as object);
+  } catch {
+    throw new RangeError('cli argv must not carry extra properties');
+  }
+  for (const key of ownKeys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+    }
+    throw new RangeError('cli argv must not carry extra properties');
+  }
   const safeArgv: string[] = [];
   for (let index = 0; index < length; index += 1) {
     const value = readOwnDataField(argv, String(index), 'cli argv');
