@@ -403,6 +403,16 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
     if (fieldError !== null) return { ok: false, detail: fieldError };
     fixRequests.push(cloned.value as unknown as FixRequest);
   }
+  const fixRequestKeys = new Set(fixRequests.map((request) => request.ruleId + '\u0000' + request.nodePath));
+  for (const entry of entries) {
+    if (
+      entry.shadowAction === undefined &&
+      entry.action === 'transform' &&
+      !fixRequestKeys.has(entry.ruleId + '\u0000' + entry.nodePath)
+    ) {
+      return { ok: false, detail: 'transform policy entry has no matching fix request' };
+    }
+  }
   return { ok: true, value: { entries, fixRequests } };
 }
 
@@ -511,20 +521,18 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       return { ir: workingIr, verdict: 'block', trace };
     }
     const evaluation = evaluationSnapshot.value;
+    const initialLimitEntryKeys = new Set(
+      trace.filter((entry) => entry.ruleId.startsWith('limits.')).map(traceEntryKey),
+    );
     trace.push(...evaluation.entries);
     // Policy callbacks may mutate IR. Re-run the bounded limits walk after the
     // callback and collect budgets in that same pass, so an expanded DAG cannot
     // bypass maxNodes before the later policy/fix stages.
     const policyBudgetTrace: TraceEntry[] = [];
     const postPolicyLimits = checkLimits(ir, limits, createBudgetPropVisitor(budgets, policyBudgetTrace));
-    const seenLimitEntries = new Set<string>();
-    for (const entry of trace) {
-      if (entry.ruleId.startsWith('limits.')) {
-        seenLimitEntries.add(JSON.stringify([entry.ruleId, entry.nodePath, entry.message]));
-      }
-    }
+    const seenLimitEntries = new Set(initialLimitEntryKeys);
     for (const entry of postPolicyLimits) {
-      const key = JSON.stringify([entry.ruleId, entry.nodePath, entry.message]);
+      const key = traceEntryKey(entry);
       if (!seenLimitEntries.has(key)) {
         trace.push(entry);
         seenLimitEntries.add(key);

@@ -104,6 +104,36 @@ describe('gate with policy + fix wiring', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'schema.additionalProperties')).toBe(true);
   });
 
+  it('does not let policy trace entries mask real post-policy limit violations', () => {
+    const ir = makeNode('r', 'Text', {}, {});
+    const result = gate(ir, {
+      limits: { maxDepth: 1 },
+      policy: (current) => {
+        current.slots = { children: [makeNode('child', 'Text', {}, {})] };
+        return {
+          entries: [
+            {
+              ruleId: 'limits.tree-depth',
+              severity: 'warn',
+              action: 'pass',
+              nodePath: '<root>/slots.children[0]',
+              message: 'depth 2 exceeds limit 1',
+            },
+          ],
+          fixRequests: [],
+        };
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(
+      result.trace.some(
+        (entry) =>
+          entry.ruleId === 'limits.tree-depth' && entry.severity === 'critical' && entry.action === 'block',
+      ),
+    ).toBe(true);
+  });
+
   it('does not return an IR produced by a fixer that violates limits', () => {
     const ir = makeNode('r', 'Text', {}, {});
     const result = gate(ir, {
@@ -442,6 +472,36 @@ describe('gate idempotency with policy + fix (v2 15.0)', () => {
 });
 
 describe('hostile policy evaluation results', () => {
+  it('fails closed when a transform entry has no matching fix request', () => {
+    const ir = tree();
+    const result = gate(ir, {
+      policy: () => ({
+        entries: [
+          {
+            ruleId: 'orphan-transform',
+            severity: 'warn',
+            action: 'transform',
+            nodePath: '<root>',
+            message: 'missing fixer request',
+          },
+        ],
+        fixRequests: [],
+      }),
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace).toEqual([
+      {
+        ruleId: 'policy.unreadable-result',
+        severity: 'critical',
+        action: 'block',
+        nodePath: '<root>',
+        message: 'policy evaluation result is unreadable (transform policy entry has no matching fix request)',
+      },
+    ]);
+  });
+
   it('fails closed on hostile evaluation descriptors without running getters', () => {
     let reads = 0;
     const entriesGetter: Record<string, unknown> = { fixRequests: [] };

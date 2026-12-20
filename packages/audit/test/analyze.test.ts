@@ -381,9 +381,9 @@ describe('audit: report totals', () => {
   });
 
   it('keeps the worst severity and action when one rule id repeats in a trace', () => {
-    // gate 的 fix 复检降级路径会在同一 trace 里留两条同 ruleId 记录
-    // （policy 条目 action=transform + 降级条目 action=requireApproval）。
-    // 分组若取首条，报告的 ruleHits[].action 会与 surface verdict 相互矛盾。
+    // Gate trace can contain repeated entries for one rule id with different
+    // severity/action values. Grouping must keep the worst result instead of
+    // taking the first entry, or ruleHits would contradict the surface verdict.
     const spec = createSurface('s', [{ id: 'root', component: 'Text' }]);
     const report = audit(spec, {
       policy: () => ({
@@ -391,7 +391,7 @@ describe('audit: report totals', () => {
           {
             ruleId: 'policy.degraded',
             severity: 'warn',
-            action: 'transform',
+            action: 'pass',
             nodePath: '<root>',
             message: 'transform',
           },
