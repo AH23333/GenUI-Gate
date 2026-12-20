@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateCatalog, type Catalog } from '@genui/gate';
 import { runCatalogCli, type CatalogCliIo } from '../src';
-import { CORE, cleanupTempDirs, makeIo, makeTempDir } from './helpers';
+import { CORE, cleanupTempDirs, evaluateCatalogModule, makeIo, makeTempDir } from './helpers';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -30,7 +30,9 @@ describe('catalog CLI', () => {
     const code = runCatalogCli([join(dir, 'entry.ts')], io, '0.1.0');
     expect(code).toBe(0);
     expect(captured.stdoutText).toContain('export const genuiCatalog: Catalog =');
-    expect(captured.stdoutText).toContain('"tone"');
+    const catalog = evaluateCatalogModule(captured.stdoutText);
+    expect(() => validateCatalog(catalog)).not.toThrow();
+    expect(catalog.Text!.propsSchema.properties!['tone']!.enum).toEqual(['default', 'muted', 'danger']);
     expect(captured.stderrText).toContain('warning: ');
     expect(captured.stderrText).toContain('generated 12 component catalog entries');
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { validateCatalog, type Catalog } from '@genui/gate';
 import { DEFAULT_MAP_NAME, renderCatalogJson, renderCatalogModule } from '../src';
-import { CORE, generateFromSource } from './helpers';
+import { CORE, evaluateCatalogModule, generateFromSource } from './helpers';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -159,14 +159,21 @@ describe('catalog rendering', () => {
     // object (`out[key] = ...`) hits the inherited __proto__ setter instead, so
     // the component silently vanished from the rendered manifest.
     const catalog = JSON.parse(
-      '{"__proto__":{"propsSchema":{"type":"object"}},"Text":{"propsSchema":{"type":"object"}}}',
+      '{"__proto__":{"propsSchema":{"type":"object"}},"Text":{"propsSchema":{"type":"object","properties":{"__proto__":{"type":"string"}}}}}',
     ) as Catalog;
     expect(Object.keys(catalog)).toEqual(['__proto__', 'Text']);
     const parsed = JSON.parse(renderCatalogJson(catalog)) as Record<string, unknown>;
     expect(Object.keys(parsed)).toEqual(['__proto__', 'Text']);
     expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
     const text = renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME });
-    expect(text).toContain('"__proto__": {');
+    expect(text).toContain('JSON.parse(');
+    const evaluated = evaluateCatalogModule(text);
+    expect(Object.keys(evaluated)).toEqual(['__proto__', 'Text']);
+    expect(Object.getPrototypeOf(evaluated)).toBe(Object.prototype);
+    expect(Object.keys(evaluated['Text']!.propsSchema.properties!)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(evaluated['Text']!.propsSchema.properties!)).toBe(Object.prototype);
+    expect(() => validateCatalog(evaluated)).not.toThrow();
+    expect(evaluated).toEqual(parsed);
   });
 
   it('keeps module header metadata on one comment line', () => {

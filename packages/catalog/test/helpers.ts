@@ -1,7 +1,18 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Catalog } from '@genui/gate';
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { runCatalogCli, generateCatalog, type CatalogCliIo, type GenerateOptions, type GenerateResult } from '../src';
+
+export function evaluateCatalogModule(source: string): Catalog {
+  const output = transpileModule(source, {
+    compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
+  }).outputText;
+  const module = { exports: {} as Record<string, unknown> };
+  new Function('exports', 'module', output)(module.exports, module);
+  return module.exports['genuiCatalog'] as Catalog;
+}
 
 export const CORE = `
 export interface ColumnProps {
