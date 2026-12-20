@@ -1,5 +1,6 @@
 import { A2UISession } from '@genui/adapter-a2ui';
 import type { A2UIMessage } from '@genui/adapter-a2ui';
+import type { Catalog } from '@genui/gate';
 import type { IRNode } from '@genui/ir';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -231,13 +232,38 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
         },
       ],
       surfaceId: 'x',
-      gateOptions: { catalog },
+      gateOptions: { catalog: catalog as Catalog },
     });
     catalog.Text.propsSchema.required.length = 0;
 
     const state = loop.propose({ ruleId: 'text' });
     expect(state.denied).toEqual({ reason: 'blocked', message: 'proposal blocked by gate' });
     expect(state.staged).toBeNull();
+  });
+
+  it('preserves own __proto__ catalog keys during the snapshot', () => {
+    const catalog = JSON.parse('{"__proto__":{"propsSchema":{"type":"object"}}}') as Record<string, unknown>;
+    const loop = new ClosedLoop({
+      rules: [
+        {
+          id: 'proto',
+          description: 'emits a __proto__ component',
+          instantiate: (): A2UIMessage => ({
+            kind: 'createSurface',
+            payload: {
+              surfaceId: 'x',
+              components: [{ id: 'root', component: '__proto__' }],
+            },
+          }),
+        },
+      ],
+      surfaceId: 'x',
+      gateOptions: { catalog: catalog as Catalog },
+    });
+
+    const state = loop.propose({ ruleId: 'proto' });
+    expect(state.denied).toBeNull();
+    expect(state.staged).not.toBeNull();
   });
 
   it('rejects accessor gateOptions slots at construction without running getters', () => {

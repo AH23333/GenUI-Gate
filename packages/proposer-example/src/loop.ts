@@ -200,12 +200,12 @@ function snapshotCatalogValue(value: unknown, label: string, active = new Set<ob
         if (typeof key !== 'string' || !/^\d+$/.test(key) || Number(key) >= lengthRead.value || String(Number(key)) !== key) {
           throw new RangeError(label + ' has unknown key "' + String(key) + '"');
         }
+      }
+      for (let index = 0; index < lengthRead.value; index += 1) {
+        const key = String(index);
         const read = readOwnField(value, key);
         if (read.kind !== 'data') throw new RangeError(label + '.' + key + ' must be an own data property');
         copy[Number(key)] = snapshotCatalogValue(read.value, label + '[' + key + ']', active);
-      }
-      if (copy.length !== lengthRead.value) {
-        throw new RangeError(label + ' must not contain sparse entries');
       }
       return copy;
     }
@@ -229,7 +229,12 @@ function snapshotCatalogValue(value: unknown, label: string, active = new Set<ob
       if (typeof key !== 'string') throw new RangeError(label + ' has unknown key "' + String(key) + '"');
       const read = readOwnField(value, key);
       if (read.kind !== 'data') throw new RangeError(label + '.' + key + ' must be an own data property');
-      copy[key] = snapshotCatalogValue(read.value, label + '.' + key, active);
+      Object.defineProperty(copy, key, {
+        value: snapshotCatalogValue(read.value, label + '.' + key, active),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return copy;
   } finally {
