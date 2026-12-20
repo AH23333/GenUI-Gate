@@ -274,6 +274,45 @@ describe('gate with policy + fix wiring', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
   });
 
+  it('stops post-fix catalog traversal after a structural limit violation', () => {
+    const ir = makeNode('r', 'Text', {}, {});
+    let catalogReads = 0;
+    const catalog = new Proxy(
+      { Text: { propsSchema: { type: 'object' as const } } },
+      {
+        getOwnPropertyDescriptor(target, key) {
+          catalogReads += 1;
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    const result = gate(ir, {
+      limits: { maxNodes: 1 },
+      catalog,
+      policy: () => ({
+        entries: [],
+        fixRequests: [{ ruleId: 'expand', severity: 'warn', nodePath: '<root>', fixer: 'expand', message: 'expand' }],
+      }),
+      fixers: {
+        expand: (node) => ({
+          node: {
+            ...node,
+            slots: {
+              children: Array.from({ length: 100 }, (_, index) => makeNode('child-' + index, 'Text', {}, {})),
+            },
+          },
+          before: null,
+          after: 'expanded',
+        }),
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.children-count')).toBe(true);
+    expect(catalogReads).toBe(5);
+  });
+
   it('degrades an unknown fixer to error+block (fail-closed)', () => {
     const result = gate(tree(), {
       policy: (ir) => policy(ir, { baseline: [{ ...unlabeledButtonRule, fixer: 'missing' }] }),

@@ -531,6 +531,9 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
     trace.push(...policyBudgetTrace);
+    if (postPolicyLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+      return { ir: workingIr, verdict: 'block', trace };
+    }
     let postPolicyCatalogTrace: TraceEntry[] = [];
     if (catalogOption !== undefined) {
       postPolicyCatalogTrace = [
@@ -542,9 +545,6 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         return { ir: workingIr, verdict: 'block', trace };
       }
     }
-    if (postPolicyLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
-      return { ir: workingIr, verdict: 'block', trace };
-    }
     if (evaluation.fixRequests.length > 0) {
       const fixers = (fixersOption ?? {}) as Readonly<Record<string, Fixer>>;
       const fixResult = applyFixes(workingIr, evaluation.fixRequests, fixers);
@@ -552,6 +552,9 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       const postFixLimits = checkLimits(fixResult.ir, limits, createBudgetPropVisitor(budgets, postFixBudgetTrace));
       const newPostFixLimitEntries = appendDistinctTrace(trace, postFixLimits);
       const newPostFixBudgetEntries = appendDistinctTrace(trace, postFixBudgetTrace);
+      if (postFixLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+        return { ir: workingIr, verdict: 'block', trace };
+      }
       let postFixCatalogTrace: TraceEntry[] = [];
       if (catalogOption !== undefined) {
         postFixCatalogTrace = [
@@ -626,6 +629,9 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         const rerunLimits = checkLimits(rerun.ir, limits, createBudgetPropVisitor(budgets, rerunBudgetTrace));
         const newRerunLimitEntries = appendDistinctTrace(trace, rerunLimits);
         const newRerunBudgetEntries = appendDistinctTrace(trace, rerunBudgetTrace);
+        if (rerunLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+          return { ir: workingIr, verdict: 'block', trace };
+        }
         let newRerunCatalogEntries = 0;
         if (catalogOption !== undefined) {
           newRerunCatalogEntries = appendDistinctTrace(trace, [
