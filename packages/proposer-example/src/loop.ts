@@ -171,6 +171,72 @@ function copyOwnDataRecord(value: Record<string, unknown>, label: string): Recor
   return copy;
 }
 
+function snapshotCatalogValue(value: unknown, label: string, active = new Set<object>()): unknown {
+  if (value === null || value === undefined || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value !== 'object') {
+    throw new RangeError(label + ' must contain only JSON-like data');
+  }
+  if (active.has(value)) {
+    throw new RangeError(label + ' must not contain cycles');
+  }
+  active.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const lengthRead = readOwnField(value, 'length');
+      if (lengthRead.kind !== 'data' || typeof lengthRead.value !== 'number' || !Number.isSafeInteger(lengthRead.value) || lengthRead.value < 0) {
+        throw new RangeError(label + ' must be a readable array');
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value);
+      } catch {
+        throw new RangeError(label + ' keys are not readable');
+      }
+      const copy: unknown[] = [];
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key !== 'string' || !/^\d+$/.test(key) || Number(key) >= lengthRead.value || String(Number(key)) !== key) {
+          throw new RangeError(label + ' has unknown key "' + String(key) + '"');
+        }
+        const read = readOwnField(value, key);
+        if (read.kind !== 'data') throw new RangeError(label + '.' + key + ' must be an own data property');
+        copy[Number(key)] = snapshotCatalogValue(read.value, label + '[' + key + ']', active);
+      }
+      if (copy.length !== lengthRead.value) {
+        throw new RangeError(label + ' must not contain sparse entries');
+      }
+      return copy;
+    }
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value);
+    } catch {
+      throw new RangeError(label + ' prototype is not readable');
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError(label + ' must be a plain object');
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new RangeError(label + ' keys are not readable');
+    }
+    const copy: Record<string, unknown> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') throw new RangeError(label + ' has unknown key "' + String(key) + '"');
+      const read = readOwnField(value, key);
+      if (read.kind !== 'data') throw new RangeError(label + '.' + key + ' must be an own data property');
+      copy[key] = snapshotCatalogValue(read.value, label + '.' + key, active);
+    }
+    return copy;
+  } finally {
+    active.delete(value);
+  }
+}
+
 function snapshotGateOptions(value: unknown): GateOptions {
   if (value === undefined) return {};
   if (!isObjectRecord(value)) throw new RangeError('options.gateOptions must be an object');
@@ -182,6 +248,9 @@ function snapshotGateOptions(value: unknown): GateOptions {
     if (nested !== undefined && isObjectRecord(nested)) {
       copy[key] = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
     }
+  }
+  if (copy.catalog !== undefined) {
+    copy.catalog = snapshotCatalogValue(copy.catalog, 'options.gateOptions.catalog');
   }
   return copy as GateOptions;
 }

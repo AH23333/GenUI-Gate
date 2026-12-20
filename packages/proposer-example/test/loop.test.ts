@@ -212,6 +212,34 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(nestedState.denied).toBeNull();
   });
 
+  it('deeply snapshots catalog schemas at construction', () => {
+    const catalog = {
+      Text: { propsSchema: { type: 'object' as const, required: ['mustRemain'] } },
+    };
+    const loop = new ClosedLoop({
+      rules: [
+        {
+          id: 'text',
+          description: 'emits a Text surface',
+          instantiate: (): A2UIMessage => ({
+            kind: 'createSurface',
+            payload: {
+              surfaceId: 'x',
+              components: [{ id: 'root', component: 'Text', text: 'hello' }],
+            },
+          }),
+        },
+      ],
+      surfaceId: 'x',
+      gateOptions: { catalog },
+    });
+    catalog.Text.propsSchema.required.length = 0;
+
+    const state = loop.propose({ ruleId: 'text' });
+    expect(state.denied).toEqual({ reason: 'blocked', message: 'proposal blocked by gate' });
+    expect(state.staged).toBeNull();
+  });
+
   it('rejects accessor gateOptions slots at construction without running getters', () => {
     let reads = 0;
     const hostile: Record<string, unknown> = {};
