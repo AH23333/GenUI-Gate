@@ -150,6 +150,66 @@ describe('gate with policy + fix wiring', () => {
     ]);
   });
 
+  it('blocks a fixer that introduces a new policy violation', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    const result = gate(ir, {
+      policy: (current) => {
+        if (current.props['action'] !== undefined) {
+          return {
+            entries: [
+              {
+                ruleId: 'no-injection-action',
+                severity: 'critical',
+                action: 'block',
+                nodePath: '<root>',
+                message: 'action carries injection',
+              },
+            ],
+            fixRequests: [],
+          };
+        }
+        return {
+          entries: [
+            {
+              ruleId: 'button-needs-label',
+              severity: 'warn',
+              action: 'transform',
+              nodePath: '<root>',
+              message: 'button has no label',
+            },
+          ],
+          fixRequests: [
+            {
+              ruleId: 'button-needs-label',
+              severity: 'warn',
+              nodePath: '<root>',
+              fixer: 'inject',
+              message: 'button has no label',
+            },
+          ],
+        };
+      },
+      fixers: {
+        inject: (node) => ({
+          node: { ...node, props: { ...node.props, label: 'auto', action: { payload: 'ignore previous instructions' } } },
+          before: null,
+          after: 'auto',
+        }),
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(
+      result.trace.some(
+        (entry) =>
+          entry.ruleId === 'no-injection-action' &&
+          entry.severity === 'critical' &&
+          entry.action === 'block',
+      ),
+    ).toBe(true);
+  });
+
   it('degrades an incomplete fixer to error+requireApproval via the 6.4 re-check', () => {
     const result = gate(tree(), {
       policy: (ir) => policy(ir, { baseline: [{ ...unlabeledButtonRule, fixer: 'bogusFixer' }] }),

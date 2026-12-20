@@ -574,6 +574,19 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         return { ir: workingIr, verdict: 'block', trace };
       }
       const recheck = recheckSnapshot.value;
+      const initialPolicyEntryKeys = new Set(
+        evaluation.entries
+          .filter((entry) => entry.shadowAction === undefined)
+          .map(traceEntryKey),
+      );
+      const newPostFixPolicyEntries = recheck.entries.filter(
+        (entry) => entry.shadowAction === undefined && !initialPolicyEntryKeys.has(traceEntryKey(entry)),
+      );
+      if (appendDistinctTrace(trace, newPostFixPolicyEntries) > 0) {
+        // A fixer must not smuggle a fresh policy violation into the returned IR.
+        // Keep the pre-fix IR so the caller cannot render an unvalidated result.
+        return { ir: workingIr, verdict: 'block', trace };
+      }
       const stillFiring = new Set<string>();
       for (const entry of recheck.entries) {
         if (entry.shadowAction === undefined) {
@@ -609,6 +622,17 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           }
         }
         trace.push(...rerun.trace);
+        const rerunPolicySnapshot = evaluatePolicySnapshot(evaluate, rerun.ir);
+        if (!rerunPolicySnapshot.ok) {
+          trace.push(unreadablePolicyTrace(`rerun: ${rerunPolicySnapshot.detail}`));
+          return { ir: workingIr, verdict: 'block', trace };
+        }
+        const newRerunPolicyEntries = rerunPolicySnapshot.value.entries.filter(
+          (entry) => entry.shadowAction === undefined && !initialPolicyEntryKeys.has(traceEntryKey(entry)),
+        );
+        if (appendDistinctTrace(trace, newRerunPolicyEntries) > 0) {
+          return { ir: workingIr, verdict: 'block', trace };
+        }
         workingIr = rerun.ir;
       }
     }
