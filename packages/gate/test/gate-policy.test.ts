@@ -222,6 +222,58 @@ describe('gate with policy + fix wiring', () => {
     expect(degraded.message).toContain('transform degraded to requireApproval');
   });
 
+  it('rechecks limits and budgets after a degraded fixer rerun', () => {
+    const ir = makeNode('r', 'Text', { text: 'hi' }, {});
+    const oversized = 'x'.repeat(20_000);
+    const result = gate(ir, {
+      policy: (current) => {
+        const entries: PolicyEvaluation['entries'] = [];
+        const fixRequests: PolicyEvaluation['fixRequests'] = [];
+        if (current.props['done'] !== true) {
+          entries.push({
+            ruleId: 'r1',
+            severity: 'warn',
+            action: 'transform',
+            nodePath: '<root>',
+            message: 'r1',
+          });
+          fixRequests.push({ ruleId: 'r1', severity: 'warn', nodePath: '<root>', fixer: 'a', message: 'r1' });
+        }
+        if (current.props['fixed'] !== true) {
+          entries.push({
+            ruleId: 'r2',
+            severity: 'warn',
+            action: 'transform',
+            nodePath: '<root>',
+            message: 'r2',
+          });
+          fixRequests.push({ ruleId: 'r2', severity: 'warn', nodePath: '<root>', fixer: 'b', message: 'r2' });
+        }
+        return { entries, fixRequests };
+      },
+      fixers: {
+        a: (node) => ({
+          node: { ...node, props: { ...node.props, flagged: true } },
+          before: null,
+          after: true,
+        }),
+        b: (node) => ({
+          node:
+            node.props['flagged'] === true
+              ? { ...node, props: { ...node.props, fixed: true } }
+              : { ...node, props: { ...node.props, fixed: true, oversized } },
+          before: null,
+          after: true,
+        }),
+      },
+    });
+
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.prop-size')).toBe(true);
+    expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
+  });
+
   it('degrades an unknown fixer to error+block (fail-closed)', () => {
     const result = gate(tree(), {
       policy: (ir) => policy(ir, { baseline: [{ ...unlabeledButtonRule, fixer: 'missing' }] }),

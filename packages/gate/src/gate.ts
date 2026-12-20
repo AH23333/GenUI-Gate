@@ -622,15 +622,34 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           }
         }
         trace.push(...rerun.trace);
-        const rerunPolicySnapshot = evaluatePolicySnapshot(evaluate, rerun.ir);
-        if (!rerunPolicySnapshot.ok) {
-          trace.push(unreadablePolicyTrace(`rerun: ${rerunPolicySnapshot.detail}`));
+        const rerunBudgetTrace: TraceEntry[] = [];
+        const rerunLimits = checkLimits(rerun.ir, limits, createBudgetPropVisitor(budgets, rerunBudgetTrace));
+        const newRerunLimitEntries = appendDistinctTrace(trace, rerunLimits);
+        const newRerunBudgetEntries = appendDistinctTrace(trace, rerunBudgetTrace);
+        let newRerunCatalogEntries = 0;
+        if (catalogOption !== undefined) {
+          newRerunCatalogEntries = appendDistinctTrace(trace, [
+            ...checkSchema(rerun.ir, catalogOption as Catalog),
+            ...checkWhitelist(rerun.ir, catalogOption as Catalog),
+          ]);
+        }
+        if (newRerunLimitEntries > 0 || newRerunBudgetEntries > 0 || newRerunCatalogEntries > 0) {
           return { ir: workingIr, verdict: 'block', trace };
         }
+        const rerunPolicySnapshot = evaluatePolicySnapshot(evaluate, rerun.ir);
+        if (!rerunPolicySnapshot.ok) {
+          trace.push(unreadablePolicyTrace('rerun: ' + rerunPolicySnapshot.detail));
+          return { ir: workingIr, verdict: 'block', trace };
+        }
+        const rerunStillFiringKeptRequests = rerunPolicySnapshot.value.entries.some(
+          (entry) =>
+            entry.shadowAction === undefined &&
+            keptRequests.some((request) => request.ruleId === entry.ruleId && request.nodePath === entry.nodePath),
+        );
         const newRerunPolicyEntries = rerunPolicySnapshot.value.entries.filter(
           (entry) => entry.shadowAction === undefined && !initialPolicyEntryKeys.has(traceEntryKey(entry)),
         );
-        if (appendDistinctTrace(trace, newRerunPolicyEntries) > 0) {
+        if (appendDistinctTrace(trace, newRerunPolicyEntries) > 0 || rerunStillFiringKeptRequests) {
           return { ir: workingIr, verdict: 'block', trace };
         }
         workingIr = rerun.ir;
