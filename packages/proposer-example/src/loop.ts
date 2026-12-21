@@ -66,6 +66,15 @@ const MESSAGE_KINDS: ReadonlySet<string> = new Set<string>([
   'agentFunctionResponse',
 ]);
 
+const SURFACE_SCOPED_KINDS: ReadonlySet<string> = new Set<string>([
+  'createSurface',
+  'updateComponents',
+  'updateDataModel',
+  'deleteSurface',
+  'callRendererFunction',
+  'agentFunctionResponse',
+]);
+
 function errorMessage(error: unknown): string {
   let isError = false;
   try {
@@ -600,8 +609,18 @@ export class ClosedLoop {
 
   /** 应用一帧并返回存活 surface 的 IR（surface 缺失/不可渲染即抛错 → gate-error，fail-closed） */
   private applyFrame(frame: A2UIMessage): IRNode {
+    if (SURFACE_SCOPED_KINDS.has(frame.kind)) {
+      const frameSurfaceId = frame.payload['surfaceId'];
+      if (typeof frameSurfaceId !== 'string' || frameSurfaceId !== this.surfaceId) {
+        throw new Error(`surface "${this.surfaceId}" is not renderable after applying frame`);
+      }
+    }
     this.adapter.apply(frame);
     const snapshot = this.adapter.snapshot();
+    const firstIssue = snapshot.issues[0];
+    if (firstIssue !== undefined) {
+      throw new Error(`adapter rejected frame (${firstIssue.code})`);
+    }
     const surface = snapshot.surfaces.find((entry) => entry.surfaceId === this.surfaceId);
     if (surface === undefined || surface.deleted || surface.ir === null) {
       throw new Error(`surface "${this.surfaceId}" is not renderable after applying frame`);

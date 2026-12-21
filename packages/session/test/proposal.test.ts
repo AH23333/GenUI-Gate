@@ -595,7 +595,7 @@ describe('revert (v2 §10 回滚)', () => {
     expect(session.revert('z').status).toBe('no-snapshot');
   });
 
-  it('staged 不受 revert 影响（IR′ 是绝对态，diff 过期由宿主重算）', () => {
+  it('revert 会清除基于旧 cursor 的 staged 预览，避免状态与重放分叉', () => {
     const { session } = newSession();
     session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
     session.commit('z', {});
@@ -605,8 +605,7 @@ describe('revert (v2 §10 回滚)', () => {
     const staged = session.getStaged('z');
     const diffBefore = staged!.diff;
     session.revert('z');
-    expect(session.getStaged('z')).toBe(staged);
-    expect(session.getStaged('z')!.diff).toEqual(diffBefore);
+    expect(session.getStaged('z')).toBeNull();
   });
 
   it('commit-after-revert 截断重做尾巴：回滚后新 commit 使分叉历史不可达', () => {

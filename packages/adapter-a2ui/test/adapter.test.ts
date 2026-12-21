@@ -877,6 +877,67 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
 
+  it('contains a stateful proxy that throws during a later clone', () => {
+    let reads = 0;
+    const target = { user: 'Ada' };
+    const dataModel = new Proxy(target, {
+      ownKeys(value) {
+        return Reflect.ownKeys(value);
+      },
+      getOwnPropertyDescriptor(value, key) {
+        reads += 1;
+        if (reads >= 5) throw new Error('stateful proxy trap');
+        return Reflect.getOwnPropertyDescriptor(value, key);
+      },
+    });
+    const session = new A2UISession();
+    expect(() =>
+      session.apply({
+        kind: 'createSurface',
+        payload: { surfaceId: 's', dataModel: dataModel as never },
+      }),
+    ).not.toThrow();
+    expect(session.snapshot().surfaces).toEqual([]);
+    expect(session.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: '"createSurface" payload could not be applied safely' },
+    ]);
+  });
+
+  it('does not partially apply component updates when a later clone throws', () => {
+    const session = new A2UISession();
+    session.apply(
+      msg(
+        '{"version":"1.0","createSurface":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"before"}]}}',
+      ),
+    );
+
+    let ownKeysCalls = 0;
+    const unstable = new Proxy(
+      { id: 'late', component: 'Text', text: 'late' },
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          if (ownKeysCalls >= 4) throw new Error('stateful proxy trap');
+          return Reflect.ownKeys(target);
+        },
+      },
+    );
+    expect(() =>
+      session.apply({
+        kind: 'updateComponents',
+        payload: {
+          surfaceId: 's',
+          components: [{ id: 'root', component: 'Text', text: 'after' }, unstable],
+        },
+      }),
+    ).not.toThrow();
+
+    const snapshot = session.snapshot();
+    expect(snapshot.surfaces[0]?.componentCount).toBe(1);
+    expect(snapshot.surfaces[0]?.ir?.props['text']).toBe('before');
+    expect(snapshot.issues.map((issue) => issue.code)).toContain('invalid-message-payload');
+  });
+
   it('rejects message and components arrays carrying extra own named or symbol properties', () => {
     const validMessage: A2UIMessage = {
       kind: 'createSurface',

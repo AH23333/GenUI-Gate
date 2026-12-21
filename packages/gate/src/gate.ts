@@ -334,7 +334,14 @@ function validateFixRequestSnapshot(record: Record<string, unknown>, label: stri
   if (!SEVERITY_VALUES.includes(record.severity as Severity)) {
     return `${label}.severity must be a valid severity`;
   }
+  if (record.severity !== 'warn' && record.severity !== 'error') {
+    return `${label}.severity must be "warn" or "error" for a transform fix request`;
+  }
   return null;
+}
+
+function policyRulePathKey(ruleId: string, nodePath: string): string {
+  return JSON.stringify([ruleId, nodePath]);
 }
 
 function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation> {
@@ -388,6 +395,7 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
     entries.push(cloned.value as unknown as TraceEntry);
   }
   const fixRequests: FixRequest[] = [];
+  const seenFixRequestKeys = new Set<string>();
   for (let i = 0; i < fixRequestsArray.value.length; i += 1) {
     const cloned = cloneOwnRecord(
       fixRequestsArray.value[i],
@@ -401,14 +409,20 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
       `evaluation.fixRequests[${i}]`,
     );
     if (fieldError !== null) return { ok: false, detail: fieldError };
-    fixRequests.push(cloned.value as unknown as FixRequest);
+    const request = cloned.value as unknown as FixRequest;
+    const requestKey = policyRulePathKey(request.ruleId, request.nodePath);
+    if (seenFixRequestKeys.has(requestKey)) {
+      return { ok: false, detail: `evaluation.fixRequests[${i}] duplicates ruleId/nodePath` };
+    }
+    seenFixRequestKeys.add(requestKey);
+    fixRequests.push(request);
   }
-  const fixRequestKeys = new Set(fixRequests.map((request) => request.ruleId + '\u0000' + request.nodePath));
+  const fixRequestKeys = new Set(fixRequests.map((request) => policyRulePathKey(request.ruleId, request.nodePath)));
   for (const entry of entries) {
     if (
       entry.shadowAction === undefined &&
       entry.action === 'transform' &&
-      !fixRequestKeys.has(entry.ruleId + '\u0000' + entry.nodePath)
+      !fixRequestKeys.has(policyRulePathKey(entry.ruleId, entry.nodePath))
     ) {
       return { ok: false, detail: 'transform policy entry has no matching fix request' };
     }
@@ -458,6 +472,27 @@ function appendDistinctTrace(target: TraceEntry[], additions: readonly TraceEntr
   return appended;
 }
 
+interface BoundaryRecheck {
+  readonly trace: TraceEntry[];
+  readonly hardLimit: boolean;
+}
+
+function recheckBoundariesForGate(
+  ir: IRNode,
+  limits: Limits,
+  budgets: Budgets,
+  catalog: Catalog | undefined,
+): BoundaryRecheck {
+  const budgetTrace: TraceEntry[] = [];
+  const limitTrace = checkLimits(ir, limits, createBudgetPropVisitor(budgets, budgetTrace));
+  const trace = [...limitTrace, ...budgetTrace];
+  const hardLimit = limitTrace.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId));
+  if (!hardLimit && catalog !== undefined) {
+    trace.push(...checkSchema(ir, catalog), ...checkWhitelist(ir, catalog));
+  }
+  return { trace, hardLimit };
+}
+
 const GATE_OPTION_KEYS: readonly (keyof GateOptions)[] = ['limits', 'catalog', 'budget', 'policy', 'fixers'];
 
 export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
@@ -504,7 +539,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const budgetTrace: TraceEntry[] = [];
   const visitBudgetProp = inlineBudgetScan ? createBudgetPropVisitor(budgets, budgetTrace) : undefined;
   const trace: TraceEntry[] = checkLimits(ir, limits, visitBudgetProp);
-  if (trace.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+  if (trace.some((entry) => entry.ruleId.startsWith('limits.'))) {
     return { ir, verdict: 'block', trace };
   }
   if (catalogOption !== undefined) {
@@ -539,7 +574,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
     trace.push(...policyBudgetTrace);
-    if (postPolicyLimits.some((entry) => LIMITS_STOP_RULES.has(entry.ruleId))) {
+    if (postPolicyLimits.length > 0 || policyBudgetTrace.some((entry) => entry.ruleId === 'budget.scan-budget')) {
       return { ir: workingIr, verdict: 'block', trace };
     }
     let postPolicyCatalogTrace: TraceEntry[] = [];
@@ -554,8 +589,18 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
     if (evaluation.fixRequests.length > 0) {
+      // A fixer is only allowed to complete transform work.  If the same
+      // evaluation also contains an enforce block/approval entry, keep the
+      // original IR so the fixer cannot erase evidence for that decision and
+      // make the next gate pass.
+      const hasNonTransformEnforcement = evaluation.entries.some(
+        (entry) => entry.shadowAction === undefined && entry.action !== 'pass' && entry.action !== 'transform',
+      );
+      if (hasNonTransformEnforcement) {
+        return { ir: workingIr, verdict: aggregate(trace), trace };
+      }
       const fixers = (fixersOption ?? {}) as Readonly<Record<string, Fixer>>;
-      const fixResult = applyFixes(workingIr, evaluation.fixRequests, fixers);
+      const fixResult = applyFixes(workingIr, evaluation.fixRequests, fixers, limits);
       const postFixBudgetTrace: TraceEntry[] = [];
       const postFixLimits = checkLimits(fixResult.ir, limits, createBudgetPropVisitor(budgets, postFixBudgetTrace));
       const newPostFixLimitEntries = appendDistinctTrace(trace, postFixLimits);
@@ -585,6 +630,11 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         return { ir: workingIr, verdict: 'block', trace };
       }
       const recheck = recheckSnapshot.value;
+      const recheckBoundaries = recheckBoundariesForGate(fixResult.ir, limits, budgets, catalogOption as Catalog | undefined);
+      const newRecheckBoundaryEntries = appendDistinctTrace(trace, recheckBoundaries.trace);
+      if (newRecheckBoundaryEntries > 0) {
+        return { ir: workingIr, verdict: 'block', trace };
+      }
       const initialPolicyEntryKeys = new Set(
         evaluation.entries
           .filter((entry) => entry.shadowAction === undefined)
@@ -601,13 +651,13 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       const stillFiring = new Set<string>();
       for (const entry of recheck.entries) {
         if (entry.shadowAction === undefined) {
-          stillFiring.add(`${entry.ruleId}\u0000${entry.nodePath}`);
+          stillFiring.add(policyRulePathKey(entry.ruleId, entry.nodePath));
         }
       }
       const degradedKeys = new Set<string>();
       for (const entry of fixResult.trace) {
-        if (entry.action === 'transform' && stillFiring.has(`${entry.ruleId}\u0000${entry.nodePath}`)) {
-          degradedKeys.add(`${entry.ruleId}\u0000${entry.nodePath}`);
+        if (entry.action === 'transform' && stillFiring.has(policyRulePathKey(entry.ruleId, entry.nodePath))) {
+          degradedKeys.add(policyRulePathKey(entry.ruleId, entry.nodePath));
         }
       }
       if (degradedKeys.size === 0) {
@@ -616,13 +666,13 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       } else {
         const keptRequests: FixRequest[] = [];
         for (const request of evaluation.fixRequests) {
-          if (!degradedKeys.has(`${request.ruleId}\u0000${request.nodePath}`)) {
+          if (!degradedKeys.has(policyRulePathKey(request.ruleId, request.nodePath))) {
             keptRequests.push(request);
           }
         }
-        const rerun = applyFixes(workingIr, keptRequests, fixers);
+        const rerun = applyFixes(workingIr, keptRequests, fixers, limits);
         for (const entry of fixResult.trace) {
-          if (degradedKeys.has(`${entry.ruleId}\u0000${entry.nodePath}`)) {
+          if (degradedKeys.has(policyRulePathKey(entry.ruleId, entry.nodePath))) {
             trace.push({
               ruleId: entry.ruleId,
               severity: 'error',
@@ -653,6 +703,11 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         const rerunPolicySnapshot = evaluatePolicySnapshot(evaluate, rerun.ir);
         if (!rerunPolicySnapshot.ok) {
           trace.push(unreadablePolicyTrace('rerun: ' + rerunPolicySnapshot.detail));
+          return { ir: workingIr, verdict: 'block', trace };
+        }
+        const rerunBoundaries = recheckBoundariesForGate(rerun.ir, limits, budgets, catalogOption as Catalog | undefined);
+        const newRerunBoundaryEntries = appendDistinctTrace(trace, rerunBoundaries.trace);
+        if (newRerunBoundaryEntries > 0) {
           return { ir: workingIr, verdict: 'block', trace };
         }
         const rerunStillFiringKeptRequests = rerunPolicySnapshot.value.entries.some(

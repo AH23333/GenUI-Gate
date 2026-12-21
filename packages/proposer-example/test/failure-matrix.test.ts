@@ -100,9 +100,8 @@ interface FaultSpec {
   /** 期望 state.denied（null = 不置 denied） */
   readonly deniedReason: 'gate-error' | null;
   /**
-   * 基线模式：'with' = 先提交 CREATE 基线再注入（garbage/dropped-* 路径与基线无关）；
-   * 'without' = 空_loop 注入——stray-surface 的 gate-error 依赖「应用后 surface 不可渲染」，
-   * 有基线时 demo surface 存在，stray 帧成为无可见变化的合法提案（正常 stage，非故障）。
+   * 基线模式：'with' = 先提交 CREATE 基线再注入；'without' = 空_loop 注入。
+   * ClosedLoop 对所有 surface 级帧强制单 surface 边界，因此 stray-surface 两种模式都拒绝。
    */
   readonly baseline: 'with' | 'without';
 }
@@ -132,11 +131,6 @@ describe('adapter 行：流损坏四故障 → fail-closed + 基线保留（§14
       // denied 精确（dropped-* 不置 denied；gate-error 精确对象）
       if (fault.deniedReason === null) {
         expect(state.denied).toBeNull();
-      } else if (fault.baseline === 'without') {
-        expect(state.denied).toEqual({
-          reason: 'gate-error',
-          message: `frame evaluation failed: surface "${DEMO_SURFACE_ID}" is not renderable after applying frame`,
-        });
       } else {
         expect(state.denied?.reason).toBe('gate-error');
       }
@@ -180,18 +174,13 @@ describe('故障可观测性混沌（§15.5 最小注入）', () => {
           let state: ClosedLoopState;
           if (op.kind === 'fault') {
             const spec = faultSpecOf(op.goal.ruleId);
-            // stray-surface 的结局依赖基线：有已提交 surface → 正常 stage（stray 帧无可见变化）；
-            // 无基线 → surface 不可渲染 → denied gate-error。两者均立即可观测。
+            // surface 边界在 adapter 之前拒绝 stray-surface，两种基线都立即可观测。
             const hasBaseline = loop.getCommittedFrames().length > 0;
             state = loop.propose(op.goal);
             expect(loop.getLastIngestResult()!.status).toBe(spec.ingest);
             if (spec.deniedReason !== null) {
               if (op.goal.ruleId === 'stray-surface') {
-                if (hasBaseline) {
-                  expect(state.staged).not.toBeNull();
-                } else {
-                  expect(state.denied?.reason).toBe('gate-error');
-                }
+                expect(state.denied?.reason).toBe('gate-error');
               } else {
                 expect(state.denied?.reason).toBe(spec.deniedReason);
               }

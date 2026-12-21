@@ -77,7 +77,7 @@ export interface RevertResult {
 export type SessionEvent =
   | { kind: 'staged'; zone: string; proposalId: string; seq: number; verdict: VerdictAction }
   | { kind: 'stage-denied'; zone: string; reason: 'blocked' | 'user-lock'; seq: number }
-  | { kind: 'staged-aborted'; zone: string; proposalId: string; reason: 'superseded-by-newer' | 'zone-locked' | 'user-abort'; seq: number }
+  | { kind: 'staged-aborted'; zone: string; proposalId: string; reason: 'superseded-by-newer' | 'zone-locked' | 'user-abort' | 'reverted'; seq: number }
   | { kind: 'committed'; zone: string; proposalId: string; committedSeq: number; supersededId: string | null; userConfirmed: boolean }
   | { kind: 'reverted'; zone: string; restoredProposalId: string; revertedProposalId: string | null; steps: number; cancelledInflight: number }
   | { kind: 'revert-failed'; zone: string; reason: 'no-snapshot' | 'snapshot-corrupted'; steps: number }

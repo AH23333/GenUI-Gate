@@ -581,23 +581,33 @@ export class A2UISession {
       ...(typeof version === 'string' ? { version } : {}),
       ...(safeMessageIndex !== undefined ? { messageIndex: safeMessageIndex } : {}),
     };
-    switch (kind) {
-      case 'createSurface':
-        this.applyCreateSurface(safeMessage);
-        break;
-      case 'updateComponents':
-        this.applyUpdateComponents(safeMessage);
-        break;
-      case 'updateDataModel':
-        this.applyUpdateDataModel(safeMessage);
-        break;
-      case 'deleteSurface':
-        this.applyDeleteSurface(safeMessage);
-        break;
-      case 'callRendererFunction':
-      case 'agentFunctionResponse':
-        this.recordVersion(safeMessage);
-        break;
+    try {
+      switch (kind) {
+        case 'createSurface':
+          this.applyCreateSurface(safeMessage);
+          break;
+        case 'updateComponents':
+          this.applyUpdateComponents(safeMessage);
+          break;
+        case 'updateDataModel':
+          this.applyUpdateDataModel(safeMessage);
+          break;
+        case 'deleteSurface':
+          this.applyDeleteSurface(safeMessage);
+          break;
+        case 'callRendererFunction':
+        case 'agentFunctionResponse':
+          this.recordVersion(safeMessage);
+          break;
+      }
+    } catch {
+      // A stateful/revoked proxy can pass one descriptor walk and fail on a
+      // later clone. Keep the adapter boundary total and make the frame
+      // observable as invalid instead of leaking a host exception.
+      this.issues.push({
+        code: 'invalid-message-payload',
+        message: `"${kind}" payload could not be applied safely`,
+      });
     }
   }
 
@@ -688,12 +698,12 @@ export class A2UISession {
       ...(typeof catalogId === 'string' ? { catalogId } : {}),
     };
     if (message.version !== undefined) state.versions.push(message.version);
-    this.surfaces.set(surfaceId, state);
 
     const components = payload['components'];
     if (components !== undefined) {
       this.upsertComponents(state, components, message);
     }
+    this.surfaces.set(surfaceId, state);
   }
 
   private applyUpdateComponents(message: A2UIMessage): void {
@@ -702,6 +712,7 @@ export class A2UISession {
     const state = this.lookupSurface(surfaceId, message);
     if (state === undefined) return;
     this.upsertComponents(state, payload['components'], message);
+    this.recordVersion(message);
   }
 
   private applyUpdateDataModel(message: A2UIMessage): void {
@@ -751,9 +762,13 @@ export class A2UISession {
           return;
         }
         state.dataModel = clone(root) as Record<string, unknown>;
+        this.recordVersion(message);
         return;
       }
-      pointerSet(state.dataModel, pointer, clone(value as JsonValue));
+      const nextDataModel = clone(state.dataModel as JsonValue) as Record<string, unknown>;
+      pointerSet(nextDataModel, pointer, clone(value as JsonValue));
+      state.dataModel = nextDataModel;
+      this.recordVersion(message);
     } catch (error) {
       if (error instanceof PointerError) {
         this.pushIssue(message, {
@@ -773,6 +788,7 @@ export class A2UISession {
     const state = this.lookupSurface(surfaceId, message);
     if (state === undefined) return;
     state.deleted = true;
+    this.recordVersion(message);
   }
 
   private lookupSurface(surfaceId: unknown, message: A2UIMessage): SurfaceState | undefined {
@@ -792,9 +808,6 @@ export class A2UISession {
       });
       return undefined;
     }
-    if (message.version !== undefined && !state.versions.includes(message.version)) {
-      state.versions.push(message.version);
-    }
     return state;
   }
 
@@ -809,9 +822,11 @@ export class A2UISession {
       return;
     }
     const seen = new Set<string>();
+    const updates: Array<readonly [string, RawComponent]> = [];
+    const pendingIssues: AdapterIssue[] = [];
     for (const entry of rawItems) {
       if (typeof entry !== 'object' || entry === null) {
-        this.pushIssue(message, {
+        pendingIssues.push({
           code: 'invalid-components',
           message: 'components entry is not a JSON object',
           surfaceId: state.surfaceId,
@@ -825,7 +840,7 @@ export class A2UISession {
         entryIsArray = true;
       }
       if (entryIsArray) {
-        this.pushIssue(message, {
+        pendingIssues.push({
           code: 'invalid-components',
           message: 'components entry is not a JSON object',
           surfaceId: state.surfaceId,
@@ -833,7 +848,7 @@ export class A2UISession {
         continue;
       }
       if (!isJsonValue(entry) || !hasOnlyArrayIndexesDeep(entry)) {
-        this.pushIssue(message, {
+        pendingIssues.push({
           code: 'invalid-components',
           message:
             'components entry is not plain JSON (cycle, non-JSON value, or depth over 256)',
@@ -844,7 +859,7 @@ export class A2UISession {
       const component = entry as RawComponent;
       const id = readOwnData(component, 'id');
       if (typeof id !== 'string' || id === '') {
-        this.pushIssue(message, {
+        pendingIssues.push({
           code: 'missing-component-id',
           message: 'component is missing a non-empty string "id"',
           surfaceId: state.surfaceId,
@@ -853,7 +868,7 @@ export class A2UISession {
       }
       const componentType = readOwnData(component, 'component');
       if (typeof componentType !== 'string') {
-        this.pushIssue(message, {
+        pendingIssues.push({
           code: 'missing-component-type',
           message: `component "${id}" is missing a string "component" type`,
           surfaceId: state.surfaceId,
@@ -861,7 +876,7 @@ export class A2UISession {
         });
       }
       if (seen.has(id)) {
-        this.pushIssue(message, {
+        pendingIssues.push({
           code: 'duplicate-component-id',
           message: `component id "${id}" appears more than once in one update, last definition wins`,
           surfaceId: state.surfaceId,
@@ -869,8 +884,10 @@ export class A2UISession {
         });
       }
       seen.add(id);
-      state.components.set(id, clone(component as JsonValue) as RawComponent);
+      updates.push([id, clone(component as JsonValue) as RawComponent]);
     }
+    for (const issue of pendingIssues) this.pushIssue(message, issue);
+    for (const [id, component] of updates) state.components.set(id, component);
   }
 
   private pushIssue(message: A2UIMessage, issue: AdapterIssue): void {

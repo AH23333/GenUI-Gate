@@ -52,6 +52,14 @@ const SPECIAL_RULES: ProposerRule[] = [
       }) as unknown as A2UIMessage,
   },
   {
+    id: 'invalid-components',
+    description: 'emits a frame with adapter-invalid components',
+    instantiate: (): A2UIMessage => ({
+      kind: 'updateComponents',
+      payload: { surfaceId: DEMO_SURFACE_ID, components: [] },
+    }),
+  },
+  {
     id: 'oversized-frame',
     description: 'emits a frame above the queue byte budget (dropped-oversized)',
     instantiate: (): A2UIMessage => ({
@@ -554,6 +562,21 @@ describe('回滚（revert）', () => {
     assertReplayInvariant(loop);
   });
 
+  it('revert clears a staged preview based on the reverted cursor', () => {
+    const loop = createLoop();
+    loop.propose(CREATE);
+    loop.confirm();
+    loop.propose(CHIP);
+    loop.confirm();
+    loop.propose(DETAILS);
+    expect(loop.state().staged).not.toBeNull();
+    expect(loop.revert(1).status).toBe('reverted');
+    expect(loop.state().staged).toBeNull();
+    expect(loop.getStagedFrame()).toBeNull();
+    expect(findById(surfaceOf(loop).ir!, 'details_card')).toBeNull();
+    assertReplayInvariant(loop);
+  });
+
   it('ringSize 3：第 4 次提交逐出最旧快照；帧日志保留全链（重放源不因逐出而剪）', () => {
     const loop = createLoop({ ringSize: 3 });
     loop.propose(CREATE);
@@ -593,6 +616,29 @@ describe('拒绝路径（fail-closed：denied + adapter 回滚）', () => {
     expect(counts.proposals).toBe(1); // stage 被拒不进 proposals 口径
   });
 
+  it('rejects adapter issues instead of staging a partial/no-op IR', () => {
+    const loop = createLoop({ rules: [SPECIAL_RULES.find((rule) => rule.id === 'invalid-components')!, ...createDemoRules(DEMO_SURFACE_ID)] });
+    loop.propose(CREATE);
+    loop.confirm();
+    const before = loop.adapterSnapshot();
+    const state = loop.propose({ ruleId: 'invalid-components' });
+    expect(state.denied?.reason).toBe('gate-error');
+    expect(state.denied?.message).toContain('adapter rejected frame');
+    expect(state.staged).toBeNull();
+    expect(loop.adapterSnapshot()).toEqual(before);
+  });
+
+  it('rejects a foreign surface even when the target surface already exists', () => {
+    const loop = createLoop({ rules: [SPECIAL_RULES[1]!, ...createDemoRules(DEMO_SURFACE_ID)] });
+    loop.propose(CREATE);
+    loop.confirm();
+    const before = loop.adapterSnapshot();
+    const state = loop.propose({ ruleId: 'stray-surface' });
+    expect(state.denied?.reason).toBe('gate-error');
+    expect(state.staged).toBeNull();
+    expect(loop.adapterSnapshot()).toEqual(before);
+  });
+
   it('帧结构非法（未知 kind）→ denied(gate-error)，不触碰 adapter', () => {
     const loop = createLoop({ rules: [SPECIAL_RULES[0]!, ...createDemoRules(DEMO_SURFACE_ID)] });
     const state = loop.propose({ ruleId: 'garbage' });
@@ -624,7 +670,7 @@ describe('拒绝路径（fail-closed：denied + adapter 回滚）', () => {
   });
 
   it('超预算帧（300KB > maxFrameBytes 256KB）→ dropped-oversized', () => {
-    const loop = createLoop({ rules: [SPECIAL_RULES[3]!, ...createDemoRules(DEMO_SURFACE_ID)] });
+    const loop = createLoop({ rules: [SPECIAL_RULES.find((rule) => rule.id === 'oversized-frame')!, ...createDemoRules(DEMO_SURFACE_ID)] });
     const state = loop.propose({ ruleId: 'oversized-frame' });
     const ingest = loop.getLastIngestResult()!;
     expect(ingest.status).toBe('dropped-oversized');

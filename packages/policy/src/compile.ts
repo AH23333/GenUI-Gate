@@ -418,8 +418,21 @@ function hashableRule(rule: CompiledRule): JsonValue {
   };
 }
 
+function sameStrings(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
 function findRelaxations(previous: CompiledRule, current: CompiledRule): string[] {
   const relaxations: string[] = [];
+  if (
+    current.matchComponent !== previous.matchComponent ||
+    !sameStrings(current.presentProps, previous.presentProps) ||
+    !sameStrings(current.absentProps, previous.absentProps) ||
+    current.check !== previous.check ||
+    current.fixer !== previous.fixer
+  ) {
+    relaxations.push('match/check/fixer changes are not allowed across layers');
+  }
   if (ACTION_RANK[current.action] < ACTION_RANK[previous.action]) {
     relaxations.push(`action ${previous.action} -> ${current.action}`);
   }

@@ -439,7 +439,7 @@ export class SessionMetrics {
       case 'staged-aborted':
         assertEventString('proposalId', event.proposalId);
         assertEventInteger('seq', event.seq, 1);
-        assertEventReason('reason', event.reason, ['superseded-by-newer', 'zone-locked', 'user-abort']);
+        assertEventReason('reason', event.reason, ['superseded-by-newer', 'zone-locked', 'user-abort', 'reverted']);
         break;
       case 'committed':
         assertEventString('proposalId', event.proposalId);

@@ -1,11 +1,19 @@
 import type { IRNode, JsonValue } from '@genui/ir';
 import { isJsonValue } from '@genui/ir';
+import { checkLimits, DEFAULT_LIMITS, type Limits } from './limits';
 import type { Severity, TraceEntry } from './types';
 
 /** 单帧 fix 链应用次数上限（v2 §6.6），超次降级 block */
 export const MAX_FIX_CHAIN = 50;
 /** fix 路径段数上限：applyFixes 独立使用时的递归深度护栏（与 limits.maxDepth 对齐） */
 export const MAX_FIX_PATH_DEPTH = 32;
+const FIXER_INPUT_STOP_RULES = new Set([
+  'limits.unreadable-node',
+  'limits.tree-cycle',
+  'limits.node-count',
+  'limits.children-count',
+  'limits.prop-size',
+]);
 
 /**
  * 具名修复器（v2 §6.4）：纯函数，输入目标节点，输出修复后节点 + before/after 快照。
@@ -89,6 +97,44 @@ function readSlotsRecord(node: object): Record<string, unknown> | null {
     return null;
   }
   return read.value as Record<string, unknown>;
+}
+
+function cloneFixerInput(value: unknown, active = new Set<object>()): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (active.has(value)) throw new Error('fixer input contains a cycle');
+  active.add(value);
+  try {
+    const isArray = Array.isArray(value);
+    if (isArray) {
+      const length = readOwnField(value, 'length');
+      if (!length.ok || !length.present || typeof length.value !== 'number' || !Number.isSafeInteger(length.value) || length.value < 0) {
+        throw new Error('fixer input has an unreadable array');
+      }
+      const copy: unknown[] = [];
+      for (let i = 0; i < length.value; i += 1) {
+        const item = readOwnField(value, String(i));
+        if (!item.ok || !item.present) throw new Error('fixer input has an unreadable array item');
+        copy.push(cloneFixerInput(item.value, active));
+      }
+      return copy;
+    }
+    const keys = Reflect.ownKeys(value);
+    if (keys.some((key) => typeof key !== 'string')) throw new Error('fixer input has a symbol key');
+    const copy: Record<string, unknown> = {};
+    for (const key of keys as string[]) {
+      const field = readOwnField(value, key);
+      if (!field.ok || !field.present) throw new Error('fixer input has an unreadable field');
+      Object.defineProperty(copy, key, {
+        value: cloneFixerInput(field.value, active),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  } finally {
+    active.delete(value);
+  }
 }
 
 function hasOnlyArrayIndexes(value: object, length: number): boolean {
@@ -227,7 +273,9 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Appli
   if (segments.length === 0) {
     let rawResult: unknown;
     try {
-      rawResult = fixer(node);
+      const fixerInput = cloneFixerInput(node);
+      if (fixerInput === null || typeof fixerInput !== 'object' || Array.isArray(fixerInput)) return null;
+      rawResult = fixer(fixerInput as IRNode);
     } catch {
       return null;
     }
@@ -401,6 +449,7 @@ export function applyFixes(
   root: IRNode,
   requests: readonly FixRequest[],
   fixers: Readonly<Record<string, Fixer>>,
+  limits: Limits = DEFAULT_LIMITS,
 ): FixResult {
   const trace: TraceEntry[] = [];
   const safeRequests = snapshotFixRequests(requests);
@@ -413,6 +462,12 @@ export function applyFixes(
     }
     return { ir: root, trace, applied: 0 };
   }
+  if (safeRequests.length === 0) return { ir: root, trace, applied: 0 };
+  // Fixers receive a deep isolated copy. Validate the input with the same
+  // structural and prop-size limits before cloning so a policy mutation or a
+  // direct applyFixes call cannot make a sparse hostile array an unbounded walk.
+  const inputLimitTrace = checkLimits(root, limits).filter((entry) => FIXER_INPUT_STOP_RULES.has(entry.ruleId));
+  if (inputLimitTrace.length > 0) return { ir: root, trace: inputLimitTrace, applied: 0 };
   let ir = root;
   let applied = 0;
 

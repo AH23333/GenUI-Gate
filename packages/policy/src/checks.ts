@@ -412,11 +412,14 @@ function textHitsPatterns(text: string, patterns: readonly string[]): boolean {
 const ACTION_SCAN_BUDGET = 4096;
 
 /** action 载荷内任意字符串命中注入模式表：显式栈 + 预算，深度/环安全。 */
-function actionContainsInjection(action: Record<string, unknown>): boolean {
+function actionContainsInjection(action: unknown): boolean {
   let visited = 0;
   const stack: unknown[] = [action];
   while (stack.length > 0) {
-    if (visited >= ACTION_SCAN_BUDGET) return false;
+    // An unscanned action is not evidence of safety. Treat exhaustion as a
+    // hit so a hostile payload cannot place its directive just beyond the
+    // bounded walk and turn a security rule into a fail-open predicate.
+    if (visited >= ACTION_SCAN_BUDGET) return true;
     visited += 1;
     const value = stack.pop();
     if (typeof value === 'string') {
@@ -477,7 +480,7 @@ export const BUILTIN_CHECKS: CheckRegistry = {
   },
   'prompt-injection-action': (node: IRNode): boolean => {
     const action = propValue(node, 'action');
-    return isPlainObject(action) && actionContainsInjection(action);
+    return actionContainsInjection(action);
   },
   'hidden-text': (node: IRNode): boolean => {
     const meta = propValue(node, 'accessibility');

@@ -632,6 +632,21 @@ export class ProposalSession {
     }
 
     // 回滚执行序（v2 §10）：取消 inflight → 恢复 IR′（焦点恢复 best-effort：focusHint 随快照返还，宿主执行）
+    // A staged preview is based on the old cursor. Reverting while it is
+    // alive would leave session state and the adapter replay source diverged,
+    // so abort it before moving the cursor.
+    const staged = state.staged;
+    if (staged !== null) {
+      state.staged = null;
+      this.emit({
+        kind: 'staged-aborted',
+        zone,
+        proposalId: staged.id,
+        reason: 'reverted',
+        seq: this.nextSeq,
+      });
+    }
+
     const cancelledInflight = this.cancelInflight(state);
     const reverted = state.ring[state.cursor]!;
     state.cursor = targetIndex;

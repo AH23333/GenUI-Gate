@@ -118,6 +118,16 @@ describe('compilePolicy', () => {
     );
   });
 
+  it('rejects higher-layer changes to match/check/fixer even when severity tightens', () => {
+    expectIssue(
+      {
+        baseline: [{ id: 'shared', match: { component: 'Text' }, check: 'always', severity: 'warn', action: 'pass', message: 'base' }],
+        runtime: [{ id: 'shared', match: { component: 'NoSuchComponent' }, check: 'always', severity: 'error', action: 'block', message: 'tightened' }],
+      },
+      'match/check/fixer changes are not allowed across layers',
+    );
+  });
+
   it('rejects duplicate rule ids within a layer but allows cross-layer overrides', () => {
     expectIssue(
       {

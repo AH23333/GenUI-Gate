@@ -73,6 +73,34 @@ describe('gate with policy + fix wiring', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
   });
 
+  it('stops before fixers when a policy mutates the IR beyond bounded limits', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    const items = new Array(1_000_000_000);
+    let fixerCalls = 0;
+    const result = gate(ir, {
+      policy: (current) => {
+        current.props['items'] = items as never;
+        return {
+          entries: [
+            { ruleId: 'label', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'label' },
+          ],
+          fixRequests: [{ ruleId: 'label', severity: 'warn', nodePath: '<root>', fixer: 'label', message: 'label' }],
+        };
+      },
+      fixers: {
+        label: (node) => {
+          fixerCalls += 1;
+          return { node: { ...node, props: { ...node.props, label: 'ok' } }, before: null, after: 'ok' };
+        },
+      },
+    });
+
+    expect(fixerCalls).toBe(0);
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.prop-size')).toBe(true);
+  });
+
   it('reapplies structural limits after a policy callback expands the IR into a shared DAG', () => {
     const ir = makeNode('r', 'Text', {}, {});
     const leaf = makeNode('leaf', 'Text', {}, {});
@@ -180,6 +208,57 @@ describe('gate with policy + fix wiring', () => {
     ]);
   });
 
+  it('accepts an error severity transform fix request and preserves its trace severity', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    const result = gate(ir, {
+      policy: (current) => {
+        if (current.props['label'] !== undefined) return { entries: [], fixRequests: [] };
+        return {
+        entries: [
+          {
+            ruleId: 'button-needs-label',
+            severity: 'error',
+            action: 'transform',
+            nodePath: '<root>',
+            message: 'button has no label',
+          },
+        ],
+        fixRequests: [
+          {
+            ruleId: 'button-needs-label',
+            severity: 'error',
+            nodePath: '<root>',
+            fixer: 'ensureLabel',
+            message: 'button has no label',
+          },
+        ],
+        };
+      },
+      fixers: FIXERS,
+    });
+
+    expect(result.verdict).toBe('transform');
+    expect(result.ir.props['label']).toBe('auto');
+    expect(result.trace).toEqual([
+      {
+        ruleId: 'button-needs-label',
+        severity: 'error',
+        action: 'transform',
+        nodePath: '<root>',
+        message: 'button has no label',
+      },
+      {
+        ruleId: 'button-needs-label',
+        severity: 'error',
+        action: 'transform',
+        nodePath: '<root>',
+        message: 'button has no label',
+        before: null,
+        after: 'auto',
+      },
+    ]);
+  });
+
   it('blocks a fixer that introduces a new policy violation', () => {
     const ir = makeNode('r', 'Button', {}, {});
     const result = gate(ir, {
@@ -238,6 +317,71 @@ describe('gate with policy + fix wiring', () => {
           entry.action === 'block',
       ),
     ).toBe(true);
+  });
+
+  it('blocks when the policy mutates the fixer output after boundary checks', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    let calls = 0;
+    const result = gate(ir, {
+      policy: (current) => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            entries: [
+              { ruleId: 'label', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'label' },
+            ],
+            fixRequests: [{ ruleId: 'label', severity: 'warn', nodePath: '<root>', fixer: 'label', message: 'label' }],
+          };
+        }
+        current.props['injected'] = new Date(0) as never;
+        return { entries: [], fixRequests: [] };
+      },
+      fixers: {
+        label: (node) => ({ node: { ...node, props: { ...node.props, label: 'ok' } }, before: null, after: 'ok' }),
+      },
+    });
+    expect(calls).toBe(2);
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.prop-size')).toBe(true);
+  });
+
+  it('does not let a transform fixer erase an enforce block or approval entry', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    const result = gate(ir, {
+      policy: () => ({
+        entries: [
+          { ruleId: 'label', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'label' },
+          { ruleId: 'review', severity: 'error', action: 'requireApproval', nodePath: '<root>', message: 'review' },
+        ],
+        fixRequests: [{ ruleId: 'label', severity: 'warn', nodePath: '<root>', fixer: 'label', message: 'label' }],
+      }),
+      fixers: {
+        label: (node) => ({ node: { ...node, props: { ...node.props, label: 'ok' } }, before: null, after: 'ok' }),
+      },
+    });
+    expect(result.verdict).toBe('requireApproval');
+    expect(result.ir).toBe(ir);
+    expect(ir.props['label']).toBeUndefined();
+  });
+
+  it('isolates fixer input from in-place mutation when the fixer rejects', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    const result = gate(ir, {
+      policy: () => ({
+        entries: [{ ruleId: 'mutate', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'mutate' }],
+        fixRequests: [{ ruleId: 'mutate', severity: 'warn', nodePath: '<root>', fixer: 'mutate', message: 'mutate' }],
+      }),
+      fixers: {
+        mutate: (node) => {
+          node.props['injected'] = 'leak';
+          return null;
+        },
+      },
+    });
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(ir.props['injected']).toBeUndefined();
   });
 
   it('degrades an incomplete fixer to error+requireApproval via the 6.4 re-check', () => {
@@ -683,6 +827,7 @@ describe('hostile policy evaluation results', () => {
     const badRequests: unknown[] = [
       { ...validRequest, ruleId: 1 },
       { ...validRequest, severity: 'fatal' },
+      { ...validRequest, severity: 'critical' },
       { ...validRequest, nodePath: null },
       { ...validRequest, fixer: 42 },
       { ...validRequest, message: 42 },
@@ -694,6 +839,23 @@ describe('hostile policy evaluation results', () => {
       expect(result.verdict).toBe('block');
       expect(result.trace.some((item) => item.ruleId === 'policy.unreadable-result')).toBe(true);
     }
+  });
+
+  it('rejects duplicate fix requests for one rule and node path', () => {
+    const ir = tree();
+    const result = gate(ir, {
+      policy: () => ({
+        entries: [{ ruleId: 'dup', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'dup' }],
+        fixRequests: [
+          { ruleId: 'dup', severity: 'warn', nodePath: '<root>', fixer: 'ensureLabel', message: 'dup' },
+          { ruleId: 'dup', severity: 'warn', nodePath: '<root>', fixer: 'ensureLabel', message: 'dup again' },
+        ],
+      }),
+      fixers: FIXERS,
+    });
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(result.trace[0]?.ruleId).toBe('policy.unreadable-result');
   });
 
   it('rejects policy trace entries that violate severity/action legality or shadow pairing', () => {

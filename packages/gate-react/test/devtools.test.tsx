@@ -92,6 +92,19 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(document.querySelector('[data-testid="devtools-event-3"]')).not.toBeNull();
   });
 
+  it('renders the staged-aborted reason emitted by revert', () => {
+    const metrics = drive(
+      staged(1, 'pass'),
+      { kind: 'staged-aborted', zone: 'main', proposalId: 'p1', reason: 'reverted', seq: 2 },
+    );
+    render(<DevtoolsPanel snapshot={metrics.snapshot()} />);
+    const items = [...document.querySelectorAll('[data-testid="devtools-events"] li')];
+    expect(items.map((li) => li.textContent)).toEqual([
+      '#2 staged-aborted [main] p1 · reverted',
+      '#1 staged [main] p1 · pass',
+    ]);
+  });
+
   it('eventLimit：仅渲染最近 N 条（最旧端截断）', () => {
     const metrics = drive(staged(1, 'pass'), committed(1, true), staged(2, 'pass'));
     render(<DevtoolsPanel snapshot={metrics.snapshot()} eventLimit={2} />);

@@ -180,6 +180,27 @@ describe('applyFixes', () => {
     expect(result.trace.every((entry) => entry.action === 'transform')).toBe(true);
   });
 
+  it('rejects oversized sparse props before cloning fixer input', () => {
+    const items = new Array(1_000_000_000);
+    const input = makeNode('r', 'Row', { items: items as never }, {});
+    let fixerCalls = 0;
+    const result = applyFixes(
+      input,
+      [request({ nodePath: '<root>' })],
+      {
+        ensureLabel: (node) => {
+          fixerCalls += 1;
+          return ensureLabel(node);
+        },
+      },
+    );
+
+    expect(fixerCalls).toBe(0);
+    expect(result.ir).toBe(input);
+    expect(result.applied).toBe(0);
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.prop-size')).toBe(true);
+  });
+
   it('degrades to error+block for an unknown fixer without touching the tree', () => {
     const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'nope' })], FIXERS);
     expect(result.applied).toBe(0);
@@ -458,7 +479,7 @@ describe('applyFixes', () => {
     expect(namedResult.applied).toBe(0);
     expect(namedResult.ir).toBe(namedIr);
     expect(namedResult.trace).toHaveLength(1);
-    expect(namedResult.trace[0]).toMatchObject({ action: 'block', nodePath: '<root>/slots.content[0]' });
+    expect(namedResult.trace[0]).toMatchObject({ action: 'block', ruleId: 'limits.unreadable-node' });
 
     const symbolic = [makeNode('t1', 'Text', { text: 'hello' }, {})] as unknown as Record<PropertyKey, unknown>;
     symbolic[Symbol('extra')] = true;
@@ -726,11 +747,9 @@ describe('applyFixes', () => {
     expect(result.ir).toBe(symbolicIr);
     expect(result.trace).toHaveLength(1);
     expect(result.trace[0]).toMatchObject({
-      ruleId: 'test.needs-label',
-      severity: 'error',
+      ruleId: 'limits.unreadable-node',
+      severity: 'critical',
       action: 'block',
-      nodePath: '<root>/slots.content[0]',
-      message: 'component needs a label; fixer "ensureLabel" not applicable',
     });
   });
 

@@ -103,7 +103,7 @@ const EVENT_KINDS: readonly string[] = [
 ];
 const VERDICTS: readonly string[] = ['pass', 'transform', 'requireApproval', 'block'];
 const STAGE_DENIED_REASONS: readonly string[] = ['blocked', 'user-lock'];
-const STAGED_ABORTED_REASONS: readonly string[] = ['superseded-by-newer', 'zone-locked', 'user-abort'];
+const STAGED_ABORTED_REASONS: readonly string[] = ['superseded-by-newer', 'zone-locked', 'user-abort', 'reverted'];
 const REVERT_FAILED_REASONS: readonly string[] = ['no-snapshot', 'snapshot-corrupted'];
 const COUNT_FIELDS = COUNT_ROWS.map(([field]) => field);
 const RATE_FIELDS = RATE_ROWS.map(([field]) => field);
