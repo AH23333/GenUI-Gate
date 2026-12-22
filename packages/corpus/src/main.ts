@@ -66,6 +66,10 @@ const io: CliIo = {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content, 'utf8');
   },
+  writeExclusive(path, content) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content, { encoding: 'utf8', flag: 'wx' });
+  },
   stdout(text) {
     process.stdout.write(text);
   },

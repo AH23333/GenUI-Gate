@@ -52,6 +52,7 @@ interface TestIo {
   files: Map<string, string>;
   out: string[];
   err: string[];
+  exclusiveWrites: number;
 }
 
 /**
@@ -67,6 +68,7 @@ function makeIo(): TestIo {
     }
   }
   const writes = new Map<string, string>();
+  let exclusiveWrites = 0;
   const out: string[] = [];
   const err: string[] = [];
   const io: CliIo = {
@@ -86,6 +88,12 @@ function makeIo(): TestIo {
     write(path, content) {
       writes.set(toPosix(path), content);
     },
+    writeExclusive(path, content) {
+      const key = toPosix(path);
+      if (files.has(key) || writes.has(key)) throw new Error('EEXIST: ' + path);
+      exclusiveWrites += 1;
+      writes.set(key, content);
+    },
     stdout(text) {
       out.push(text);
     },
@@ -93,7 +101,7 @@ function makeIo(): TestIo {
       err.push(text);
     },
   };
-  return { io, writes, files, out, err };
+  return { io, writes, files, out, err, get exclusiveWrites() { return exclusiveWrites; } };
 }
 
 describe('corpus CLI', () => {
@@ -240,6 +248,7 @@ describe('corpus capture CLI', () => {
     expect(text).toContain('result:  PASS');
     expect(text).toContain('next: pnpm corpus build && pnpm corpus validate');
     expect(text).toContain('commit the specimen + sidecar + refreshed manifest.json together');
+    expect(t.exclusiveWrites).toBe(2);
     expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'spec.json')))).toBe(CAPTURE_SPEC);
     expect(t.writes.get(toPosix(join(ROOTS.communityRoot, 'spec.json.meta.json')))).toBe(
       '{\n  "name": "agent-x demo",\n  "license": "MIT"\n}\n',

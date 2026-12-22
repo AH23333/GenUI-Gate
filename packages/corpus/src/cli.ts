@@ -44,6 +44,8 @@ Exit codes:
 /** CliIo extends the loader seam with writes and process output. */
 export interface CliIo extends CorpusIo {
   write(path: string, content: string): void;
+  /** Atomically create a new file without replacing an existing path. */
+  writeExclusive?(path: string, content: string): void;
   stdout(text: string): void;
   stderr(text: string): void;
 }
@@ -147,6 +149,19 @@ function snapshotCliIo(io: CliIo): CliIo {
   const list = readMethod('list');
   const exists = readMethod('exists');
   const write = readMethod('write');
+  let writeExclusive: ((...args: unknown[]) => unknown) | undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(io as object, 'writeExclusive');
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor) || typeof descriptor.value !== 'function') {
+        throw new RangeError('corpus: io.writeExclusive must be an own data function');
+      }
+      writeExclusive = descriptor.value as (...args: unknown[]) => unknown;
+    }
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('corpus: io.writeExclusive must be an own data function');
+  }
   const stdout = readMethod('stdout');
   const stderr = readMethod('stderr');
   return {
@@ -156,6 +171,13 @@ function snapshotCliIo(io: CliIo): CliIo {
     write: (path: string, content: string) => {
       write.call(io, path, content);
     },
+    ...(writeExclusive !== undefined
+      ? {
+          writeExclusive: (path: string, content: string) => {
+            writeExclusive!.call(io, path, content);
+          },
+        }
+      : {}),
     stdout: (text: string) => {
       stdout.call(io, text);
     },

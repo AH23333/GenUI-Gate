@@ -40,6 +40,8 @@ export interface CaptureResult {
 export interface CaptureIo extends CorpusIo {
   /** Write a file (parent directories are the caller's/io's concern). */
   write(path: string, content: string): void;
+  /** Atomically create a new file, failing when the path already exists. */
+  writeExclusive?(path: string, content: string): void;
 }
 
 const FILE_RE = /^[a-z0-9][a-z0-9._-]*\.(json|jsonl)$/;
@@ -144,6 +146,19 @@ function snapshotCaptureIo(io: CaptureIo): CaptureIo {
   const list = readMethod('list');
   const exists = readMethod('exists');
   const write = readMethod('write');
+  let writeExclusive: ((...args: unknown[]) => unknown) | undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(io as object, 'writeExclusive');
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor) || typeof descriptor.value !== 'function') {
+        throw new RangeError('capture: io.writeExclusive must be an own data function');
+      }
+      writeExclusive = descriptor.value as (...args: unknown[]) => unknown;
+    }
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    throw new RangeError('capture: io.writeExclusive must be an own data function');
+  }
   return {
     read: (path: string) => read.call(io, path) as string,
     list: (dir: string) => list.call(io, dir) as string[],
@@ -151,6 +166,13 @@ function snapshotCaptureIo(io: CaptureIo): CaptureIo {
     write: (path: string, content: string) => {
       write.call(io, path, content);
     },
+    ...(writeExclusive !== undefined
+      ? {
+          writeExclusive: (path: string, content: string) => {
+            writeExclusive!.call(io, path, content);
+          },
+        }
+      : {}),
   };
 }
 
@@ -213,8 +235,9 @@ export function captureSpecimen(io: CaptureIo, roots: CorpusRoots, request: Capt
 // ignored by the loader (isSpecimenFile excludes *.meta.json) and the corpus
 // still loads; the reverse order leaves a specimen without provenance, which
 // breaks every corpus command until manual cleanup.
-  safeIo.write(sidecarPath, renderSidecar(safeRequest));
-  safeIo.write(specimenPath, safeRequest.raw);
+  const writeNew = safeIo.writeExclusive ?? safeIo.write;
+  writeNew(sidecarPath, renderSidecar(safeRequest));
+  writeNew(specimenPath, safeRequest.raw);
   return {
     specimenPath,
     sidecarPath,

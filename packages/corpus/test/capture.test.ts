@@ -370,6 +370,30 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
       /already exists: community-root\/agent-run\.json\.meta\.json/,
     );
   });
+
+  it('preserves a specimen created after the preflight existence check', () => {
+    const { io, files } = makeIo();
+    const specimenPath = 'community-root/agent-run.json';
+    let raced = false;
+    const raceIo = {
+      ...io,
+      exists(path: string): boolean {
+        if (path === specimenPath && !raced) {
+          raced = true;
+          files[specimenPath] = 'concurrent specimen';
+          return false;
+        }
+        return Object.hasOwn(files, path);
+      },
+      writeExclusive(path: string, content: string): void {
+        if (Object.hasOwn(files, path)) throw new Error('EEXIST: target already exists');
+        io.write(path, content);
+      },
+    };
+
+    expect(() => captureSpecimen(raceIo as CaptureIo, ROOTS, makeRequest())).toThrow(/EEXIST/);
+    expect(files[specimenPath]).toBe('concurrent specimen');
+  });
   it('reads capture io methods and roots via own data descriptors without running getters', () => {
     let reads = 0;
     const accessorIo: Record<string, unknown> = { ...makeIo().io };
