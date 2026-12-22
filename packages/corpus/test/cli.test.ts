@@ -104,13 +104,24 @@ function makeIo(): TestIo {
   return { io, writes, files, out, err, get exclusiveWrites() { return exclusiveWrites; } };
 }
 
+function legacyCliIo(io: CliIo): CliIo {
+  return {
+    read: io.read,
+    list: io.list,
+    exists: io.exists,
+    write: io.write,
+    stdout: io.stdout,
+    stderr: io.stderr,
+  };
+}
+
 describe('corpus CLI', () => {
   const base = makeIo();
   const specimens: CorpusSpecimen[] = loadCorpus(base.io, ROOTS);
 
   it('lists all 53 specimens with the corpus count line', () => {
     const t = makeIo();
-    const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, ['list']);
+    const code = runCorpusCli(legacyCliIo(t.io), ROOTS, PATHS, VERSION, ['list']);
     expect(code).toBe(0);
     const text = t.out.join('');
     expect(text).toContain('GenUI Gate corpus');
@@ -148,7 +159,7 @@ describe('corpus CLI', () => {
 
   it('builds manifest.json and the full site deterministically', () => {
     const first = makeIo();
-    const codeA = runCorpusCli(first.io, ROOTS, PATHS, VERSION, ['build']);
+    const codeA = runCorpusCli(legacyCliIo(first.io), ROOTS, PATHS, VERSION, ['build']);
     expect(codeA).toBe(0);
     expect(first.out.join('')).toContain('53 specimen(s)');
     expect(first.writes.get('manifest.json')).toBe(renderManifestJson(buildManifest(specimens)));
@@ -160,7 +171,7 @@ describe('corpus CLI', () => {
     expect(first.writes.size).toBe(1 + 2 + 53); // manifest + dist manifest + index + 53 pages
 
     const second = makeIo();
-    const codeB = runCorpusCli(second.io, ROOTS, PATHS, VERSION, ['build']);
+    const codeB = runCorpusCli(legacyCliIo(second.io), ROOTS, PATHS, VERSION, ['build']);
     expect(codeB).toBe(0);
     expect([...second.writes.entries()]).toEqual([...first.writes.entries()]);
   });
@@ -232,14 +243,14 @@ describe('corpus capture CLI', () => {
 
   it('fails before reading or writing when the CLI adapter lacks exclusive creation', () => {
     const t = captureIo(CAPTURE_SPEC);
-    const legacyIo = {
-      read: t.io.read,
-      list: t.io.list,
-      exists: t.io.exists,
-      write: t.io.write,
-      stdout: t.io.stdout,
-      stderr: t.io.stderr,
-    } as CliIo;
+    let reads = 0;
+    const legacyIo: CliIo = {
+      ...legacyCliIo(t.io),
+      read(path) {
+        reads += 1;
+        return t.io.read(path);
+      },
+    };
     const code = runCorpusCli(legacyIo, ROOTS, PATHS, VERSION, [
       'capture',
       'input/spec.json',
@@ -251,8 +262,71 @@ describe('corpus capture CLI', () => {
 
     expect(code).toBe(1);
     expect(t.err.join('')).toContain('capture requires io.writeExclusive');
+    expect(reads).toBe(0);
     expect(t.writes.size).toBe(0);
     expect(t.out).toHaveLength(0);
+  });
+
+  it('preserves adapter this binding through both capture I/O snapshots', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    interface BoundIoState {
+      files: Map<string, string>;
+      writes: Map<string, string>;
+      out: string[];
+      err: string[];
+      exclusiveWrites: number;
+    }
+    const adapter: CliIo & BoundIoState = {
+      files: t.files,
+      writes: t.writes,
+      out: t.out,
+      err: t.err,
+      exclusiveWrites: 0,
+      read(this: BoundIoState, path) {
+        const content = this.files.get(toPosix(path));
+        if (content === undefined) throw new Error(`ENOENT: ${path}`);
+        return content;
+      },
+      list(this: BoundIoState, dir) {
+        const prefix = `${toPosix(dir)}/`;
+        return [...this.files.keys()]
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => key.slice(prefix.length))
+          .sort();
+      },
+      exists(this: BoundIoState, path) {
+        return this.files.has(toPosix(path));
+      },
+      write(this: BoundIoState, path, content) {
+        this.writes.set(toPosix(path), content);
+      },
+      writeExclusive(this: BoundIoState, path, content) {
+        const key = toPosix(path);
+        if (this.files.has(key) || this.writes.has(key)) throw new Error(`EEXIST: ${path}`);
+        this.exclusiveWrites += 1;
+        this.writes.set(key, content);
+      },
+      stdout(this: BoundIoState, text) {
+        this.out.push(text);
+      },
+      stderr(this: BoundIoState, text) {
+        this.err.push(text);
+      },
+    };
+
+    const code = runCorpusCli(adapter, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+    ]);
+
+    expect(code).toBe(0);
+    expect(adapter.exclusiveWrites).toBe(2);
+    expect(adapter.writes.get(toPosix(join(ROOTS.communityRoot, 'spec.json')))).toBe(CAPTURE_SPEC);
+    expect(adapter.out.join('')).toContain('GenUI Gate corpus capture');
   });
 
   it('captures a raw agent spec as a community specimen with next steps', () => {
