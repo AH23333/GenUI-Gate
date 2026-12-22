@@ -549,6 +549,30 @@ describe('--attest (signing through the CLI core)', () => {
     expect(io.out[0]).toContain('Overall: PASS');
   });
 
+  it('preserves the blocked audit report and exit code when the spec has a parse error', () => {
+    const rawSpec = '{';
+    const plainIo = signingIo();
+    plainIo.readImpl = (path) => path === 'spec.json' ? rawSpec : path === 'key.pem' ? pair.privateKeyPem : '';
+    const signedIo = signingIo();
+    signedIo.readImpl = plainIo.readImpl;
+
+    expect(runCli(['spec.json'], plainIo, 'v-test')).toBe(2);
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', 'spec.json'], signedIo, 'v-test')).toBe(2);
+    expect(signedIo.out).toEqual(plainIo.out);
+    expect(signedIo.err.join('')).toContain('cannot create attestation bundle');
+    expect(signedIo.err.join('')).not.toContain('cannot sign with key');
+    expect(signedIo.writes).toEqual([]);
+  });
+
+  it('keeps signing-key failures at exit 1 even when the audit report is blocked', () => {
+    const io = signingIo();
+    io.readImpl = (path) => path === 'key.pem' ? 'not a pem' : path === 'spec.json' ? '{' : '';
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', 'spec.json'], io, 'v-test')).toBe(1);
+    expect(io.err.join('')).toContain('cannot sign with key "key.pem"');
+    expect(io.out).toEqual([]);
+    expect(io.writes).toEqual([]);
+  });
+
   it('strips control characters from an unattestable surface error before writing stderr', () => {
     let value: unknown = { leaf: true };
     for (let index = 0; index < 254; index += 1) value = { a: value };
@@ -561,8 +585,9 @@ describe('--attest (signing through the CLI core)', () => {
     }]);
     const io = signingIo();
     io.readImpl = (path) => path === 'key.pem' ? pair.privateKeyPem : rawSpec;
-    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', 'spec.json'], io, 'v-test')).toBe(1);
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', 'spec.json'], io, 'v-test')).toBe(2);
     expect(io.err.join('')).not.toContain('\u001b');
+    expect(io.err.join('')).toContain('cannot create attestation bundle');
     expect(io.err.join('')).toContain('surface "bad[2Jforged"');
     expect(io.err.join('')).toBe(io.err.join('').replace(/\n/g, '') + '\n');
     expect(io.writes).toEqual([]);

@@ -75,11 +75,12 @@ export type AuditBundleCheck =
         | 'extra-attestation'
         | 'verdict-mismatch'
         | 'policy-required'
-        | 'policy-mismatch'
-        | 'parse-error'
-        | 'unattestable-surface';
+        | 'policy-mismatch';
       message: string;
     };
+
+/** A blocked audit whose verdicts cannot be represented by a complete bundle. */
+export class AuditBundleUnavailableError extends RangeError {}
 
 function isArrayValue(value: unknown): boolean {
   try {
@@ -352,7 +353,7 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
   const safeOptions = snapshotBuildOptions(options);
   const safeRun = snapshotBuildRun(run);
   if (safeRun.report.parseError) {
-    throw new RangeError('cannot build audit bundle for a report with a parse error');
+    throw new AuditBundleUnavailableError('cannot build audit bundle for a report with a parse error');
   }
   const reportPolicyHash = safeRun.report.policy?.policyHash;
   if (reportPolicyHash !== undefined && safeOptions.policyHash !== undefined && reportPolicyHash !== safeOptions.policyHash) {
@@ -365,7 +366,7 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
     const gateResult = safeRun.gateResults[index];
     if (surface.deleted) continue;
     if (surface.irHash === undefined) {
-      throw new RangeError(`cannot attest live surface "${surface.surfaceId}" without a canonical IR hash`);
+      throw new AuditBundleUnavailableError(`cannot attest live surface "${surface.surfaceId}" without a canonical IR hash`);
     }
     if (gateResult === undefined) {
       // runAudit always returns gateResults parallel to report.surfaces; a
@@ -450,14 +451,14 @@ function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: Aud
   let remaining = bundle.attestations.length;
   let verifiedCount = 0;
   if (report.parseError) {
-    return { ok: false, reason: 'parse-error', message: 'spec could not be parsed; surface verdicts cannot be verified' };
+    return { ok: false, reason: 'bad-format', message: 'spec could not be parsed; surface verdicts cannot be verified' };
   }
   for (const surface of report.surfaces) {
     if (surface.deleted) continue;
     if (surface.irHash === undefined) {
       return {
         ok: false,
-        reason: 'unattestable-surface',
+        reason: 'missing-surface',
         message: `live surface "${surface.surfaceId}" has no canonical IR hash; its verdict cannot be verified`,
       };
     }

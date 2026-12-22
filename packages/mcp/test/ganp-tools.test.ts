@@ -30,6 +30,9 @@ import type { JsonRpcErrorResponse, JsonRpcResponse, JsonRpcSuccessResponse, Mcp
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
+const ganpSurface = JSON.parse(
+  readFileSync(join(here, '..', '..', '..', 'docs', 'ganp', 'messages.json'), 'utf8'),
+) as { closedSets: { verifyReasons: readonly string[] } };
 const PASSING_SPEC = readFileSync(
   join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official', 'basic-v1', '00_simple-text.json'),
   'utf8',
@@ -201,6 +204,37 @@ describe('GANP verify (genui_verify)', () => {
     expect(payload['ok']).toBe(false);
     expect(payload['reason']).toBe('bad-format');
     expect(typeof payload['message']).toBe('string');
+  });
+
+  it('keeps verification results for an invalid spec inside the GANP reason closed set', () => {
+    const rawSpec = '{';
+    const boundBundle = { ...bundle, inputSha256: runAudit(rawSpec).report.inputSha256 };
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle: boundBundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: rawSpec,
+    });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('bad-format');
+    expect(ganpSurface.closedSets.verifyReasons).toContain(payload['reason']);
+  });
+
+  it('keeps verification results for a live surface without canonical IR inside the GANP reason closed set', () => {
+    let value: unknown = { leaf: true };
+    for (let index = 0; index < 254; index += 1) value = { a: value };
+    const rawSpec = JSON.stringify([{
+      version: '1.0',
+      createSurface: { surfaceId: 'deep', components: [{ id: 'root', component: 'Text', value }] },
+    }]);
+    const boundBundle = { ...bundle, inputSha256: runAudit(rawSpec).report.inputSha256 };
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle: boundBundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: rawSpec,
+    });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('missing-surface');
+    expect(ganpSurface.closedSets.verifyReasons).toContain(payload['reason']);
   });
 
   it('reports a wrong key in-band as bad-signature', () => {

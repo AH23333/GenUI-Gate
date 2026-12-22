@@ -1069,7 +1069,7 @@ describe('audit attestation bundles', () => {
     };
     expect(verifyAuditBundle(malformedBundle, { publicKeyPem: pair.publicKeyPem, rawSpec: malformedSpec })).toMatchObject({
       ok: false,
-      reason: 'parse-error',
+      reason: 'bad-format',
     });
     expect(() => buildAuditBundle(malformedRun, options)).toThrow(/parse error/);
 
@@ -1090,7 +1090,7 @@ describe('audit attestation bundles', () => {
     };
     expect(verifyAuditBundle(deepBundle, { publicKeyPem: pair.publicKeyPem, rawSpec: deepSpec })).toMatchObject({
       ok: false,
-      reason: 'unattestable-surface',
+      reason: 'missing-surface',
     });
     expect(() => buildAuditBundle(deepRun, options)).toThrow(/cannot attest live surface/);
   });

@@ -17,7 +17,7 @@ import {
   PolicyCompileError,
 } from '@genui/policy';
 import type { PolicyDocument } from '@genui/policy';
-import { buildAuditBundle, isAuditBundle, verifyAuditBundle } from './attest';
+import { AuditBundleUnavailableError, buildAuditBundle, isAuditBundle, verifyAuditBundle } from './attest';
 import type { AuditAttestationBundle, AuditBundleCheck } from './attest';
 import { auditExitCode, runAudit } from './analyze';
 import { renderGithub } from './github';
@@ -516,7 +516,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       io.stderr(`genui-audit: cannot read signing key "${attestKeyPath}"${detail}\n`);
       return 1;
     }
-    let bundle: AuditAttestationBundle;
+    let bundle: AuditAttestationBundle | undefined;
     try {
       bundle = buildAuditBundle(run, {
         gateVersion: version,
@@ -525,15 +525,22 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       });
     } catch (error) {
       const detail = error instanceof Error ? `: ${safeText(error.message)}` : '';
-      io.stderr(`genui-audit: cannot sign with key "${attestKeyPath}"${detail}\n`);
-      return 1;
+      if (error instanceof AuditBundleUnavailableError) {
+        // Keep emitting the blocked audit report; a partial bundle is never written.
+        io.stderr(`genui-audit: cannot create attestation bundle${detail}\n`);
+      } else {
+        io.stderr(`genui-audit: cannot sign with key "${attestKeyPath}"${detail}\n`);
+        return 1;
+      }
     }
-    try {
-      io.write(attestOutPath, `${JSON.stringify(bundle, null, 2)}\n`);
-    } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit: cannot write attestation bundle to "${attestOutPath}"${detail}\n`);
-      return 1;
+    if (bundle !== undefined) {
+      try {
+        io.write(attestOutPath, `${JSON.stringify(bundle, null, 2)}\n`);
+      } catch (error) {
+        const detail = error instanceof Error ? `: ${error.message}` : '';
+        io.stderr(`genui-audit: cannot write attestation bundle to "${attestOutPath}"${detail}\n`);
+        return 1;
+      }
     }
   }
   if (htmlPath !== undefined) {
