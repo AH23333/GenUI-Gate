@@ -283,7 +283,6 @@ export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun
   const inputSha256 = sha256Hex(text);
   const inputBytes = new TextEncoder().encode(text).length;
   const adapted = adaptA2UI(text);
-  const { groups: adapterIssues, parseError } = groupIssues(adapted.issues);
 
   const surfaces: SurfaceAudit[] = [];
   const gateResults: Array<GateResult | undefined> = [];
@@ -301,22 +300,38 @@ export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun
     let verdict: VerdictAction = 'pass';
     let ruleHits: RuleHit[] = [];
     let surfaceGateResult: GateResult | undefined;
+    let canonicalizationFailed = false;
     if (surface.ir !== null) {
       const stats = walkTree(surface.ir);
       nodeCount = stats.nodeCount;
       maxDepth = stats.maxDepth;
       a11y = stats.a11y;
-      irHash = specHash(surface.ir);
-      const gateResult = gate(
-        surface.ir,
-        safeOptions.policy !== undefined ? { policy: safeOptions.policy } : {},
-      );
-      surfaceGateResult = gateResult;
-      verdict = gateResult.verdict;
-      ruleHits = groupTrace(gateResult.trace);
+      try {
+        irHash = specHash(surface.ir);
+      } catch {
+        // A component value can be valid JSON by itself while the complete IR
+        // exceeds the canonical depth limit after its props/IR wrappers. Keep
+        // the public audit boundary total and fail closed for that surface.
+        canonicalizationFailed = true;
+        verdict = 'block';
+        adapted.issues.push({
+          code: 'invalid-components',
+          message: 'surface tree exceeds the canonical IR depth limit',
+          surfaceId: surface.surfaceId,
+        });
+      }
+      if (!canonicalizationFailed) {
+        const gateResult = gate(
+          surface.ir,
+          safeOptions.policy !== undefined ? { policy: safeOptions.policy } : {},
+        );
+        surfaceGateResult = gateResult;
+        verdict = gateResult.verdict;
+        ruleHits = groupTrace(gateResult.trace);
+      }
     }
     const live = !surface.deleted;
-    const blocked = live && (surface.ir === null || verdict === 'block');
+    const blocked = live && (surface.ir === null || canonicalizationFailed || verdict === 'block');
     if (live) liveSurfaceCount += 1;
     if (blocked) blockedSurfaceCount += 1;
     gateResults.push(surfaceGateResult);
@@ -336,6 +351,7 @@ export function runAudit(rawInput: string, options: AuditOptions = {}): AuditRun
     totalNodes += nodeCount;
   }
 
+  const { groups: adapterIssues, parseError } = groupIssues(adapted.issues);
   const report: AuditReport = {
     inputSha256,
     inputBytes,

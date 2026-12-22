@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1053,5 +1054,42 @@ describe('audit attestation bundles', () => {
     );
     const arrayOptions = Object.assign([], valid);
     expect(() => buildAuditBundle(emptyRun, arrayOptions as unknown as BuildBundleOptions)).toThrow(RangeError);
+  });
+});
+
+describe('KAN-210 policy provenance boundary', () => {
+  it('derives policyHash from the report and rejects a conflicting override', () => {
+    const pair = generateAttestationKeyPair();
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const meta = { policyHash: compiled.policyHash, ruleCount: compiled.rules.length };
+    const run = runAudit(PASSING_SPEC, {
+      policy: (ir) => evaluatePolicy(compiled, ir),
+      policyMeta: meta,
+    });
+    const derived = buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem });
+    expect(derived.policyHash).toBe(compiled.policyHash);
+    expect(() => buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: 'b'.repeat(64) })).toThrow(RangeError);
+    expect(verifyBundleAgainstReport(derived, run.report)).toMatchObject({ ok: true });
+    const driftedReport = { ...run.report, policy: { ...meta, policyHash: 'c'.repeat(64) } };
+    expect(verifyBundleAgainstReport(derived, driftedReport)).toMatchObject({
+      ok: false,
+      reason: 'policy-mismatch',
+    });
+    const evaluatorWithoutMeta = buildAuditBundle(runAudit(PASSING_SPEC, { policy: (ir) => evaluatePolicy(compiled, ir) }), {
+      gateVersion: 'v-test',
+      privateKeyPem: pair.privateKeyPem,
+      policyHash: compiled.policyHash,
+    });
+    expect(evaluatorWithoutMeta.policyHash).toBe(compiled.policyHash);
+  });
+
+  it('rejects RSA keys at the audit bundle API boundary', () => {
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privateKeyPem = rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const publicKeyPem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const run = runAudit(PASSING_SPEC);
+    expect(() => buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem })).toThrow(RangeError);
+    const bundle = buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: generateAttestationKeyPair().privateKeyPem });
+    expect(() => verifyAuditBundle(bundle, { publicKeyPem })).toThrow(RangeError);
   });
 });

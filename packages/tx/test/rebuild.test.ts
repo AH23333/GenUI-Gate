@@ -944,3 +944,20 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     });
   }
 });
+
+describe('KAN-210 follow-up boundaries', () => {
+  it('does not count an already-compensated action as unresolved during rebuild', async () => {
+    const source = new TxSession();
+    source.stageBatch([sourceAction('a', { rollbackThrows: new Error('a stuck') }), sourceAction('b')]);
+    await source.commit();
+    const failed = await source.rollback(1);
+    expect(failed.status).toBe('rollback-failed');
+
+    const rebuilt = TxSession.rebuild(source.getLedger(), (kind) => {
+      if (kind === 'b') throw new Error('b is already compensated');
+      return liveAction(kind);
+    });
+    expect(rebuilt.report.unresolved).toEqual([]);
+    expect(rebuilt.report.resolvedUnits).toBe(1);
+  });
+});

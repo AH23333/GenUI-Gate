@@ -684,12 +684,30 @@ export class TxSession {
           if (rawApplied.length > staged.actions.length) {
             throw new RangeError(`ledger entry ${seq} (commit-failed): appliedEvidence exceeds staged actions`);
           }
+          const rawUnrecordable = payload.unrecordableAction;
+          let unrecordableKind: string | undefined;
+          if (rawUnrecordable !== undefined) {
+            if (typeof rawUnrecordable !== 'object' || rawUnrecordable === null || Array.isArray(rawUnrecordable)) {
+              throw new RangeError(`ledger entry ${seq} (commit-failed): unrecordableAction must be an object`);
+            }
+            const unrecordable = rawUnrecordable as Record<string, JsonValue>;
+            const actionIndex = requireInt(unrecordable, 'actionIndex', seq);
+            unrecordableKind = requireString(unrecordable, 'actionKind', seq);
+            if (actionIndex !== rawApplied.length || actionIndex >= staged.actions.length) {
+              throw new RangeError(`ledger entry ${seq} (commit-failed): unrecordable action index does not follow applied evidence`);
+            }
+            if (unrecordableKind !== staged.actions[actionIndex]!.kind) {
+              throw new RangeError(`ledger entry ${seq} (commit-failed): unrecordable action kind mismatch`);
+            }
+          }
+          const appliedKinds = staged.actions.slice(0, rawApplied.length).map((action) => action.kind);
+          if (unrecordableKind !== undefined) appliedKinds.push(unrecordableKind);
           pendingAtomic =
-            rawApplied.length > 0
+            appliedKinds.length > 0
               ? {
                   txId,
-                  kinds: staged.actions.slice(0, rawApplied.length).map((action) => action.kind),
-                  remaining: rawApplied.length,
+                  kinds: appliedKinds,
+                  remaining: appliedKinds.length,
                 }
               : null;
           staged = null;
@@ -862,6 +880,14 @@ export class TxSession {
       const unresolvedActions: RebuildUnresolvedAction[] = [];
       for (let i = 0; i < unit.actions.length; i++) {
         const replayedAction = unit.actions[i]!;
+        if (replayedAction.compensated) {
+          slotActions.push({
+            action: missingAction(replayedAction.kind, 'action was already compensated'),
+            evidence: replayedAction.evidence,
+            compensated: true,
+          });
+          continue;
+        }
         let live: TxAction | null = null;
         let failureReason: string | null = null;
         try {
@@ -1097,32 +1123,42 @@ export class TxSession {
   /** 校验通过的 stage 落位：顶替旧 staged + 账本 stage 条目 */
   private commitStage(slot: StagedSlot): StageTxResult {
     const abortedPreviousId = this.staged?.unit.id ?? null;
+    const stagePayload: JsonValue = slot.unit.unit === 'batch'
+      ? {
+          txId: slot.unit.id,
+          unitType: 'batch',
+          actions: slot.unit.actions.map((entry) => ({ actionKind: entry.kind, describe: entry.describe })),
+          requiresConfirmation: slot.unit.requiresConfirmation,
+        }
+      : {
+          txId: slot.unit.id,
+          unitType: 'single',
+          actionKind: slot.unit.kind,
+          describe: slot.unit.describe,
+          requiresConfirmation: slot.unit.requiresConfirmation,
+        };
+    // Preflight both records before aborting the current stage. A valid JSON
+    // describe can still exceed canonical depth once wrapped in a ledger entry.
+    try {
+      this.ledger.assertCanAppend('stage', stagePayload);
+    } catch (error) {
+      this.ledger.append('stage-denied', {
+        reason: 'ledger-depth',
+        txId: slot.unit.id,
+        unitType: slot.unit.unit,
+      });
+      throw error;
+    }
     if (this.staged !== null) {
-      this.ledger.append('stage-aborted', {
+      const abortPayload = {
         txId: abortedPreviousId,
         reason: 'superseded-by-newer',
-      });
+      };
+      this.ledger.assertCanAppend('stage-aborted', abortPayload);
+      this.ledger.append('stage-aborted', abortPayload);
     }
+    this.ledger.append('stage', stagePayload);
     this.staged = slot;
-    if (slot.unit.unit === 'batch') {
-      this.ledger.append('stage', {
-        txId: slot.unit.id,
-        unitType: 'batch',
-        actions: slot.unit.actions.map((entry) => ({
-          actionKind: entry.kind,
-          describe: entry.describe,
-        })),
-        requiresConfirmation: slot.unit.requiresConfirmation,
-      });
-    } else {
-      this.ledger.append('stage', {
-        txId: slot.unit.id,
-        unitType: 'single',
-        actionKind: slot.unit.kind,
-        describe: slot.unit.describe,
-        requiresConfirmation: slot.unit.requiresConfirmation,
-      });
-    }
     return {
       status: 'staged',
       tx: slot.unit,
@@ -1172,34 +1208,59 @@ export class TxSession {
       };
     }
 
-    // 依序 apply，收集证据
+    // 依序 apply，收集能完整写入成功/失败账本条目的证据
     const applied: CommitSlotAction[] = [];
     let failure: { index: number; message: string } | null = null;
+    let unrecordableAction: { index: number; action: CommitSlotAction } | undefined;
     for (let i = 0; i < slot.actions.length; i++) {
       const action = slot.actions[i]!;
-      let evidence: JsonValue;
+      let rawEvidence: JsonValue | undefined;
+      let evidence: JsonValue | undefined;
+      let applyReturned = false;
       try {
-        evidence = await action.apply();
-        // 证据会嵌进账本条目（批提交包装最深 3 层），必须先校验嵌入后的深度，
-        // 否 apply 成功后才在 ledger.append 抛错，绕过 commit-failed/补偿路径。
-        if (!isJsonValue(evidence) || !isJsonValue({ actions: [{ actionKind: 'x', evidence }] })) {
+        rawEvidence = await action.apply();
+        applyReturned = true;
+        if (!isJsonValue(rawEvidence)) {
           throw new RangeError('apply() must return a JSON evidence value embeddable in the ledger (within depth limits)');
         }
+        evidence = deepFreeze(cloneJson(rawEvidence));
+        const prospective = [...applied, { action, evidence, compensated: false }];
+        const commitPayload: JsonValue = slot.unit.unit === 'batch'
+          ? { txId: slot.unit.id, unitType: 'batch', actions: prospective.map((entry) => ({ actionKind: entry.action.kind, evidence: entry.evidence })) }
+          : { txId: slot.unit.id, unitType: 'single', actionKind: action.kind, evidence };
+        const failedPayload: JsonValue = {
+          txId: slot.unit.id,
+          unitType: slot.unit.unit === 'batch' ? 'batch' : 'single',
+          failedAtIndex: i,
+          error: 'preflight',
+          appliedEvidence: prospective.map((entry) => entry.evidence),
+        };
+        this.ledger.assertCanAppend('commit', commitPayload);
+        this.ledger.assertCanAppend('commit-failed', failedPayload);
       } catch (error) {
-        failure = { index: i, message: errorMessage(error) };
+        const detail = errorMessage(error);
+        failure = {
+          index: i,
+          message: detail === 'value must be a JSON value' || detail === 'payload must be a JSON value' || detail.includes('ledger canonical JSON depth')
+            ? 'apply() must return a JSON evidence value embeddable in the ledger (within depth limits)'
+            : detail,
+        };
+        if (applyReturned) {
+          unrecordableAction = {
+            index: i,
+            action: { action, evidence: (evidence ?? rawEvidence) as JsonValue, compensated: false },
+          };
+        }
         break;
       }
-      applied.push({ action, evidence: deepFreeze(cloneJson(evidence)), compensated: false });
+      applied.push({ action, evidence: evidence!, compensated: false });
     }
 
     if (failure !== null) {
-      this.staged = null;
-      return this.atomicUndo(slot, applied, failure);
+      return this.atomicUndo(slot, applied, failure, unrecordableAction);
     }
 
     const unit = this.buildCommittedUnit(slot, applied);
-    this.staged = null;
-    this.committed.push({ unit, actions: applied, inflight: [] });
     if (unit.unit === 'batch') {
       this.ledger.append('commit', {
         txId: unit.id,
@@ -1217,6 +1278,8 @@ export class TxSession {
         evidence: unit.evidence,
       });
     }
+    this.staged = null;
+    this.committed.push({ unit, actions: applied, inflight: [] });
     return { status: 'committed', tx: unit, error: null, compensated: 0, orphaned: 0 };
   }
 
@@ -1225,6 +1288,7 @@ export class TxSession {
     slot: StagedSlot,
     applied: readonly CommitSlotAction[],
     failure: { index: number; message: string },
+    unrecordableAction?: { index: number; action: CommitSlotAction },
   ): Promise<CommitTxResult> {
     const unitType = slot.unit.unit === 'batch' ? 'batch' : 'single';
     // appliedEvidence 落账：补偿失败产生孤儿时，宿主凭账本仍能拿到
@@ -1235,9 +1299,43 @@ export class TxSession {
       failedAtIndex: failure.index,
       error: failure.message,
       appliedEvidence: applied.map((entry) => entry.evidence),
+      ...(unrecordableAction !== undefined
+        ? {
+            unrecordableAction: {
+              actionIndex: unrecordableAction.index,
+              actionKind: unrecordableAction.action.action.kind,
+            },
+          }
+        : {}),
     });
+    this.staged = null;
     let compensated = 0;
     let orphaned = 0;
+    if (unrecordableAction !== undefined) {
+      try {
+        await unrecordableAction.action.action.rollback(unrecordableAction.action.evidence);
+        compensated += 1;
+        this.ledger.append('revert', {
+          txId: slot.unit.id,
+          unitType,
+          actionKind: unrecordableAction.action.action.kind,
+          actionIndex: unrecordableAction.index,
+          reason: 'commit-atomic',
+          step: 1,
+        });
+      } catch (error) {
+        orphaned = applied.length + 1;
+        this.ledger.append('revert-failed', {
+          txId: slot.unit.id,
+          unitType,
+          actionKind: unrecordableAction.action.action.kind,
+          actionIndex: unrecordableAction.index,
+          error: errorMessage(error),
+          reason: 'commit-atomic',
+        });
+        return { status: 'apply-failed', tx: null, error: failure.message, compensated, orphaned };
+      }
+    }
     for (let j = applied.length - 1; j >= 0; j--) {
       const entry = applied[j]!;
       try {
@@ -1249,10 +1347,10 @@ export class TxSession {
           actionKind: entry.action.kind,
           actionIndex: j,
           reason: 'commit-atomic',
-          step: applied.length - j,
+          step: applied.length - j + (unrecordableAction === undefined ? 0 : 1),
         });
       } catch (error) {
-        orphaned = applied.length - compensated;
+        orphaned = applied.length + (unrecordableAction === undefined ? 0 : 1) - compensated;
         this.ledger.append('revert-failed', {
           txId: slot.unit.id,
           unitType,

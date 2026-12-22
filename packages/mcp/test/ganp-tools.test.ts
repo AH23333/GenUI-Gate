@@ -429,3 +429,17 @@ describe('GANP tools/list binding surface', () => {
     });
   });
 });
+
+describe('KAN-210 audit depth boundary over MCP', () => {
+  it('returns a blocked audit report for a spec whose IR would exceed the canonical depth ceiling', () => {
+    let value: unknown = { leaf: true };
+    for (let index = 0; index < 254; index += 1) value = { a: value };
+    const spec = JSON.stringify([{
+      version: '1.0',
+      createSurface: { surfaceId: 'deep', components: [{ id: 'root', component: 'Text', value }] },
+    }]);
+    const report = callTool(TOOL_NAME, { spec });
+    expect(report['blockedSurfaceCount']).toBe(1);
+    expect(report['surfaceCount']).toBe(1);
+  });
+});

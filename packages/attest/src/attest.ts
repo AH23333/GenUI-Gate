@@ -128,6 +128,9 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   try {
     const privateKeyPem = readOwnOption(options, 'privateKeyPem', 'options').value;
     const privateKey = createPrivateKey(privateKeyPem as string);
+    if (privateKey.asymmetricKeyType !== 'ed25519') {
+      throw new RangeError('privateKeyPem must contain an Ed25519 signing key');
+    }
     signature = cryptoSign(null, payload, privateKey);
   } catch (error) {
     if (error instanceof RangeError) throw error;
@@ -310,6 +313,9 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   let publicKey;
   try {
     publicKey = createPublicKey(publicKeyPem);
+    if (publicKey.asymmetricKeyType !== 'ed25519') {
+      return { ok: false, reason: 'bad-signature', message: 'verification key is not Ed25519' };
+    }
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }
@@ -422,6 +428,9 @@ export function signLedgerAnchor(
   try {
     const privateKeyPem = readOwnOption(options, 'privateKeyPem', 'options').value;
     const privateKey = createPrivateKey(privateKeyPem as string);
+    if (privateKey.asymmetricKeyType !== 'ed25519') {
+      throw new RangeError('privateKeyPem must contain an Ed25519 signing key');
+    }
     signature = cryptoSign(null, payload, privateKey);
   } catch (error) {
     if (error instanceof RangeError) throw error;
@@ -482,6 +491,9 @@ export function verifyLedgerAnchor(
   let publicKey;
   try {
     publicKey = createPublicKey(publicKeyPem);
+    if (publicKey.asymmetricKeyType !== 'ed25519') {
+      return { ok: false, reason: 'bad-signature', message: 'verification key is not Ed25519' };
+    }
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }

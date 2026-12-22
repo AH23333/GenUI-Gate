@@ -40,7 +40,7 @@ export interface BuildBundleOptions {
   gateVersion: string;
   /** PKCS8 PEM private key — the signing capability. */
   privateKeyPem: string;
-  /** 64-hex policy hash when a policy pack was active at audit time. */
+  /** 64-hex policy hash; when omitted, the audit report's policy provenance is used. */
   policyHash?: string;
 }
 
@@ -275,7 +275,10 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
     throw new RangeError('build options.privateKeyPem must be a string');
   }
   try {
-    createPrivateKey(privateKeyPem.value);
+    const privateKey = createPrivateKey(privateKeyPem.value);
+    if (privateKey.asymmetricKeyType !== 'ed25519') {
+      throw new RangeError('build options.privateKeyPem must contain an Ed25519 signing key');
+    }
   } catch {
     throw new RangeError('build options.privateKeyPem is not a parseable signing key');
   }
@@ -346,6 +349,11 @@ function snapshotBuildRun(run: AuditRun): { report: AuditReport; gateResults: re
 export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): AuditAttestationBundle {
   const safeOptions = snapshotBuildOptions(options);
   const safeRun = snapshotBuildRun(run);
+  const reportPolicyHash = safeRun.report.policy?.policyHash;
+  if (reportPolicyHash !== undefined && safeOptions.policyHash !== undefined && reportPolicyHash !== safeOptions.policyHash) {
+    throw new RangeError('build options.policyHash does not match the audit report policy provenance');
+  }
+  const policyHash = safeOptions.policyHash ?? reportPolicyHash;
   const entries: SurfaceAttestationEntry[] = [];
   for (let index = 0; index < safeRun.report.surfaces.length; index += 1) {
     const surface = safeRun.report.surfaces[index]!;
@@ -362,7 +370,7 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
     const attestation = signVerdict(gateResult, {
       gateVersion: safeOptions.gateVersion,
       privateKeyPem: safeOptions.privateKeyPem,
-      ...(safeOptions.policyHash !== undefined ? { policyHash: safeOptions.policyHash } : {}),
+      ...(policyHash !== undefined ? { policyHash } : {}),
     });
     if (attestation.irHash !== surface.irHash || attestation.verdict !== surface.verdict) {
       throw new RangeError(
@@ -375,7 +383,7 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
     formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
     gateVersion: safeOptions.gateVersion,
     inputSha256: safeRun.report.inputSha256,
-    policyHash: safeOptions.policyHash ?? null,
+    policyHash: policyHash ?? null,
     attestations: entries,
   };
 }
@@ -397,6 +405,9 @@ export function verifyBundleAgainstReport(
 }
 
 function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: AuditReport): AuditBundleCheck {
+  if (report.policy !== undefined && report.policy.policyHash !== bundle.policyHash) {
+    return { ok: false, reason: 'policy-mismatch', message: 'bundle policy hash does not match the audit report policy provenance' };
+  }
   if (report.inputSha256 !== bundle.inputSha256) {
     return {
       ok: false,
@@ -617,7 +628,10 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }
   try {
-    createPublicKey(safeOptions.publicKeyPem);
+    const publicKey = createPublicKey(safeOptions.publicKeyPem);
+    if (publicKey.asymmetricKeyType !== 'ed25519') {
+      throw new RangeError('publicKeyPem must contain an Ed25519 verification key');
+    }
   } catch {
     throw new RangeError('publicKeyPem is not a parseable verification key');
   }

@@ -120,10 +120,35 @@ function isWellFormedEntry(entry: unknown): boolean {
   }
 }
 
-/** 恢复源条目形状校验（恢复路径输入不可信——垃圾 JSON fail-loud 拒收） */
-function assertRestorableEntry(entry: TxLedgerEntry, index: number): void {
-  if (!isWellFormedEntry(entry)) {
-    throw new RangeError(`entry ${index} is not a well-formed chain entry`);
+/** Read a restorable chain entry once into plain data. Caller-controlled proxy
+ * descriptors must not be re-read between shape validation and adoption. */
+function snapshotRestorableEntry(entry: unknown): TxLedgerEntry | null {
+  try {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const proto = Object.getPrototypeOf(entry);
+    if (proto !== Object.prototype && proto !== null) return null;
+    const record = entry as Record<string, unknown>;
+    const seq = readOwnDataProperty(record, 'seq');
+    const kind = readOwnDataProperty(record, 'kind');
+    const prevHash = readOwnDataProperty(record, 'prevHash');
+    const hash = readOwnDataProperty(record, 'hash');
+    const payload = readOwnDataProperty(record, 'payload');
+    if (!seq.present || !kind.present || !prevHash.present || !hash.present || !payload.present) return null;
+    if (
+      typeof seq.value !== 'number' || !Number.isSafeInteger(seq.value) || seq.value < 1 ||
+      typeof kind.value !== 'string' || kind.value === '' ||
+      typeof prevHash.value !== 'string' || typeof hash.value !== 'string' ||
+      !isJsonValue(payload.value)
+    ) return null;
+    return {
+      seq: seq.value,
+      kind: kind.value,
+      prevHash: prevHash.value,
+      hash: hash.value,
+      payload: payload.value as JsonValue,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -361,7 +386,13 @@ export class TxLedger {
     // not silently corrupt the chain or the ledger's stored payload.
     const snapshot = deepFreeze(cloneJson(payload));
     const pending = { seq: this.entries.length + 1, kind, payload: snapshot, prevHash: this.tip() };
-    const entry: TxLedgerEntry = { ...pending, hash: entryHash(pending) };
+    let hash: string;
+    try {
+      hash = entryHash(pending);
+    } catch {
+      throw new RangeError('payload exceeds the ledger canonical JSON depth limit');
+    }
+    const entry: TxLedgerEntry = { ...pending, hash };
     this.entries.push(entry);
     // 返回浅拷贝：调用方改 entry 字段不能触碰账本内部条目。
     return { ...entry };
@@ -370,6 +401,18 @@ export class TxLedger {
   getEntries(): readonly TxLedgerEntry[] {
     // 每次导出新数组 + 新条目对象；payload 本身已深冻结（append 与 fromEntries 均快照）。
     return this.entries.map((entry) => ({ ...entry }));
+  }
+
+  /** Validate that a payload can be recorded in this exact ledger position. */
+  assertCanAppend(kind: string, payload: JsonValue): void {
+    assertKind(kind);
+    if (!isJsonValue(payload)) throw new RangeError('payload must be a JSON value');
+    const snapshot = cloneJson(payload);
+    try {
+      entryHash({ seq: this.entries.length + 1, kind, payload: snapshot, prevHash: this.tip() });
+    } catch {
+      throw new RangeError('payload exceeds the ledger canonical JSON depth limit');
+    }
   }
 
   verify(): ChainVerification {
@@ -424,9 +467,15 @@ export class TxLedger {
         if (error instanceof RangeError) throw error;
         throw new RangeError(`entry ${i} is not a well-formed chain entry`);
       }
-      assertRestorableEntry(entry as TxLedgerEntry, i);
-      const adoptedEntry = adoptEntry(entry as TxLedgerEntry);
-      adopted.push({ ...adoptedEntry, payload: deepFreeze(cloneJson(adoptedEntry.payload)) });
+      const adoptedEntry = snapshotRestorableEntry(entry);
+      if (adoptedEntry === null) {
+        throw new RangeError(`entry ${i} is not a well-formed chain entry`);
+      }
+      try {
+        adopted.push({ ...adoptedEntry, payload: deepFreeze(cloneJson(adoptedEntry.payload)) });
+      } catch {
+        throw new RangeError(`entry ${i} payload could not be adopted as JSON data`);
+      }
     }
     const verification = verifyChain(adopted);
     if (!verification.ok) {

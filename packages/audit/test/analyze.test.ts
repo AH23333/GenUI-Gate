@@ -415,3 +415,19 @@ describe('audit: report totals', () => {
     expect(surface.verdict).toBe('requireApproval');
   });
 });
+
+describe('KAN-210 boundary regressions', () => {
+  it('blocks an IR whose component props exceed canonical depth instead of throwing', () => {
+    let value: unknown = { leaf: true };
+    for (let index = 0; index < 254; index += 1) value = { a: value };
+    const raw = JSON.stringify([{
+      version: '1.0',
+      createSurface: { surfaceId: 'deep', components: [{ id: 'root', component: 'Text', value }] },
+    }]);
+    expect(() => runAudit(raw)).not.toThrow();
+    const report = runAudit(raw).report;
+    expect(report.blockedSurfaceCount).toBe(1);
+    expect(report.surfaces[0]?.irHash).toBeUndefined();
+    expect(report.adapterIssues.some((issue) => issue.code === 'invalid-components')).toBe(true);
+  });
+});

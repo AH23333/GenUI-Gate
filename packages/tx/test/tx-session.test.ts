@@ -198,6 +198,67 @@ it('rejects missing or non-function action callbacks before consuming tx ids or 
   });
 });
 
+function nestedJson(depth: number): JsonValue {
+  let value: JsonValue = { leaf: true };
+  for (let index = 0; index < depth; index += 1) value = { a: value };
+  return value;
+}
+
+describe('TxSession ledger depth and evidence failures', () => {
+  it('rejects a describe that only becomes too deep after ledger wrapping without replacing the prior stage', () => {
+    const session = new TxSession();
+    session.stage(makeAction({ kind: 'first' }).action);
+    const deep: TxAction = { kind: 'deep', describe: nestedJson(254), apply: async () => ({ ok: true }), rollback: async () => {} };
+    expect(() => session.stage(deep)).toThrow(RangeError);
+    expect(session.getStaged()?.id).toBe('t1');
+    expect(tailKinds(session, 2)).toEqual(['stage', 'stage-denied']);
+    expect(verifyChain(session.getLedger().getEntries()).ok).toBe(true);
+  });
+
+  it('turns unrecordable batch evidence into a failed commit and compensates the applied action', async () => {
+    let rollbacks = 0;
+    const session = new TxSession();
+    session.stageBatch([{ kind: 'deep-evidence', describe: { op: 'deep-evidence' }, apply: async () => nestedJson(252), rollback: async () => { rollbacks += 1; } }]);
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(rollbacks).toBe(1);
+    expect(session.getStaged()).toBeNull();
+    expect(session.getCommitted()).toEqual([]);
+    expect(tailKinds(session, 3)).toEqual(['stage', 'commit-failed', 'revert']);
+    expect(verifyChain(session.getLedger().getEntries()).ok).toBe(true);
+  });
+
+  it('keeps an orphan marker in the ledger when an unrecordable applied action cannot be compensated', async () => {
+    const session = new TxSession();
+    session.stage({
+      kind: 'unrecordable-orphan',
+      describe: { op: 'unrecordable-orphan' },
+      apply: async () => nestedJson(253),
+      rollback: async () => { throw new Error('rollback failed'); },
+    });
+    const result = await session.commit();
+    expect(result).toMatchObject({ status: 'apply-failed', orphaned: 1 });
+    const entries = session.getLedger().getEntries();
+    expect(entries.map((entry) => entry.kind)).toEqual(['stage', 'commit-failed', 'revert-failed']);
+    expect(entries[1]!.payload).toMatchObject({ unrecordableAction: { actionIndex: 0, actionKind: 'unrecordable-orphan' } });
+    const rebuilt = TxSession.rebuild(session.getLedger(), () => { throw new Error('resolver must not run'); });
+    expect(rebuilt.report.orphaned).toEqual([{ txId: 't1', actionIndex: 0, kind: 'unrecordable-orphan' }]);
+  });
+
+  it('contains evidence snapshot failures after apply and does not leave a staged transaction', async () => {
+    let rollbacks = 0;
+    const hostile = new Proxy({ value: true }, { getOwnPropertyDescriptor() { throw new Error('descriptor trap'); } });
+    const session = new TxSession();
+    session.stage({ kind: 'proxy-evidence', describe: { op: 'proxy-evidence' }, apply: async () => hostile as unknown as JsonValue, rollback: async () => { rollbacks += 1; } });
+    const result = await session.commit();
+    expect(result.status).toBe('apply-failed');
+    expect(rollbacks).toBe(1);
+    expect(session.getStaged()).toBeNull();
+    expect(session.getCommitted()).toEqual([]);
+    expect(tailKinds(session, 3)).toEqual(['stage', 'commit-failed', 'revert']);
+  });
+});
+
 describe('TxSession.commit（单笔）', () => {
   it('黄金：证据落账 + 已提交栈', async () => {
     const session = new TxSession();
@@ -285,7 +346,7 @@ describe('TxSession.commit（单笔）', () => {
     const result = await session.commit();
     expect(result.status).toBe('apply-failed');
     expect(result.error).toContain('JSON evidence');
-    expect(lastEntry(session).kind).toBe('commit-failed');
+    expect(tailKinds(session, 2)).toEqual(['commit-failed', 'revert']);
   });
 
   it('证据契约：apply 返回超出账本嵌入深度的 JSON 证据 → apply-failed 且不抛错', async () => {
@@ -300,7 +361,7 @@ describe('TxSession.commit（单笔）', () => {
     expect(result.status).toBe('apply-failed');
     expect(result.error).toContain('JSON evidence');
     expect(session.getCommitted()).toHaveLength(0);
-    expect(lastEntry(session).kind).toBe('commit-failed');
+    expect(tailKinds(session, 2)).toEqual(['commit-failed', 'revert']);
     expect(session.getLedger().verify()).toEqual({ ok: true, firstBrokenIndex: null });
   });
 
@@ -317,8 +378,8 @@ describe('TxSession.commit（单笔）', () => {
     session.stageBatch([a.action, b.action]);
     const result = await session.commit();
     expect(result.status).toBe('apply-failed');
-    expect(result.compensated).toBe(1);
-    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:a']);
+    expect(result.compensated).toBe(2);
+    expect(callLog).toEqual(['apply:a', 'apply:b', 'rollback:b', 'rollback:a']);
     expect(session.getCommitted()).toHaveLength(0);
     expect(session.getLedger().verify()).toEqual({ ok: true, firstBrokenIndex: null });
   });

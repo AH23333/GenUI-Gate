@@ -657,3 +657,15 @@ describe('signing payload descriptors', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('KAN-210 key algorithm boundary', () => {
+  it('rejects non-Ed25519 signing and verification keys', () => {
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privateKeyPem = rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const publicKeyPem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    expect(() => signVerdict(gateResult(), { gateVersion: 'v', privateKeyPem })).toThrow(RangeError);
+    expect(() => signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem })).toThrow(RangeError);
+    expect(verifyAttestation({}, publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-signature' });
+    expect(verifyLedgerAnchor({}, publicKeyPem)).toMatchObject({ ok: false, reason: 'bad-signature' });
+  });
+});

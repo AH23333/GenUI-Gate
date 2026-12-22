@@ -493,3 +493,21 @@ describe('verifyChain hostile descriptors', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('KAN-210 hostile restoration', () => {
+  it('wraps a stateful entry proxy failure as a RangeError with its entry index', () => {
+    const source = new TxLedger();
+    const base = source.append('stage', { txId: 't1' });
+    let reads = 0;
+    const hostile = new Proxy(base, {
+      getOwnPropertyDescriptor(target, key) {
+        reads += 1;
+        if (reads > 5) throw new Error('descriptor trap');
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const restored = TxLedger.fromEntries([hostile]);
+    expect(restored.length).toBe(1);
+    expect(restored.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+});
