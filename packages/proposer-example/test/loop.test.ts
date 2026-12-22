@@ -3,10 +3,14 @@ import type { A2UIMessage } from '@genui/adapter-a2ui';
 import type { Catalog } from '@genui/gate';
 import type { IRNode } from '@genui/ir';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { InteractionCounts, ZoneReport } from '@genui/session';
 import { ClosedLoop, createDemoRules, DEMO_SURFACE_ID } from '../src';
 import type { ClosedLoopOptions, ClosedLoopState, ProposerGoal, ProposerRule } from '../src';
+
+// Full closed-loop determinism/property checks can exceed Vitest's 5s default
+// when this file runs beside the TypeScript-heavy catalog and integration suite.
+vi.setConfig({ testTimeout: 30_000 });
 
 const RESTAURANTS = [
   { name: 'The Italian Kitchen', cuisine: 'Italian', rating: '4.8' },

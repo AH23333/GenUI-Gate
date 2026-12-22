@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { ClosedLoop, createDemoRules, DEMO_SURFACE_ID } from '@genui/proposer-example';
 import type { ProposerRule } from '@genui/proposer-example';
 import { LoopBridge } from '../src/bridge';
 import { DemoApp } from '../src/DemoApp';
+
+// Deterministic UI cases repeat full jsdom render/interaction cycles and can
+// exceed 5s when this file runs beside the repository's TypeScript-heavy suite.
+vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(cleanup);
 

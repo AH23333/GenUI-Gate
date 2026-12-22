@@ -10,6 +10,10 @@ import { LoopBridge } from '../src/bridge';
 import { demoCatalog } from '../src/catalog';
 import { DemoApp } from '../src/DemoApp';
 
+// Each deterministic UI case repeats full jsdom render/interaction cycles;
+// allow for the same worker contention handled by the CLI integration tests.
+vi.setConfig({ testTimeout: 30_000 });
+
 afterEach(cleanup);
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
