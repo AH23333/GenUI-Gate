@@ -1037,7 +1037,12 @@ describe('audit attestation bundles', () => {
     expect(deletedOnlyRun.report.surfaceCount).toBe(1);
     expect(deletedOnlyRun.report.liveSurfaceCount).toBe(0);
     const valid = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
-    expect(buildAuditBundle(deletedOnlyRun, valid).attestations).toEqual([]);
+    const deletedOnlyBundle = buildAuditBundle(deletedOnlyRun, valid);
+    expect(deletedOnlyBundle.attestations).toEqual([]);
+    expect(verifyAuditBundle(deletedOnlyBundle, {
+      publicKeyPem: pair.publicKeyPem,
+      rawSpec: DELETED_ONLY_SPEC,
+    })).toMatchObject({ ok: true, verifiedCount: 0, verdictChecked: true });
     expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: '', privateKeyPem: pair.privateKeyPem })).toThrow(
       RangeError,
     );

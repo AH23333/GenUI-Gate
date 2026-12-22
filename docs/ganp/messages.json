@@ -91,7 +91,7 @@
         "reason": { "type": "string (closedSets.verifyReasons; present iff ok is false)", "required": false },
         "message": { "type": "string", "required": false }
       },
-      "errors": ["not-negotiated", "invalid-params"]
+      "errors": ["oversize", "unsupported-policy", "not-negotiated", "invalid-params"]
     },
     {
       "id": "ledger",

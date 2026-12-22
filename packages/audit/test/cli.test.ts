@@ -765,6 +765,13 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.out[2]).toContain('verdicts: reproducible');
   });
 
+  it('verify help documents policy-required caller configuration as exit 1', () => {
+    const io = new RecordingIo();
+    expect(runCli(['verify', '--help'], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain('1 usage/caller-configuration or file I/O error');
+    expect(io.out[0]).toContain('2 verification failed');
+  });
+
   it('verify exits 2 when the spec has a parse error or an unattestable live surface', () => {
     let value: unknown = { leaf: true };
     for (let index = 0; index < 254; index += 1) value = { a: value };

@@ -138,7 +138,7 @@ The repair loop is a pattern over `audit`, not a separate message:
 
 - **Request**: `bundle` (the portable attestation artifact, as JSON text or object per binding), `publicKey` (PEM text), optionally the original `spec` and `policy` for full verification.
 - **Result**: in-band: `{ok: true, ...checks}` or `{ok: false, reason: <code>, message}`.
-- **Errors**: `not-negotiated`, `invalid-params`.
+- **Errors**: `oversize` (over `limits.maxSpecBytes` for bundle, key, or spec text), `unsupported-policy` (unknown policy name), `not-negotiated`, `invalid-params`.
 
 The v0.1 reason closed set: `bad-format`, `bad-signature`, `input-mismatch`, `missing-surface`, `extra-attestation`, `verdict-mismatch`, `policy-required`, `policy-mismatch`. Verification never throws: an unverifiable bundle is an in-band result (GANP-B1). When the original spec is supplied, the verifier MUST re-run the audit and re-derive every surface verdict — a divergent verdict is `verdict-mismatch` (the determinism commitment, checked rather than assumed). With a policy-signed bundle, full verification is fail-closed: missing policy context is `policy-required`.
 
@@ -229,7 +229,7 @@ MCP carries its own `initialize`; GANP `hello` rides as a tool so capabilities a
 
 ### 7.2 JSON-RPC 2.0 over stdio (informative)
 
-Direct method mapping: method names equal message ids (`hello`, `catalog`, `audit`, `verify`, `ledger`); the protocol errors of §5 ride JSON-RPC error objects, with the GANP cause code in `error.data.ganpCode`.
+A separate direct-method JSON-RPC binding could map method names to message ids (`hello`, `catalog`, `audit`, `verify`, `ledger`). This is informative and is not exposed by the reference MCP server, which serves GANP messages through MCP tools.
 
 ### 7.3 HTTP (informative, future)
 

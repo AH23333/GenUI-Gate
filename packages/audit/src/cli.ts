@@ -234,7 +234,7 @@ Options:
                    packs: a11y, security, dark-pattern (or a custom policy
                    document path).
 
-Exit codes: 0 verified, 1 usage or file I/O error, 2 verification failed.
+Exit codes: 0 verified, 1 usage/caller-configuration or file I/O error, 2 verification failed.
 `;
 
 /** Read an option value; a following flag or empty token is never a value (prevents swallowing options). */

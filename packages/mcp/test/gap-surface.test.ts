@@ -188,6 +188,7 @@ describe('GANP v0.1 machine-readable surface', () => {
     expect(verify.phase).toBe('prove');
     expect(requiredFields(verify.request)).toEqual(['bundle', 'publicKey']);
     expect(requiredFields(verify.result)).toEqual(['ok']);
+    expect(verify.errors).toEqual(['oversize', 'unsupported-policy', 'not-negotiated', 'invalid-params']);
   });
 
   it('publishes the stable requirement index with unique GANP ids', () => {
