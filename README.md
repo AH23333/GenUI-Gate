@@ -8,6 +8,8 @@
 Agents increasingly emit UI declarations (A2UI and friends) that hosts render directly. Nothing in that pipeline answers: *is this structure sound? how big is it? can it hurt the host? is it accessible?* GenUI Gate answers those questions deterministically — think ESLint + Lighthouse for agent UI, plus a runtime gate: proposals are previewed inert, confirmed, and can be rolled back.
 
 > Status: M1 (embeddable runtime gate). English docs: [docs/en/](docs/en/README.md) — [architecture and design](docs/en/ARCHITECTURE.md), [development guide](docs/en/DEVELOPMENT.md).
+>
+> npm currently publishes `genui-audit` 0.1.0. The advanced CLI options in this repository belong to source version 0.2.0 and are not in the published package yet.
 
 ![GenUI Gate](site/assets/hero.png)
 
