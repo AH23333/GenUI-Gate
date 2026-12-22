@@ -152,7 +152,7 @@ describe('GANP v0.1 machine-readable surface', () => {
       'capabilities',
       'limits',
     ]);
-    expect(hello.errors).toEqual(['unsupported-version', 'invalid-params', 'not-negotiated']);
+    expect(hello.errors).toEqual(['unsupported-version', 'invalid-params']);
   });
 
   it('declares catalog as the level-B data catalog with a stable hash', () => {
@@ -162,6 +162,7 @@ describe('GANP v0.1 machine-readable surface', () => {
     expect(catalog.mcpTool).toBe('genui_catalog');
     expect(Object.keys(catalog.request)).toHaveLength(0);
     expect(requiredFields(catalog.result)).toEqual(['catalogHash', 'components']);
+    expect(catalog.errors).toEqual(['unsupported-capability', 'not-negotiated']);
   });
 
   it('binds audit to the existing MCP tool and pins the evidence hashes (GANP-E1)', () => {
@@ -171,6 +172,7 @@ describe('GANP v0.1 machine-readable surface', () => {
     expect(audit.phase).toBe('audit');
     expect(requiredFields(audit.request)).toEqual(['spec']);
     expect(requiredFields(audit.result)).toEqual(['inputSha256', 'parseError', 'surfaces']);
+    expect(audit.errors).toEqual(['oversize', 'unsupported-policy', 'not-negotiated', 'invalid-params']);
   });
 
   it('binds ledger to the existing MCP tool and requires the status field', () => {

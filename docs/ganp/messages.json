@@ -43,7 +43,7 @@
         "capabilities": { "type": "object { catalog: boolean, policies: string[], verify: boolean, ledger: boolean }", "required": true },
         "limits": { "type": "object { maxSpecBytes: integer, maxLedgerBytes: integer }", "required": true }
       },
-      "errors": ["unsupported-version", "invalid-params", "not-negotiated"]
+      "errors": ["unsupported-version", "invalid-params"]
     },
     {
       "id": "catalog",

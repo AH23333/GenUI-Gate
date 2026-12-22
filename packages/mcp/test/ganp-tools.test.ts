@@ -143,6 +143,7 @@ describe('GANP hello (genui_hello)', () => {
     const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: ['9.9', '0.2'] });
     expect(res.error.code).toBe(-32602);
     expect(res.error.data).toEqual({ ganpCode: 'unsupported-version' });
+    expect(declaredErrors('hello')).toContain(res.error.data?.ganpCode);
     expect(res.error.message).toContain('unsupported-version');
     expect(res.error.message).toContain('0.1');
   });
@@ -176,14 +177,38 @@ describe('GANP hello (genui_hello)', () => {
   it('reports a policy with the wrong JSON type as invalid-params', () => {
     const res = callToolError(TOOL_NAME, { spec: PASSING_SPEC, policy: 42 });
     expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
+    expect(declaredErrors('audit')).toContain(res.error.data?.ganpCode);
+  });
+
+  it('declares unsupported audit policies and oversize specs', () => {
+    const unsupported = callToolError(TOOL_NAME, { spec: PASSING_SPEC, policy: 'not-a-pack' });
+    expect(unsupported.error.data).toEqual({ ganpCode: 'unsupported-policy' });
+    expect(declaredErrors('audit')).toContain(unsupported.error.data?.ganpCode);
+
+    const hello = callTool(HELLO_TOOL_NAME, { protocolVersions: ['0.1'] });
+    const limits = hello['limits'] as { maxSpecBytes: number };
+    const oversize = callToolError(TOOL_NAME, { spec: ' '.repeat(limits.maxSpecBytes + 1) });
+    expect(oversize.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(declaredErrors('audit')).toContain(oversize.error.data?.ganpCode);
   });
 });
 
 describe('GANP ledger error declarations', () => {
   it('declares and enforces oversize entries in the v0.1 per-message error contract', () => {
-    const response = callToolError('tx_ledger_inspect', { entries: ' '.repeat(MAX_SPEC_BYTES + 1) });
+    const hello = callTool(HELLO_TOOL_NAME, { protocolVersions: ['0.1'] });
+    const limits = hello['limits'] as { maxLedgerBytes: number };
+    const atLimit = callTool('tx_ledger_inspect', { entries: ' '.repeat(limits.maxLedgerBytes) });
+    expect(atLimit['status']).toBe('parse-error');
+    const response = callToolError('tx_ledger_inspect', { entries: ' '.repeat(limits.maxLedgerBytes + 1) });
     expect(response.error.code).toBe(-32602);
     expect(response.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(declaredErrors('ledger')).toContain(response.error.data?.ganpCode);
+  });
+
+  it('declares malformed ledger arguments as invalid-params', () => {
+    const response = callToolError('tx_ledger_inspect', { entries: 42 });
+    expect(response.error.code).toBe(-32602);
+    expect(response.error.data).toEqual({ ganpCode: 'invalid-params' });
     expect(declaredErrors('ledger')).toContain(response.error.data?.ganpCode);
   });
 });
@@ -212,6 +237,7 @@ describe('GANP catalog (genui_catalog)', () => {
     const res = callToolError(CATALOG_TOOL_NAME, {});
     expect(res.error.code).toBe(-32602);
     expect(res.error.data).toEqual({ ganpCode: 'unsupported-capability' });
+    expect(declaredErrors('catalog')).toContain(res.error.data?.ganpCode);
     expect(res.error.message).toContain('unsupported-capability');
     expect(res.error.message).toContain('catalog: false');
   });
@@ -367,6 +393,7 @@ describe('GANP verify (genui_verify)', () => {
     const res = callToolError(VERIFY_TOOL_NAME, { bundle: oversize, publicKey: keyPair.publicKeyPem });
     expect(res.error.code).toBe(-32602);
     expect(res.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(declaredErrors('verify')).toContain(res.error.data?.ganpCode);
     expect(res.error.message).toContain('over the');
   });
 
@@ -375,6 +402,7 @@ describe('GANP verify (genui_verify)', () => {
     const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: oversizeKey });
     expect(res.error.code).toBe(-32602);
     expect(res.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(declaredErrors('verify')).toContain(res.error.data?.ganpCode);
     expect(res.error.message).toContain('publicKey is');
     expect(res.error.message).toContain('over the');
   });
@@ -391,6 +419,7 @@ describe('GANP verify (genui_verify)', () => {
     });
     expect(badPolicy.error.code).toBe(-32602);
     expect(badPolicy.error.data).toEqual({ ganpCode: 'unsupported-policy' });
+    expect(declaredErrors('verify')).toContain(badPolicy.error.data?.ganpCode);
     expect(badPolicy.error.message).toContain('policy');
 
     const wrongPolicyType = callToolError(VERIFY_TOOL_NAME, {
@@ -399,15 +428,20 @@ describe('GANP verify (genui_verify)', () => {
       policy: 42,
     });
     expect(wrongPolicyType.error.data).toEqual({ ganpCode: 'invalid-params' });
+    expect(declaredErrors('verify')).toContain(wrongPolicyType.error.data?.ganpCode);
 
     const badBundle = callToolError(VERIFY_TOOL_NAME, { bundle: 42, publicKey: keyPair.publicKeyPem });
     expect(badBundle.error.code).toBe(-32602);
+    expect(badBundle.error.data).toEqual({ ganpCode: 'invalid-params' });
+    expect(declaredErrors('verify')).toContain(badBundle.error.data?.ganpCode);
     expect(badBundle.error.message).toContain('bundle');
   });
 
   it('maps an unparseable public key (caller problem, fail-loud in @genui/attest) to -32602', () => {
     const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: 'not a pem' });
     expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
+    expect(declaredErrors('verify')).toContain(res.error.data?.ganpCode);
     expect(res.error.message).toContain('cannot verify');
   });
 

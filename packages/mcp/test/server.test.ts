@@ -904,6 +904,34 @@ describe('handleMcpLine: tools/call tx_ledger_inspect (KAN-045)', () => {
     expect(over.error.code).toBe(-32602);
     expect(over.error.message).toContain('byte limit');
 
+    // Ledger entries are measured in UTF-8 bytes too: two CJK characters plus
+    // two ASCII bytes fit exactly; one additional byte is rejected pre-parse.
+    const utf8Exactly = expectOk(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: LEDGER_TOOL_NAME, arguments: { entries: '中中xx' } },
+        },
+        tightDeps,
+      ),
+    );
+    expect(callResult(utf8Exactly).content[0]?.text).toContain('parse-error');
+    const utf8Over = expectError(
+      send(
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: LEDGER_TOOL_NAME, arguments: { entries: '中中xxx' } },
+        },
+        tightDeps,
+      ),
+    );
+    expect(utf8Over.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(utf8Over.error.message).toContain('is 9 bytes');
+
     const exactly = callLedger({ entries: '[1,2,3]' }, tightDeps);
     expect(exactly['status']).toBe('shape-error');
   });
