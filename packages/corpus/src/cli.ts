@@ -1,7 +1,7 @@
 import { auditExitCode } from '../../audit/src/analyze';
 import type { AuditReport } from '../../audit/src/types';
 import { captureSpecimen, captureSpecimenId } from './capture';
-import type { CaptureRequest, CaptureResult } from './capture';
+import type { CaptureIo, CaptureRequest, CaptureResult } from './capture';
 import { buildManifest, buildSite, renderManifestJson } from './build';
 import type { CorpusIo, CorpusRoots } from './load';
 import { loadCorpus } from './load';
@@ -434,6 +434,11 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
     io.stderr(`corpus: ${safeText(parsed.error)}\n\n${USAGE}`);
     return 1;
   }
+  const writeExclusive = io.writeExclusive;
+  if (writeExclusive === undefined) {
+    io.stderr('corpus: capture requires io.writeExclusive for safe new-file creation\n');
+    return 1;
+  }
   let raw: string;
   try {
     raw = io.read(parsed.file);
@@ -476,7 +481,13 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
   };
   let result: CaptureResult;
   try {
-    result = captureSpecimen(io, roots, request);
+    const captureIo: CaptureIo = {
+      read: io.read,
+      list: io.list,
+      exists: io.exists,
+      writeExclusive,
+    };
+    result = captureSpecimen(captureIo, roots, request);
   } catch (error) {
     io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
     return 1;

@@ -43,8 +43,10 @@ function makeIo(initial: Record<string, string> = {}): { io: CaptureIo; files: R
     exists(path) {
       return files[toPosix(path)] !== undefined;
     },
-    write(path, content) {
-      files[toPosix(path)] = content;
+    writeExclusive(path, content) {
+      const key = toPosix(path);
+      if (Object.hasOwn(files, key)) throw new Error(`EEXIST: ${path}`);
+      files[key] = content;
     },
   };
   return { io, files };
@@ -349,9 +351,9 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     const { io, files } = makeIo();
     const failing: CaptureIo = {
       ...io,
-      write(path, content) {
+      writeExclusive(path, content) {
         if (toPosix(path).endsWith('agent-run.json')) throw new Error('disk full');
-        io.write(path, content);
+        io.writeExclusive(path, content);
       },
     };
     expect(() => captureSpecimen(failing, ROOTS, makeRequest())).toThrow(/disk full/);
@@ -371,6 +373,23 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     );
   });
 
+  it('requires an exclusive writer instead of falling back to an overwrite-capable write', () => {
+    const { io, files } = makeIo();
+    let ordinaryWrites = 0;
+    const legacyIo = {
+      read: io.read,
+      list: io.list,
+      exists: io.exists,
+      write() {
+        ordinaryWrites += 1;
+      },
+    } as unknown as CaptureIo;
+
+    expect(() => captureSpecimen(legacyIo, ROOTS, makeRequest())).toThrow(/io\.writeExclusive must be an own data function/);
+    expect(ordinaryWrites).toBe(0);
+    expect(files).toEqual({});
+  });
+
   it('preserves a specimen created after the preflight existence check', () => {
     const { io, files } = makeIo();
     const specimenPath = 'community-root/agent-run.json';
@@ -386,8 +405,7 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
         return Object.hasOwn(files, path);
       },
       writeExclusive(path: string, content: string): void {
-        if (Object.hasOwn(files, path)) throw new Error('EEXIST: target already exists');
-        io.write(path, content);
+        io.writeExclusive(path, content);
       },
     };
 
@@ -408,7 +426,7 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(reads).toBe(0);
 
     const accessorWrite: Record<string, unknown> = { ...makeIo().io };
-    Object.defineProperty(accessorWrite, 'write', {
+    Object.defineProperty(accessorWrite, 'writeExclusive', {
       enumerable: true,
       get() {
         reads += 1;
@@ -424,7 +442,7 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
 
     const badIo = makeIo();
     expect(() => captureSpecimen({ ...badIo.io, exists: 'nope' } as unknown as CaptureIo, ROOTS, makeRequest())).toThrow(/own data/);
-    expect(() => captureSpecimen({ read: badIo.io.read, list: badIo.io.list, exists: badIo.io.exists, write: badIo.io.write } as unknown as CaptureIo, { ...ROOTS, communityRoot: 123 } as unknown as CorpusRoots, makeRequest())).toThrow(/own data/);
+    expect(() => captureSpecimen({ read: badIo.io.read, list: badIo.io.list, exists: badIo.io.exists, writeExclusive: badIo.io.writeExclusive } as unknown as CaptureIo, { ...ROOTS, communityRoot: 123 } as unknown as CorpusRoots, makeRequest())).toThrow(/own data/);
 
     for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
       const hostileRoots: Record<string, unknown> = { ...ROOTS };

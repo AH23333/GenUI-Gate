@@ -230,6 +230,31 @@ describe('corpus capture CLI', () => {
     return t;
   }
 
+  it('fails before reading or writing when the CLI adapter lacks exclusive creation', () => {
+    const t = captureIo(CAPTURE_SPEC);
+    const legacyIo = {
+      read: t.io.read,
+      list: t.io.list,
+      exists: t.io.exists,
+      write: t.io.write,
+      stdout: t.io.stdout,
+      stderr: t.io.stderr,
+    } as CliIo;
+    const code = runCorpusCli(legacyIo, ROOTS, PATHS, VERSION, [
+      'capture',
+      'input/spec.json',
+      '--name',
+      'agent-x demo',
+      '--license',
+      'MIT',
+    ]);
+
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('capture requires io.writeExclusive');
+    expect(t.writes.size).toBe(0);
+    expect(t.out).toHaveLength(0);
+  });
+
   it('captures a raw agent spec as a community specimen with next steps', () => {
     const t = captureIo(CAPTURE_SPEC);
     const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, [
@@ -513,7 +538,7 @@ describe('corpus CLI descriptor boundaries', () => {
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();
-    for (const method of ['read', 'list', 'exists', 'write', 'stdout', 'stderr'] as const) {
+    for (const method of ['read', 'list', 'exists', 'write', 'writeExclusive', 'stdout', 'stderr'] as const) {
       const hostile: Record<string, unknown> = { ...base.io };
       Object.defineProperty(hostile, method, {
         enumerable: true,
@@ -591,6 +616,7 @@ describe('corpus CLI descriptor boundaries', () => {
         return false;
       },
       write() {},
+      writeExclusive() {},
       stdout(this: { sink?: string[] }, text: string) {
         (this.sink ??= []).push(text);
         out.push(...this.sink);
