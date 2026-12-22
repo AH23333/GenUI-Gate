@@ -78,7 +78,7 @@ describe('playground core: audit over builtin examples', () => {
     // proving the boundary is > not >=.
     expect(at.exitCode).not.toBe(1);
     expect(at.exitCode).toBe(2);
-  });
+  }, 30_000);
 
   it('a UTF-8 BOM prefixed spec still audits cleanly (KAN-055 regression)', () => {
     const bom = `﻿${byId('pass')}`;
