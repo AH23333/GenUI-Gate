@@ -152,6 +152,7 @@ describe('GANP v0.1 machine-readable surface', () => {
       'capabilities',
       'limits',
     ]);
+    expect(hello.errors).toEqual(['unsupported-version', 'invalid-params', 'not-negotiated']);
   });
 
   it('declares catalog as the level-B data catalog with a stable hash', () => {
@@ -179,6 +180,7 @@ describe('GANP v0.1 machine-readable surface', () => {
     expect(ledger.phase).toBe('prove');
     expect(requiredFields(ledger.request)).toEqual(['entries']);
     expect(requiredFields(ledger.result)).toEqual(['status']);
+    expect(ledger.errors).toEqual(['oversize', 'not-negotiated', 'invalid-params']);
   });
 
   it('declares verify as the level-C in-band proof check', () => {

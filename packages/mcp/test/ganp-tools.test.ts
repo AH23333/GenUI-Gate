@@ -32,7 +32,10 @@ import type { JsonRpcErrorResponse, JsonRpcResponse, JsonRpcSuccessResponse, Mcp
 const here = dirname(fileURLToPath(import.meta.url));
 const ganpSurface = JSON.parse(
   readFileSync(join(here, '..', '..', '..', 'docs', 'ganp', 'messages.json'), 'utf8'),
-) as { closedSets: { verifyReasons: readonly string[] } };
+) as {
+  closedSets: { verifyReasons: readonly string[] };
+  messages: readonly { id: string; errors: readonly string[] }[];
+};
 const PASSING_SPEC = readFileSync(
   join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official', 'basic-v1', '00_simple-text.json'),
   'utf8',
@@ -108,6 +111,12 @@ function callToolError(name: string, args: Record<string, unknown>): JsonRpcErro
   );
 }
 
+function declaredErrors(messageId: string): readonly string[] {
+  const message = ganpSurface.messages.find((entry) => entry.id === messageId);
+  if (message === undefined) throw new Error(`GANP surface is missing message ${messageId}`);
+  return message.errors;
+}
+
 describe('GANP hello (genui_hello)', () => {
   it('negotiates 0.1 and returns capabilities and limits (GANP-A hello contract)', () => {
     const payload = callTool(HELLO_TOOL_NAME, { protocolVersions: ['9.9', '0.1'] });
@@ -142,6 +151,8 @@ describe('GANP hello (genui_hello)', () => {
     for (const bad of [undefined, [], ['0.1', 1], [''], '0.1']) {
       const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: bad });
       expect(res.error.code).toBe(-32602);
+      expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
+      expect(declaredErrors('hello')).toContain(res.error.data?.ganpCode);
       expect(res.error.message).toContain('protocolVersions');
     }
   });
@@ -158,12 +169,22 @@ describe('GANP hello (genui_hello)', () => {
     const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: ['0.1'], agent: 'test-agent' });
     expect(res.error.code).toBe(-32602);
     expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
+    expect(declaredErrors('hello')).toContain(res.error.data?.ganpCode);
     expect(res.error.message).toContain('agent');
   });
 
   it('reports a policy with the wrong JSON type as invalid-params', () => {
     const res = callToolError(TOOL_NAME, { spec: PASSING_SPEC, policy: 42 });
     expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
+  });
+});
+
+describe('GANP ledger error declarations', () => {
+  it('declares and enforces oversize entries in the v0.1 per-message error contract', () => {
+    const response = callToolError('tx_ledger_inspect', { entries: ' '.repeat(MAX_SPEC_BYTES + 1) });
+    expect(response.error.code).toBe(-32602);
+    expect(response.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(declaredErrors('ledger')).toContain(response.error.data?.ganpCode);
   });
 });
 

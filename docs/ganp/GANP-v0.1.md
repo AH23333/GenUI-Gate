@@ -106,7 +106,7 @@ The normative field lists live in the machine-readable surface (`messages.json`,
 
 - **Request**: `protocolVersions` (array of strings, at least one), `agent` (object `{name, version}`, optional).
 - **Result**: `protocolVersion` (the selected version), `gate` (`{name, version}`), `capabilities` (`{catalog: boolean, policies: array of pack names, verify: boolean, ledger: boolean}`), `limits` (`{maxSpecBytes: integer, maxLedgerBytes: integer}`).
-- **Errors**: `unsupported-version` (no intersection — fail-closed, no fallback).
+- **Errors**: `unsupported-version` (no intersection — fail-closed, no fallback), `invalid-params` (malformed request fields).
 
 An implementation MAY require a successful `hello` before serving other messages; if it does, earlier messages fail with `not-negotiated`. Declared capabilities gate the messages of §5.2 and §5.5–5.6 (GANP-F2); declared limits are enforced before deep processing of any request (GANP-F3).
 
@@ -146,7 +146,7 @@ The v0.1 reason closed set: `bad-format`, `bad-signature`, `input-mismatch`, `mi
 
 - **Request**: `entries` (JSON text of the hash-chained entry array), `expectedTipHash` (optional, a tip witnessed earlier).
 - **Result**: `{status, entryCount, tipHash, kindCounts, firstBrokenIndex?, entryIndex?, tipMatches?}` with `status` from the closed set `ok` | `parse-error` | `shape-error` | `chain-broken`; `tipMatches` is present iff `expectedTipHash` was provided and the status is `ok`.
-- **Errors**: `not-negotiated`, `invalid-params`.
+- **Errors**: `oversize` (over `limits.maxLedgerBytes`), `not-negotiated`, `invalid-params`.
 
 Chain-shape problems and tamper evidence are in-band results; the witnessed-tip comparison detects rewrites, truncation, or extension after the witness (GANP-B1, GANP-E2).
 
