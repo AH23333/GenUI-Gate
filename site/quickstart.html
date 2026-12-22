@@ -88,8 +88,7 @@ Overall: <span class="ok">PASS</span></pre>
     <div class="terminal reveal" style="--d:.15s; margin-top:25px">
       <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span><span class="term-title">shell · generation pipeline</span></div>
       <pre><span class="p">$</span> agent-generate-ui &gt; ./artifacts/agent-ui.json
-<span class="p">$</span> genui-audit ./artifacts/agent-ui.json
-<span class="p">$</span> node ./render-a2ui.js ./artifacts/agent-ui.json</pre>
+<span class="p">$</span> genui-audit ./artifacts/agent-ui.json &amp;&amp; node ./render-a2ui.js ./artifacts/agent-ui.json</pre>
     </div>
     <div class="exits">
       <div class="exit reveal" style="--d:.05s"><span class="code e0">0</span><span class="what"><b>Pass</b>Continue to rendering.</span></div>

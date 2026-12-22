@@ -6,6 +6,7 @@ import type {
   JsonRpcId,
   JsonRpcResponse,
   JsonRpcSuccessResponse,
+  GanpProtocolErrorCode,
   McpInitializeResult,
   McpResult,
   McpToolDescriptor,
@@ -35,8 +36,8 @@ export const TOOL_DESCRIPTION =
   'violations with node paths, adapter issues, and a11y stats. A blocked verdict is not a tool ' +
   'error: read the ruleHits, fix the spec, and call again. Optional policy: "a11y" (baseline ' +
   'accessibility), "security" (prompt injection + cloaked text), or "dark-pattern" (fake urgency / ' +
-  'fake scarcity / confirmshaming, DSA/FTC) — all record shadow hits ' +
-  '(ruleHits with shadow/shadowAction) without blocking.';
+  'fake scarcity / confirmshaming, DSA/FTC) — annotation-dependent hits are recorded in shadow mode ' +
+  '(ruleHits with shadow/shadowAction); the a11y pack also enforces four structural contradictions that block.';
 
 /** Builtin policy pack names accepted by the tool's optional `policy` argument. */
 export type PolicyPackName = 'a11y' | 'security' | 'dark-pattern';
@@ -326,8 +327,18 @@ function okResponse(id: JsonRpcId, result: McpResult): JsonRpcSuccessResponse {
   return { jsonrpc: '2.0', id, result };
 }
 
-function errorResponse(id: JsonRpcId, code: number, message: string): JsonRpcErrorResponse {
-  return { jsonrpc: '2.0', id, error: { code, message } };
+function errorResponse(
+  id: JsonRpcId,
+  code: number,
+  message: string,
+  ganpCode?: GanpProtocolErrorCode,
+): JsonRpcErrorResponse {
+  const causeCode = ganpCode ?? (code === INVALID_PARAMS ? 'invalid-params' : undefined);
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: { code, message, ...(causeCode !== undefined ? { data: { ganpCode: causeCode } } : {}) },
+  };
 }
 
 /**
@@ -505,7 +516,7 @@ function handleAuditCall(
   }
   const specBytes = utf8ByteLength(spec);
   if (specBytes > deps.maxSpecBytes) {
-    return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`, 'oversize');
   }
   const rawPolicy: unknown = argsObj?.['policy'];
   let policy: PolicyPackName | undefined;
@@ -513,8 +524,10 @@ function handleAuditCall(
     policy = undefined;
   } else if (rawPolicy === 'a11y' || rawPolicy === 'security' || rawPolicy === 'dark-pattern') {
     policy = rawPolicy;
+  } else if (typeof rawPolicy !== 'string') {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be a string');
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"');
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"', 'unsupported-policy');
   }
   const report = deps.auditSpec(spec, policy);
   const result: McpToolsCallResult = {
@@ -559,7 +572,7 @@ function handleLedgerCall(
   }
   const entriesBytes = utf8ByteLength(entries);
   if (entriesBytes > deps.maxSpecBytes) {
-    return errorResponse(id, INVALID_PARAMS, `Invalid params: entries is ${entriesBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: entries is ${entriesBytes} bytes, over the ${deps.maxSpecBytes} byte limit`, 'oversize');
   }
   const rawExpectedTip: unknown = argsObj?.['expectedTipHash'];
   let expectedTipHash: string | undefined;
@@ -640,6 +653,7 @@ function handleHelloCall(
       id,
       INVALID_PARAMS,
       `Invalid params: unsupported-version: none of the offered protocol versions are supported (supported: ${GANP_PROTOCOL_VERSIONS.join(', ')})`,
+      'unsupported-version',
     );
   }
   const payload = {
@@ -669,6 +683,7 @@ function handleCatalogCall(id: JsonRpcId): JsonRpcResponse {
     id,
     INVALID_PARAMS,
     'Invalid params: unsupported-capability: this gate declares catalog: false in genui_hello — it judges structure and has no component catalog to vouch for',
+    'unsupported-capability',
   );
 }
 
@@ -811,7 +826,7 @@ function handleVerifyCall(
   }
   const publicKeyBytes = utf8ByteLength(rawPublicKey);
   if (publicKeyBytes > deps.maxSpecBytes) {
-    return errorResponse(id, INVALID_PARAMS, `Invalid params: publicKey is ${publicKeyBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: publicKey is ${publicKeyBytes} bytes, over the ${deps.maxSpecBytes} byte limit`, 'oversize');
   }
   const rawSpec: unknown = argsObj?.['spec'];
   if (rawSpec !== undefined && typeof rawSpec !== 'string') {
@@ -823,8 +838,10 @@ function handleVerifyCall(
     policy = undefined;
   } else if (rawPolicy === 'a11y' || rawPolicy === 'security' || rawPolicy === 'dark-pattern') {
     policy = rawPolicy;
+  } else if (typeof rawPolicy !== 'string') {
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be a string');
   } else {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"');
+    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"', 'unsupported-policy');
   }
   let bundleText: string;
   try {
@@ -842,12 +859,12 @@ function handleVerifyCall(
   }
   const bundleBytes = utf8ByteLength(bundleText);
   if (bundleBytes > deps.maxSpecBytes) {
-    return errorResponse(id, INVALID_PARAMS, `Invalid params: bundle is ${bundleBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+    return errorResponse(id, INVALID_PARAMS, `Invalid params: bundle is ${bundleBytes} bytes, over the ${deps.maxSpecBytes} byte limit`, 'oversize');
   }
   if (rawSpec !== undefined) {
     const specBytes = utf8ByteLength(rawSpec);
     if (specBytes > deps.maxSpecBytes) {
-      return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`);
+      return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`, 'oversize');
     }
   }
   let bundleValue: unknown = rawBundle;
@@ -893,7 +910,7 @@ function auditToolDescriptor(): McpToolDescriptor {
         policy: {
           type: 'string',
           description:
-            'Optional policy pack evaluated against every surface: "a11y" (baseline accessibility), "security" (prompt injection + cloaked text), or "dark-pattern" (fake urgency / fake scarcity / confirmshaming, DSA/FTC). Shadow hits are recorded into ruleHits without blocking.',
+            'Optional policy pack evaluated against every surface: "a11y" (baseline accessibility), "security" (prompt injection + cloaked text), or "dark-pattern" (fake urgency / fake scarcity / confirmshaming, DSA/FTC). Annotation-dependent hits are recorded in shadow mode; the a11y pack also enforces four structural contradictions that block.',
         },
       },
       required: ['spec'],
@@ -968,7 +985,7 @@ function verifyToolDescriptor(): McpToolDescriptor {
       type: 'object',
       properties: {
         bundle: {
-          type: 'object',
+          type: ['string', 'object'],
           description:
             'The signed audit attestation bundle from genui-audit --attest: { formatVersion, gateVersion, inputSha256, policyHash, attestations[] }. Pass it as a JSON object (or as JSON text in a string) — an unverifiable bundle is an in-band result, never a tool error.',
         },

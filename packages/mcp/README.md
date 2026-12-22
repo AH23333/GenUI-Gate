@@ -10,7 +10,7 @@ Five tools, one philosophy: bad input is a *result* the agent can read and act o
 
 | | |
 |---|---|
-| **Input** | `spec` (string) — A2UI spec text: a single message object, an array of messages, or newline-delimited JSONL (same formats as the [`genui-audit` CLI](../audit))<br>`policy` (optional string) — builtin pack evaluated against every surface: `"a11y"` (baseline accessibility), `"security"` (prompt injection + cloaked text), or `"dark-pattern"` (fake urgency, fake scarcity, confirmshaming — DSA/FTC). All record shadow hits into `ruleHits` (entries carry `shadow: true` + `shadowAction`) without blocking. |
+| **Input** | `spec` (string) — A2UI spec text: a single message object, an array of messages, or newline-delimited JSONL (same formats as the [`genui-audit` CLI](../audit))<br>`policy` (optional string) — builtin pack evaluated against every surface: `"a11y"` (baseline accessibility), `"security"` (prompt injection + cloaked text), or `"dark-pattern"` (fake urgency, fake scarcity, confirmshaming — DSA/FTC). Annotation-dependent hits run in shadow mode; the a11y pack also enforces four structural-contradiction rules that can block. |
 | **Output** | The full audit report as JSON (see `genui-audit --json`); with `policy` set, the report carries a `policy` provenance object (`policyHash`, `ruleCount`) |
 
 A blocked verdict is a *result*, not a tool error — read the `ruleHits` (rule id, node path, message), fix the spec, call again.
@@ -96,7 +96,7 @@ From the repo (unpublished / development):
 - Protocol versions supported: `2024-11-05`, `2025-03-26`, `2025-06-18`; unknown versions fall back to `2024-11-05`.
 - GANP versions supported: `0.1`; negotiation is fail-closed (no overlap → `unsupported-version` error).
 - Parse errors in the *spec* are audit findings (fail-closed, in-band), not tool errors; parse errors in *entries* are in-band `parse-error` results; a non-JSON *bundle* is an in-band `bad-format` verify result.
-- Wrong tool usage (unknown tool, non-string `spec`/`entries`, unknown `policy` value, non-string `expectedTipHash`, oversized input, empty version intersection, calling the refused `genui_catalog`) is a JSON-RPC `-32602` error.
+- Wrong tool usage (unknown tool, non-string `spec`/`entries`, unknown `policy` value, non-string `expectedTipHash`, oversized input, empty version intersection, calling the refused `genui_catalog`) is a JSON-RPC `-32602` error. GANP causes are machine-readable in `error.data.ganpCode`: `invalid-params`, `oversize`, `unsupported-version`, `unsupported-capability`, or `unsupported-policy`. This server is stateless and does not emit the optional `not-negotiated` cause.
 - Deterministic: same arguments in, byte-identical report out.
 
 ## License

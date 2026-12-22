@@ -83,7 +83,7 @@ genui-audit --attest genui-signing.pem --attest-out proof.json --policy a11y spe
 genui-audit verify proof.json --key genui-verifying.pem --spec spec.json --policy a11y
 ```
 
-`verify` exits `0` when every signature checks out (and, with `--spec`, the input binding, per-surface coverage and verdict reproducibility hold), `2` on any verification failure — a broken artifact is examination material, not an exception. Deleted surfaces carry no proof (protocol outcome, not rendered UI); the trace is deliberately not signed (the verdict is the commitment, the trace is diagnostic material).
+`verify` exits `0` when every signature checks out (and, with `--spec`, the input binding, per-surface coverage and verdict reproducibility hold), `2` on an artifact verification failure, and `1` when caller configuration is incomplete (for example, a policy-signed bundle verified without its `--policy`). A broken artifact is examination material, not an exception. Deleted surfaces carry no proof (protocol outcome, not rendered UI); the trace is deliberately not signed (the verdict is the commitment, the trace is diagnostic material).
 
 ### Forensic ledgers (`0.2.1+`)
 

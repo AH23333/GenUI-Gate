@@ -225,11 +225,11 @@ Each GANP message maps to one MCP tool. Tool names are binding-level:
 | `catalog` | `genui_catalog` | implemented (refused: this gate declares `catalog: false` — GANP-F2) |
 | `verify` | `genui_verify` | implemented |
 
-MCP carries its own `initialize`; GANP `hello` rides as a tool so capabilities and limits stay protocol-visible regardless of transport. In-band results are tool results (a blocked report is a normal tool result); protocol violations surface as JSON-RPC errors — matching the reference server's existing discipline.
+MCP carries its own `initialize`; GANP `hello` rides as a tool so capabilities and limits stay protocol-visible regardless of transport. In-band results are tool results (a blocked report is a normal tool result); protocol violations surface as JSON-RPC errors — matching the reference server's existing discipline. The reference binding keeps the JSON-RPC numeric `error.code` and carries the closed GANP cause code in `error.data.ganpCode`. A stateless server MAY omit `not-negotiated` because it does not require a prior `hello`.
 
 ### 7.2 JSON-RPC 2.0 over stdio (informative)
 
-Direct method mapping: method names equal message ids (`hello`, `catalog`, `audit`, `verify`, `ledger`); the protocol errors of §5 ride JSON-RPC error objects.
+Direct method mapping: method names equal message ids (`hello`, `catalog`, `audit`, `verify`, `ledger`); the protocol errors of §5 ride JSON-RPC error objects, with the GANP cause code in `error.data.ganpCode`.
 
 ### 7.3 HTTP (informative, future)
 

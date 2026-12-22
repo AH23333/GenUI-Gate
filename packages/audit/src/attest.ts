@@ -355,6 +355,9 @@ export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): Au
   if (safeRun.report.parseError) {
     throw new AuditBundleUnavailableError('cannot build audit bundle for a report with a parse error');
   }
+  if (safeRun.report.surfaceCount === 0 || safeRun.report.surfaces.length === 0) {
+    throw new AuditBundleUnavailableError('cannot build audit bundle for a report with no surfaces');
+  }
   const reportPolicyHash = safeRun.report.policy?.policyHash;
   if (reportPolicyHash !== undefined && safeOptions.policyHash !== undefined && reportPolicyHash !== safeOptions.policyHash) {
     throw new RangeError('build options.policyHash does not match the audit report policy provenance');
@@ -452,6 +455,9 @@ function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: Aud
   let verifiedCount = 0;
   if (report.parseError) {
     return { ok: false, reason: 'bad-format', message: 'spec could not be parsed; surface verdicts cannot be verified' };
+  }
+  if (report.surfaceCount === 0 || report.surfaces.length === 0) {
+    return { ok: false, reason: 'missing-surface', message: 'spec contains no surfaces; surface verdicts cannot be verified' };
   }
   for (const surface of report.surfaces) {
     if (surface.deleted) continue;

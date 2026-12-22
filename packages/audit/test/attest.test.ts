@@ -21,6 +21,7 @@ import type { PolicyMeta } from '../src/types';
 const here = dirname(fileURLToPath(import.meta.url));
 const officialFixtures = join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official');
 const PASSING_SPEC = readFileSync(join(officialFixtures, 'basic-v1', '00_simple-text.json'), 'utf8');
+const EMPTY_SPEC = '[]';
 
 const MULTI_SURFACE_SPEC = JSON.stringify([
   {
@@ -38,6 +39,13 @@ const DELETED_SURFACE_SPEC = JSON.stringify([
     version: '1.0',
     createSurface: { surfaceId: 'kept', components: [{ id: 'root', component: 'Text', text: 'kept' }] },
   },
+  {
+    version: '1.0',
+    createSurface: { surfaceId: 'gone', components: [{ id: 'root', component: 'Card' }] },
+  },
+  { version: '1.0', deleteSurface: { surfaceId: 'gone' } },
+]);
+const DELETED_ONLY_SPEC = JSON.stringify([
   {
     version: '1.0',
     createSurface: { surfaceId: 'gone', components: [{ id: 'root', component: 'Card' }] },
@@ -1024,36 +1032,26 @@ describe('audit attestation bundles', () => {
     });
   });
 
-  it('validates build options even when the run has no live surfaces to sign', () => {
-    const base = runAudit(PASSING_SPEC);
-    const emptyRun: AuditRun = {
-      report: {
-        ...base.report,
-        surfaceCount: 0,
-        liveSurfaceCount: 0,
-        blockedSurfaceCount: 0,
-        totalComponents: 0,
-        totalNodes: 0,
-        surfaces: [],
-      },
-      gateResults: [],
-    };
+  it('validates build options when a run has only deleted surfaces to sign', () => {
+    const deletedOnlyRun = runAudit(DELETED_ONLY_SPEC);
+    expect(deletedOnlyRun.report.surfaceCount).toBe(1);
+    expect(deletedOnlyRun.report.liveSurfaceCount).toBe(0);
     const valid = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
-    expect(buildAuditBundle(emptyRun, valid).attestations).toEqual([]);
-    expect(() => buildAuditBundle(emptyRun, { gateVersion: '', privateKeyPem: pair.privateKeyPem })).toThrow(
+    expect(buildAuditBundle(deletedOnlyRun, valid).attestations).toEqual([]);
+    expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: '', privateKeyPem: pair.privateKeyPem })).toThrow(
       RangeError,
     );
-    expect(() => buildAuditBundle(emptyRun, { gateVersion: 'v-test', privateKeyPem: 'not a key' })).toThrow(
+    expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: 'v-test', privateKeyPem: 'not a key' })).toThrow(
       RangeError,
     );
-    expect(() => buildAuditBundle(emptyRun, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: 'bad' })).toThrow(
+    expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: 'bad' })).toThrow(
       RangeError,
     );
-    expect(() => buildAuditBundle(emptyRun, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: null as unknown as string })).toThrow(
+    expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem, policyHash: null as unknown as string })).toThrow(
       RangeError,
     );
     const arrayOptions = Object.assign([], valid);
-    expect(() => buildAuditBundle(emptyRun, arrayOptions as unknown as BuildBundleOptions)).toThrow(RangeError);
+    expect(() => buildAuditBundle(deletedOnlyRun, arrayOptions as unknown as BuildBundleOptions)).toThrow(RangeError);
   });
 
   it('fails closed when a report has a parse error or an unsigned live surface', () => {
@@ -1072,6 +1070,21 @@ describe('audit attestation bundles', () => {
       reason: 'bad-format',
     });
     expect(() => buildAuditBundle(malformedRun, options)).toThrow(/parse error/);
+
+    const emptyRun = runAudit(EMPTY_SPEC);
+    const emptyBundle: AuditAttestationBundle = {
+      formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
+      gateVersion: 'v-test',
+      inputSha256: emptyRun.report.inputSha256,
+      policyHash: null,
+      attestations: [],
+    };
+    expect(emptyRun.report.surfaceCount).toBe(0);
+    expect(verifyAuditBundle(emptyBundle, { publicKeyPem: pair.publicKeyPem, rawSpec: EMPTY_SPEC })).toMatchObject({
+      ok: false,
+      reason: 'missing-surface',
+    });
+    expect(() => buildAuditBundle(emptyRun, options)).toThrow(/no surfaces/);
 
     let value: unknown = { leaf: true };
     for (let index = 0; index < 254; index += 1) value = { a: value };

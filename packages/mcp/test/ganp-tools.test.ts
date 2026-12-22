@@ -19,7 +19,7 @@ import {
   handleMcpMessage,
   type McpServerDeps,
 } from '../src/server';
-import { POLICY_PACKS, verifyWithPolicy } from '../src/wiring';
+import { POLICY_PACKS, auditWithPolicy, verifyWithPolicy } from '../src/wiring';
 import type { JsonRpcErrorResponse, JsonRpcResponse, JsonRpcSuccessResponse, McpToolsCallResult, McpToolsListResult } from '../src/types';
 
 /**
@@ -64,7 +64,7 @@ const deps: McpServerDeps = {
   serverName: 'ganp-test-server',
   serverVersion: '0.0.1-test',
   maxSpecBytes: MAX_SPEC_BYTES,
-  auditSpec: (raw) => runAudit(raw).report,
+  auditSpec: auditWithPolicy,
   inspectLedger,
   verifyBundle: verifyWithPolicy,
 };
@@ -133,6 +133,7 @@ describe('GANP hello (genui_hello)', () => {
   it('fails closed on an empty version intersection with unsupported-version (GANP-F1)', () => {
     const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: ['9.9', '0.2'] });
     expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'unsupported-version' });
     expect(res.error.message).toContain('unsupported-version');
     expect(res.error.message).toContain('0.1');
   });
@@ -156,7 +157,32 @@ describe('GANP hello (genui_hello)', () => {
   it('rejects a non-object agent with -32602', () => {
     const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: ['0.1'], agent: 'test-agent' });
     expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
     expect(res.error.message).toContain('agent');
+  });
+
+  it('reports a policy with the wrong JSON type as invalid-params', () => {
+    const res = callToolError(TOOL_NAME, { spec: PASSING_SPEC, policy: 42 });
+    expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });
+  });
+});
+
+describe('GANP audit policy semantics', () => {
+  it('reports structural a11y contradictions as blocking rule hits', () => {
+    const spec = JSON.stringify([{
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'slider',
+        components: [{ id: 'root', component: 'Slider', min: 10, max: 0 }],
+      },
+    }]);
+    const report = callTool(TOOL_NAME, { spec, policy: 'a11y' });
+    expect(report['blockedSurfaceCount']).toBe(1);
+    const surfaces = report['surfaces'] as Array<{ ruleHits: Array<{ ruleId: string; action: string; shadow?: boolean }> }>;
+    expect(surfaces[0]!.ruleHits).toContainEqual(expect.objectContaining({
+      ruleId: 'a11y-slider-range',
+      action: 'block',
+    }));
   });
 });
 
@@ -164,6 +190,7 @@ describe('GANP catalog (genui_catalog)', () => {
   it('refuses the message per the declared catalog: false capability (GANP-F2)', () => {
     const res = callToolError(CATALOG_TOOL_NAME, {});
     expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'unsupported-capability' });
     expect(res.error.message).toContain('unsupported-capability');
     expect(res.error.message).toContain('catalog: false');
   });
@@ -255,6 +282,22 @@ describe('GANP verify (genui_verify)', () => {
     expect(signingRun.report.inputSha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('rejects a zero-surface spec during full verification', () => {
+    const emptyBundle = {
+      formatVersion: 1,
+      gateVersion: GATE_VERSION,
+      inputSha256: runAudit('[]').report.inputSha256,
+      policyHash: null,
+      attestations: [],
+    };
+    const payload = callTool(VERIFY_TOOL_NAME, {
+      bundle: emptyBundle,
+      publicKey: keyPair.publicKeyPem,
+      spec: '[]',
+    });
+    expect(payload).toMatchObject({ ok: false, reason: 'missing-surface' });
+  });
+
   it('reports a different spec in-band as input-mismatch', () => {
     const payload = callTool(VERIFY_TOOL_NAME, {
       bundle,
@@ -302,6 +345,7 @@ describe('GANP verify (genui_verify)', () => {
     const oversize = `{"pad":"${'x'.repeat(MAX_SPEC_BYTES)}"}`;
     const res = callToolError(VERIFY_TOOL_NAME, { bundle: oversize, publicKey: keyPair.publicKeyPem });
     expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'oversize' });
     expect(res.error.message).toContain('over the');
   });
 
@@ -309,6 +353,7 @@ describe('GANP verify (genui_verify)', () => {
     const oversizeKey = `-----BEGIN PUBLIC KEY-----\n${'A'.repeat(MAX_SPEC_BYTES)}\n-----END PUBLIC KEY-----\n`;
     const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: oversizeKey });
     expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'oversize' });
     expect(res.error.message).toContain('publicKey is');
     expect(res.error.message).toContain('over the');
   });
@@ -324,7 +369,15 @@ describe('GANP verify (genui_verify)', () => {
       policy: 'not-a-pack',
     });
     expect(badPolicy.error.code).toBe(-32602);
+    expect(badPolicy.error.data).toEqual({ ganpCode: 'unsupported-policy' });
     expect(badPolicy.error.message).toContain('policy');
+
+    const wrongPolicyType = callToolError(VERIFY_TOOL_NAME, {
+      bundle,
+      publicKey: keyPair.publicKeyPem,
+      policy: 42,
+    });
+    expect(wrongPolicyType.error.data).toEqual({ ganpCode: 'invalid-params' });
 
     const badBundle = callToolError(VERIFY_TOOL_NAME, { bundle: 42, publicKey: keyPair.publicKeyPem });
     expect(badBundle.error.code).toBe(-32602);
@@ -454,13 +507,15 @@ describe('GANP tools/list binding surface', () => {
     expect(verify!.inputSchema).toEqual({
       type: 'object',
       properties: {
-        bundle: { type: 'object', description: expect.any(String) },
+        bundle: { type: ['string', 'object'], description: expect.any(String) },
         publicKey: { type: 'string', description: expect.any(String) },
         spec: { type: 'string', description: expect.any(String) },
         policy: { type: 'string', description: expect.any(String) },
       },
       required: ['bundle', 'publicKey'],
     });
+    const audit = byName.get(TOOL_NAME);
+    expect(audit?.description).toContain('the a11y pack also enforces four structural contradictions that block');
   });
 });
 

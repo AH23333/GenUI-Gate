@@ -564,6 +564,19 @@ describe('--attest (signing through the CLI core)', () => {
     expect(signedIo.writes).toEqual([]);
   });
 
+  it('preserves the blocked audit report and omits an attestation for a zero-surface spec', () => {
+    const plainIo = signingIo();
+    plainIo.readImpl = (path) => path === 'spec.json' ? '[]' : path === 'key.pem' ? pair.privateKeyPem : '';
+    const signedIo = signingIo();
+    signedIo.readImpl = plainIo.readImpl;
+
+    expect(runCli(['spec.json'], plainIo, 'v-test')).toBe(2);
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', 'spec.json'], signedIo, 'v-test')).toBe(2);
+    expect(signedIo.out).toEqual(plainIo.out);
+    expect(signedIo.err.join('')).toContain('cannot create attestation bundle: cannot build audit bundle for a report with no surfaces');
+    expect(signedIo.writes).toEqual([]);
+  });
+
   it('keeps signing-key failures at exit 1 even when the audit report is blocked', () => {
     const io = signingIo();
     io.readImpl = (path) => path === 'key.pem' ? 'not a pem' : path === 'spec.json' ? '{' : '';

@@ -101,7 +101,7 @@ Subcommands:
                (input sha256), per-surface coverage and verdict
                reproducibility against a re-run audit (the bundle's policy
                pack must be passed with --policy in that mode).
-               Exit codes: 0 verified, 1 usage or file I/O error,
+               Exit codes: 0 verified, 1 usage/caller-configuration or file I/O error,
                2 verification failed.
    ledger <ledger.json> [--key <public-key.pem> --anchor <anchor.json>]
                         [--sign <private-key.pem> --anchor-out <file>]

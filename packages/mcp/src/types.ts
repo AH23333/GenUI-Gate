@@ -3,10 +3,20 @@ import type { AuditReport } from '../../audit/src/types';
 /** JSON-RPC 2.0 id: string, number, or null (null only when the id is undetectable). */
 export type JsonRpcId = string | number | null;
 
+/** Closed GANP v0.1 protocol error vocabulary carried in JSON-RPC error.data. */
+export type GanpProtocolErrorCode =
+  | 'unsupported-version'
+  | 'not-negotiated'
+  | 'unsupported-capability'
+  | 'unsupported-policy'
+  | 'oversize'
+  | 'invalid-params';
+
 /** JSON-RPC 2.0 error object. */
 export interface JsonRpcErrorObject {
   code: number;
   message: string;
+  data?: { ganpCode: GanpProtocolErrorCode };
 }
 
 export interface McpServerInfo {
@@ -22,7 +32,7 @@ export interface McpInitializeResult {
 }
 
 export interface McpToolPropertySchema {
-  type: 'string' | 'object' | 'array';
+  type: 'string' | 'object' | 'array' | readonly ('string' | 'object')[];
   description: string;
   /** Present iff type is 'array': the schema of each item. */
   items?: { type: 'string' };
