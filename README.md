@@ -13,6 +13,8 @@ Agents increasingly emit UI declarations (A2UI and friends) that hosts render di
 
 ## The CLI in 30 seconds
 
+Want to put the audit before your renderer? Follow the [5-minute A2UI quickstart](site/quickstart.html).
+
 ```bash
 npm i -g genui-audit
 ```

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5-minute A2UI quickstart — GenUI Gate</title>
+<meta name="description" content="Install genui-audit and add an offline quality gate between an A2UI response and your renderer in five minutes.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon.png" type="image/png" sizes="64x64">
+<meta property="og:type" content="website">
+<meta property="og:title" content="5-minute A2UI quickstart — GenUI Gate">
+<meta property="og:description" content="Install genui-audit and add an offline quality gate between an A2UI response and your renderer in five minutes.">
+<meta property="og:url" content="https://ah23333.github.io/GenUI-Gate/quickstart.html">
+<meta property="og:image" content="https://ah23333.github.io/GenUI-Gate/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <path d="M35.5 33A14 14 0 1 1 32 13.5" stroke="url(#g1)" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M24.5 25H31" stroke="url(#g1)" stroke-width="5.5" stroke-linecap="round"/>
+        <circle cx="37" cy="25" r="3" fill="url(#g1)"/>
+        <defs><linearGradient id="g1" x1="6" y1="42" x2="42" y2="6"><stop stop-color="#3fb950"/><stop offset="1" stop-color="#39c5cf"/></linearGradient></defs>
+      </svg>
+      GenUI Gate
+    </a>
+    <div class="nav-links">
+      <a href="quickstart.html" aria-current="page">Quickstart</a>
+      <a href="cli.html">CLI</a>
+      <a href="runtime.html">Runtime</a>
+      <a href="gqf.html">GQF</a>
+      <a href="corpus/">Corpus</a>
+    </div>
+    <div class="nav-cta">
+      <a class="btn" href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+      <a class="btn primary" href="playground/">Playground</a>
+    </div>
+  </div>
+</nav>
+<header class="page-hero">
+  <div class="hero-grid-bg"></div>
+  <div class="orb c"></div>
+  <div class="wrap">
+    <p class="eyebrow rise" style="--d:0s">A2UI quickstart · 5 minutes</p>
+    <h1 class="rise" style="--d:.08s">Put a quality gate<br>before your renderer</h1>
+    <p class="lead rise" style="--d:.16s">Run the A2UI file your agent already produces through <code>genui-audit</code>. It checks the input offline and returns a stable exit code your local script or CI job can use.</p>
+  </div>
+</header>
+<section style="padding-top:30px">
+  <div class="wrap">
+    <p class="eyebrow reveal">Step 1 · Install</p>
+    <h2 class="reveal" style="--d:.05s">Add the CLI</h2>
+    <p class="lead reveal" style="--d:.1s">Install the published command once. Node.js is required.</p>
+    <div class="terminal reveal" style="--d:.15s; margin-top:25px">
+      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span><span class="term-title">terminal</span></div>
+      <pre><span class="p">$</span> npm install --global genui-audit
+<span class="p">$</span> genui-audit --help</pre>
+    </div>
+  </div>
+</section>
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">Step 2 · Audit</p>
+    <h2 class="reveal" style="--d:.05s">Check the file before rendering it</h2>
+    <p class="lead reveal" style="--d:.1s">Save the A2UI payload from your agent as a file, then pass that path to the CLI. The input can be a single message, a message array, JSONL, or an A2UI example wrapper.</p>
+    <div class="terminal reveal" style="--d:.15s; margin-top:25px">
+      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span><span class="term-title">terminal · representative output</span></div>
+      <pre><span class="p">$</span> genui-audit ./artifacts/agent-ui.json
+
+Surface <span class="k">"generated-ui"</span>
+  Components: 12, nodes: 16, max depth: 5
+  Verdict: <span class="ok">pass</span>
+
+Overall: <span class="ok">PASS</span></pre>
+    </div>
+    <p class="pipe-note reveal" style="--d:.2s">The sample report is illustrative; component counts and surface names come from your input.</p>
+  </div>
+</section>
+<section style="padding-top:0">
+  <div class="wrap">
+    <p class="eyebrow reveal">Step 3 · Gate the render path</p>
+    <h2 class="reveal" style="--d:.05s">Let the exit code decide whether to continue</h2>
+    <p class="lead reveal" style="--d:.1s">Put the audit after generation and before the code that hands the spec to your renderer. The same command works in CI; a blocked audit returns a non-zero exit code and fails the step.</p>
+    <div class="terminal reveal" style="--d:.15s; margin-top:25px">
+      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot gn"></span><span class="term-title">shell · generation pipeline</span></div>
+      <pre><span class="p">$</span> agent-generate-ui &gt; ./artifacts/agent-ui.json
+<span class="p">$</span> genui-audit ./artifacts/agent-ui.json
+<span class="p">$</span> node ./render-a2ui.js ./artifacts/agent-ui.json</pre>
+    </div>
+    <div class="exits">
+      <div class="exit reveal" style="--d:.05s"><span class="code e0">0</span><span class="what"><b>Pass</b>Continue to rendering.</span></div>
+      <div class="exit reveal" style="--d:.12s"><span class="code e1">1</span><span class="what"><b>Input or usage error</b>Fix the command or file path.</span></div>
+      <div class="exit reveal" style="--d:.19s"><span class="code e2">2</span><span class="what"><b>Blocked</b>Inspect the report and repair the spec.</span></div>
+    </div>
+  </div>
+</section>
+<section class="band" style="padding:68px 0">
+  <div class="wrap">
+    <h2 class="reveal">Ready to try your own input?</h2>
+    <p class="lead reveal" style="--d:.05s">Use the browser playground to paste a spec without installing the CLI, or read the full command reference.</p>
+    <div class="cta-row reveal" style="--d:.1s">
+      <a class="btn primary big" href="playground/">Open the playground</a>
+      <a class="btn big" href="cli.html">Read the CLI guide</a>
+    </div>
+    <p class="pipe-note" style="max-width:740px; margin:24px auto 0; text-align:left">A PASS means the file was accepted and passed the checks in this CLI version. It does not certify how a particular renderer behaves or establish full WCAG conformance.</p>
+  </div>
+</section>
+<footer>
+  <div class="wrap foot">
+    <span><b style="color:var(--muted)">GenUI Gate</b> · Apache-2.0</span>
+    <a href="https://github.com/AH23333/GenUI-Gate">GitHub</a>
+    <a href="https://www.npmjs.com/package/genui-audit">npm</a>
+    <a href="playground/">Playground</a>
+    <span class="sp">no telemetry · no accounts · deterministic by construction</span>
+  </div>
+</footer>
+</body>
+</html>
