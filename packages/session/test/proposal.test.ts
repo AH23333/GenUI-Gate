@@ -1310,6 +1310,10 @@ class ModelSession {
       this.events.push(`revert-failed:${zone}`);
       return { status: 'no-snapshot', snapshotId: null, revertedId: null, cancelledInflight: 0 };
     }
+    if (z.stagedId !== null) {
+      this.events.push('staged-aborted:' + zone);
+      z.stagedId = null;
+    }
     const cancelled = z.inflight;
     z.inflight = 0;
     const revertedId = z.ring[z.cursor]!;
