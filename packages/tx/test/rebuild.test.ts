@@ -68,6 +68,110 @@ function emptyReport(): RebuildReport {
 }
 
 describe('TxSession.rebuild（切片 6b：会话重建）', () => {
+  it('isolates resolver mutations while preserving the original callback receiver', async () => {
+    const source = new TxSession();
+    source.stage(sourceAction('a'));
+    await source.commit();
+    let calls = 0;
+    const candidate = {
+      ...liveAction('a'),
+      async rollback(this: TxAction, evidence: JsonValue) {
+        expect(this).toBe(candidate);
+        expect(evidence).toEqual({ from: 'a' });
+        calls += 1;
+      },
+    };
+    const rebuilt = TxSession.rebuild(source.getLedger(), () => candidate);
+    candidate.kind = 'mutated';
+    candidate.rollback = async () => { throw new Error('replacement must not execute'); };
+    expect((await rebuilt.session.rollback()).status).toBe('rolled-back');
+    expect(calls).toBe(1);
+    expect(TxSession.rebuild(source.getLedger(), resolverFrom()).report.liveUnits).toBe(0);
+  });
+
+  it('accepts resolver actions with inherited data methods from class instances', async () => {
+    const source = new TxSession();
+    source.stage(sourceAction('a'));
+    await source.commit();
+    class ClassAction implements TxAction {
+      kind = 'a';
+      describe = { from: 'a' };
+      rollbackCalls = 0;
+      async apply() { return { from: 'a' }; }
+      async rollback(evidence: JsonValue) {
+        expect(this).toBe(candidate);
+        expect(evidence).toEqual({ from: 'a' });
+        this.rollbackCalls += 1;
+      }
+    }
+    const candidate = new ClassAction();
+    const rebuilt = TxSession.rebuild(source.getLedger(), () => candidate);
+    Object.defineProperty(candidate, 'rollback', {
+      value: async () => { throw new Error('replacement must not execute'); },
+      configurable: true,
+    });
+    expect(rebuilt.report.liveUnits).toBe(1);
+    expect((await rebuilt.session.rollback()).status).toBe('rolled-back');
+    expect(candidate.rollbackCalls).toBe(1);
+  });
+
+  it('rejects own and inherited resolver accessors without invoking them', async () => {
+    const source = new TxSession();
+    source.stage(sourceAction('a'));
+    await source.commit();
+    let getterCalls = 0;
+    for (const key of ['apply', 'rollback', 'kind']) {
+      for (const inherited of [false, true]) {
+        const fields = liveAction('a');
+        Object.defineProperty(fields, key, {
+          get() { getterCalls += 1; throw new Error('getter must not run'); },
+        });
+        const candidate: TxAction = inherited ? Object.create(fields) : fields;
+        const rebuilt = TxSession.rebuild(source.getLedger(), () => candidate);
+        expect(rebuilt.report.unresolved[0]?.unresolved[0]?.reason).toBe('resolver action.' + key + ' must be a data property');
+        expect((await rebuilt.session.rollback()).status).toBe('rollback-failed');
+      }
+    }
+    expect(getterCalls).toBe(0);
+  });
+
+  it('bounds resolver prototype traversal and reports unreadable fields', async () => {
+    const source = new TxSession();
+    source.stage(sourceAction('a'));
+    await source.commit();
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const unreadableDescriptor = new Proxy({}, {
+      getOwnPropertyDescriptor() { throw new Error('descriptor unavailable'); },
+    });
+    const unreadablePrototype = new Proxy({}, {
+      getPrototypeOf() { throw new Error('prototype unavailable'); },
+    });
+    let visits = 0;
+    const cyclic: object = new Proxy({}, {
+      getPrototypeOf() { visits += 1; return cyclic; },
+    });
+    for (const candidate of [revoked.proxy, unreadableDescriptor, unreadablePrototype, cyclic]) {
+      const rebuilt = TxSession.rebuild(source.getLedger(), () => candidate as TxAction);
+      expect(rebuilt.report.unresolved[0]?.unresolved[0]?.reason).toBe(
+        candidate === cyclic ? 'resolver action.apply prototype chain is too deep' : 'resolver apply is not readable',
+      );
+      expect((await rebuilt.session.rollback()).status).toBe('rollback-failed');
+    }
+    expect(visits).toBeLessThanOrEqual(64);
+  });
+
+  it('reports hostile thrown resolver values as unresolved without invoking coercion', async () => {
+    const source = new TxSession();
+    source.stage(sourceAction('a'));
+    await source.commit();
+    const rebuilt = TxSession.rebuild(source.getLedger(), () => {
+      throw { toString() { throw new Error('coercion must not run'); } };
+    });
+    expect(rebuilt.report.unresolved[0]?.unresolved[0]?.reason).toBe('<object>');
+    expect((await rebuilt.session.rollback()).status).toBe('rollback-failed');
+  });
+
   it('空账本：零态报告 + t1 起点', () => {
     const ledger = new TxLedger();
     const { session, report } = TxSession.rebuild(ledger, resolverFrom());

@@ -76,7 +76,34 @@ export interface TxSessionOptions {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  let isError = false;
+  try {
+    isError = error instanceof Error;
+  } catch {
+    // Revoked proxies can throw even during instanceof.
+  }
+  if (isError) {
+    let current: object | null = error as object;
+    for (let depth = 0; current !== null && depth < 64; depth += 1) {
+      try {
+        const descriptor = Object.getOwnPropertyDescriptor(current, 'message');
+        if (descriptor !== undefined) {
+          return 'value' in descriptor && typeof descriptor.value === 'string' ? descriptor.value : 'Error';
+        }
+        current = Object.getPrototypeOf(current);
+      } catch {
+        return 'Error';
+      }
+    }
+    return 'Error';
+  }
+  if (typeof error === 'string') return error;
+  if (error === null) return 'null';
+  if (error === undefined) return 'undefined';
+  if (typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint' || typeof error === 'symbol') {
+    return String(error);
+  }
+  return `<${typeof error}>`;
 }
 
 /** 重建结果（切片 6b）：会话 + 报告——重建即回答「哪些能自动善后、哪些必须人工」 */
@@ -222,6 +249,33 @@ function readActionField(
     throw new RangeError(`action.${key} must be an own data property`);
   }
   return { present: true, value: descriptor.value };
+}
+
+function readResolverActionField(
+  action: object,
+  key: string,
+  errorMessage: string,
+): { present: true; value: unknown } | { present: false } {
+  let current: object | null = action;
+  for (let depth = 0; current !== null && depth < 64; depth += 1) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(current, key);
+    } catch {
+      throw new RangeError(errorMessage);
+    }
+    if (descriptor !== undefined) {
+      if (!('value' in descriptor)) throw new RangeError('resolver action.' + key + ' must be a data property');
+      return { present: true, value: descriptor.value };
+    }
+    try {
+      current = Object.getPrototypeOf(current);
+    } catch {
+      throw new RangeError(errorMessage);
+    }
+  }
+  if (current !== null) throw new RangeError('resolver action.' + key + ' prototype chain is too deep');
+  return { present: false };
 }
 
 const ACTION_KEYS = ['kind', 'describe', 'requiresConfirmation', 'validate', 'apply', 'rollback'] as const;
@@ -894,12 +948,25 @@ export class TxSession {
           const candidate = resolver(replayedAction.kind, replayedAction.describe);
           if (typeof candidate !== 'object' || candidate === null) {
             failureReason = 'resolver returned a non-object';
-          } else if (typeof candidate.apply !== 'function' || typeof candidate.rollback !== 'function') {
-            failureReason = 'resolver result lacks apply/rollback functions';
-          } else if (candidate.kind !== replayedAction.kind) {
-            failureReason = `resolver returned kind ${JSON.stringify(candidate.kind)} but ledger recorded ${JSON.stringify(replayedAction.kind)}`;
           } else {
-            live = candidate;
+            const apply = readResolverActionField(candidate, 'apply', 'resolver apply is not readable');
+            const rollback = readResolverActionField(candidate, 'rollback', 'resolver rollback is not readable');
+            const kind = readResolverActionField(candidate, 'kind', 'resolver kind is not readable');
+            if (!apply.present || typeof apply.value !== 'function' || !rollback.present || typeof rollback.value !== 'function') {
+              failureReason = 'resolver result lacks apply/rollback functions';
+            } else if (!kind.present || kind.value !== replayedAction.kind) {
+              const label = kind.present && typeof kind.value === 'string' ? JSON.stringify(kind.value) : '<invalid>';
+              failureReason = `resolver returned kind ${label} but ledger recorded ${JSON.stringify(replayedAction.kind)}`;
+            } else {
+              // Own the action metadata and callbacks, just as stage does.
+              // Resolver-side mutation must not alter future revert records.
+              live = Object.freeze({
+                kind: replayedAction.kind,
+                describe: replayedAction.describe,
+                apply: (apply.value as TxAction['apply']).bind(candidate),
+                rollback: (rollback.value as TxAction['rollback']).bind(candidate),
+              });
+            }
           }
         } catch (error) {
           failureReason = errorMessage(error);
@@ -1441,13 +1508,14 @@ export class TxSession {
             ...(unitCancelled > 0 ? { cancelledInflight: unitCancelled } : {}),
           });
         } catch (error) {
+          const message = errorMessage(error);
           const remainingActions = slot.actions.filter((e) => !e.compensated).length;
           this.ledger.append('revert-failed', {
             txId: slot.unit.id,
             unitType,
             actionKind: entry.action.kind,
             actionIndex: j,
-            error: errorMessage(error),
+            error: message,
             remainingActions,
             remainingSteps: target - undone.length,
             ...(unitCancelled > 0 ? { cancelledInflight: unitCancelled } : {}),
@@ -1457,7 +1525,7 @@ export class TxSession {
             undone,
             failed: slot.unit,
             failedActionIndex: j,
-            error: errorMessage(error),
+            error: message,
             cancelledInflight,
           };
         }

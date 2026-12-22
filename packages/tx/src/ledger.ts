@@ -421,8 +421,8 @@ export class TxLedger {
 
   /**
    * 从既有链恢复账本并续链（切片 4：持久化与续链，KAN-040）——形状
-   * 校验 + verifyChain 全链校验通过后收养既有条目（浅拷贝，payload 共
-   * 享引用——与 getEntries 快照语义一致，收养后调用方不得再变异输入）；
+   * 校验 + verifyChain 全链校验通过后收养既有条目；payload 会深拷贝并冻结，
+   * 与 append 的快照语义一致，调用方后续修改输入不会污染账本内部数据；
    * 此后 append 从 tip 续链（seq 接续、prevHash = 收养链末条 hash）。
    *
    * 进程重启/跨会话的**取证连续性**：新账本与旧链密码学连续，事故复

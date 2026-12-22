@@ -76,6 +76,87 @@ function tailKinds(session: TxSession, count: number): string[] {
   return entries.slice(-count).map((entry) => entry.kind);
 }
 
+describe('hostile thrown values at transaction boundaries', () => {
+  function thrownValues(): unknown[] {
+    const hostileError = new Error('unused');
+    Object.defineProperty(hostileError, 'message', { get() { throw new Error('message getter must not run'); } });
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    return [
+      { toString() { throw new Error('toString must not run'); } },
+      hostileError,
+      revoked.proxy,
+    ];
+  }
+
+  it('compensates the applied batch prefix and clears staged after hostile thrown values', async () => {
+    for (const value of thrownValues()) {
+      const session = new TxSession();
+      const first = makeAction({ kind: 'first' });
+      const failing: TxAction = {
+        ...makeAction({ kind: 'failing' }).action,
+        async apply() { throw value; },
+      };
+      session.stageBatch([first.action, failing]);
+      const result = await session.commit();
+      expect(result).toMatchObject({ status: 'apply-failed', compensated: 1, orphaned: 0 });
+      expect(typeof result.error).toBe('string');
+      expect(first.spies.rollbackCalls).toBe(1);
+      expect(session.getStaged()).toBeNull();
+      expect(tailKinds(session, 2)).toEqual(['commit-failed', 'revert']);
+      expect((await session.commit()).status).toBe('no-staged');
+      expect(TxSession.rebuild(session.getLedger(), () => first.action).report.orphaned).toEqual([]);
+    }
+  });
+
+  it('records hostile thrown values during validation and rollback without escaping', async () => {
+    for (const value of thrownValues()) {
+      const session = new TxSession();
+      const validating: TxAction = {
+        ...makeAction().action,
+        validate() { throw value; },
+      };
+      expect(session.stage(validating).status).toBe('denied-validation');
+      expect(session.stageBatch([validating]).status).toBe('denied-validation');
+      let failRollback = true;
+      session.stage({
+        ...makeAction().action,
+        async rollback() { if (failRollback) throw value; },
+      });
+      await session.commit();
+      expect((await session.rollback()).status).toBe('rollback-failed');
+      expect(lastEntry(session).kind).toBe('revert-failed');
+      failRollback = false;
+      expect((await session.rollback()).status).toBe('rolled-back');
+    }
+  });
+
+  it('formats one hostile rollback error once for both ledger and result', async () => {
+    let reads = 0;
+    const target = new Error('original');
+    const hostile = new Proxy(target, {
+      getOwnPropertyDescriptor(object, key) {
+        const descriptor = Reflect.getOwnPropertyDescriptor(object, key);
+        if (key === 'message' && descriptor !== undefined && 'value' in descriptor) {
+          reads += 1;
+          return { ...descriptor, value: 'formatted-' + reads };
+        }
+        return descriptor;
+      },
+    });
+    const session = new TxSession();
+    session.stage({ ...makeAction().action, async rollback() { throw hostile; } });
+    await session.commit();
+    const result = await session.rollback();
+    const entry = lastEntry(session);
+    expect(result.status).toBe('rollback-failed');
+    expect(entry.kind).toBe('revert-failed');
+    expect((entry.payload as { error: string }).error).toBe(result.error);
+    expect(result.error).toBe('formatted-1');
+    expect(reads).toBe(1);
+  });
+});
+
 describe('TxSession.stage（单笔）', () => {
   it('黄金：t1 + 账本 stage 条目（unit 判别）', () => {
     const session = new TxSession();
