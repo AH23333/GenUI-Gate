@@ -3,6 +3,7 @@ import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adaptA2UI } from '@genui/adapter-a2ui';
 import { gate } from '@genui/gate';
+import { audit } from '../../audit/src/analyze';
 import { describe, expect, it } from 'vitest';
 import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../src/index';
 
@@ -91,5 +92,32 @@ describe('BASELINE_A11Y over the official corpus (measured baseline)', () => {
     const second = measureCorpus();
     expect(second.liveSurfaces).toBe(first.liveSurfaces);
     expect(Object.fromEntries(second.hits)).toEqual(Object.fromEntries(first.hits));
+  });
+
+  it('locks factual accessibility metadata coverage over live fixture nodes', () => {
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const totals = { nodes: 0, withAccessibility: 0, withLabel: 0, withDescription: 0, withLive: 0, withHidden: 0 };
+    for (const file of corpusFiles()) {
+      const report = audit(readFileSync(join(corpusRoot, file), 'utf8'), {
+        policy: (ir) => evaluatePolicy(compiled, ir),
+      });
+      for (const surface of report.surfaces) {
+        if (surface.deleted) continue;
+        totals.nodes += surface.a11y.nodes;
+        totals.withAccessibility += surface.a11y.withAccessibility;
+        totals.withLabel += surface.a11y.withLabel;
+        totals.withDescription += surface.a11y.withDescription;
+        totals.withLive += surface.a11y.withLive;
+        totals.withHidden += surface.a11y.withHidden;
+      }
+    }
+    expect(totals).toEqual({
+      nodes: 523,
+      withAccessibility: 0,
+      withLabel: 0,
+      withDescription: 0,
+      withLive: 0,
+      withHidden: 0,
+    });
   });
 });

@@ -47,6 +47,7 @@ Both gates must be green before any commit; CI repeats them and adds coverage on
 | `pnpm catalog` | Derive a gate catalog (`propsSchema` subset) from TypeScript `Props` types |
 | `pnpm genui-bench` | GenUI-Bench CLI: `--list` / `--self-test` / `--dir <dir>` |
 | `pnpm corpus` | Open corpus CLI: `list` / `validate` / `build` / `capture` |
+| `pnpm exec tsx scripts/a11y-survey.ts` | Reproduce the static accessibility survey over pinned official A2UI fixtures |
 
 ## 4. Repository layout
 
@@ -72,7 +73,7 @@ packages/
   playground/       @genui/playground — static in-browser audit page
   cdn/              @genui/cdn — single-file IIFE bundle (global GenUIGate)
   e2e/              @genui/e2e — Playwright/Chromium specs
-scripts/            bench-gate.ts / bench-session.ts (budget benches)
+scripts/            bench-gate.ts / bench-session.ts (budget benches), a11y-survey.ts (field survey)
 site/               landing page + promo assets (GitHub Pages)
 docs/               design, standards (gqf/, ganp/), English docs (en/), internal logs (Chinese)
 .github/workflows/  ci.yml, pages.yml, fuzz-cron.yml
@@ -141,6 +142,7 @@ Every package keeps sources in `src/` and tests in `test/` (beside `src/`), name
 | [`README.md`](../../README.md) | Project overview and usage |
 | [`docs/en/ARCHITECTURE.md`](ARCHITECTURE.md) | Architecture and design as built |
 | [`docs/en/DEVELOPMENT.md`](DEVELOPMENT.md) | This guide |
+| [`docs/en/A11Y-FIELD-SURVEY.md`](A11Y-FIELD-SURVEY.md) | Reproducible static accessibility survey and limitations |
 | [`docs/gqf/GQF-v0.1.md`](../gqf/GQF-v0.1.md) | GQF standard |
 | [`docs/ganp/GANP-v0.1.md`](../ganp/GANP-v0.1.md) | GANP protocol |
 | [`docs/产品设计v2-修订.md`](../产品设计v2-修订.md) | Engineering specification (Chinese, normative) |

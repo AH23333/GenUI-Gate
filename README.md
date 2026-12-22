@@ -7,7 +7,7 @@
 
 Agents increasingly emit UI declarations (A2UI and friends) that hosts render directly. Nothing in that pipeline answers: *is this structure sound? how big is it? can it hurt the host? is it accessible?* GenUI Gate answers those questions deterministically — think ESLint + Lighthouse for agent UI, plus a runtime gate: proposals are previewed inert, confirmed, and can be rolled back.
 
-> Status: M1 (embeddable runtime gate). English docs: [docs/en/](docs/en/README.md) — [architecture and design](docs/en/ARCHITECTURE.md), [development guide](docs/en/DEVELOPMENT.md).
+> Status: M2 (ecosystem integration in progress). English docs: [docs/en/](docs/en/README.md) — [architecture and design](docs/en/ARCHITECTURE.md), [development guide](docs/en/DEVELOPMENT.md), [accessibility field survey](docs/en/A11Y-FIELD-SURVEY.md).
 >
 > npm currently publishes `genui-audit` 0.1.0. The advanced CLI options in this repository belong to source version 0.2.0 and are not in the published package yet.
 
@@ -16,6 +16,7 @@ Agents increasingly emit UI declarations (A2UI and friends) that hosts render di
 ## The CLI in 30 seconds
 
 Want to put the audit before your renderer? Follow the [5-minute A2UI quickstart](site/quickstart.html).
+The corpus-backed accessibility measurements and their limits are in the [GenUI accessibility field survey](docs/en/A11Y-FIELD-SURVEY.md).
 
 ```bash
 npm i -g genui-audit
@@ -253,11 +254,11 @@ packages/
     catalog/          @genui/catalog JSON Schema catalog generator (TS Props types -> gate-compatible Catalog via ts-morph)
      attest/           @genui/attest ed25519-signed gate verdict attestations (portable, offline-verifiable)
     bench/             @genui/bench GenUI-Bench repair-track benchmark (21-task corpus, multi-round repair evaluation; pnpm genui-bench)
-    corpus/            @genui/corpus open corpus of real agent UI specs (53 official + community sidecars; manifest-locked; report site at /corpus/ on Pages; pnpm corpus)
+    corpus/            @genui/corpus open corpus (53 official specimens; community capture flow ready; manifest-locked; report site at /corpus/ on Pages; pnpm corpus)
    e2e/               @genui/e2e Playwright/Chromium specs: pending-inert + full closed loop (pnpm e2e)
    playground/       @genui/playground static in-browser audit page (zero network, esbuild bundle; pnpm playground)
    cdn/              @genui/cdn single-file IIFE bundle of the audit pipeline (global GenUIGate; served at /cdn/ on Pages)
-scripts/            bench-gate / bench-session (A6 budget benches)
+scripts/            bench-gate / bench-session (A6 budget benches), a11y-survey (corpus-backed report)
 site/               landing page + promo assets (GitHub Pages; assets regenerable via packages/e2e/scripts/shoot-assets.mjs)
 docs/               product design, execution log, pitfalls (Chinese); docs/en/ = English architecture + development docs; docs/gqf/ = GQF standard, docs/ganp/ = GANP protocol
 ```
@@ -285,7 +286,7 @@ pnpm playground  # in-browser audit playground at http://localhost:4175 (paste a
 
 - **M0 (done)** — headless reporter: `genui-audit` CLI, deterministic pipeline, official-corpus goldens, bench.
 - **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens, continuous fuzz harness (deterministic 9-target fuzzing wired into CI).
-- **M2** — public *GenUI accessibility field survey* built with this CLI; a11y rule pack expansion + enforce paths; additional protocol adapters.
+- **M2 (in progress)** — catalog CLI, A2UI quickstart, static playground, and a reproducible accessibility field survey are in the repository. The survey currently covers only the 53 pinned official A2UI specimens; an A2UI integration PR and external community feedback remain open.
 
 Architecture and development (English): [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) · [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md). Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).
 
