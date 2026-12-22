@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generateAttestationKeyPair, signLedgerAnchor } from '@genui/attest';
 import type { AttestationKeyPair } from '@genui/attest';
 import { TxLedger } from '@genui/tx';
+import { runAudit } from '../src/analyze';
 import { runCli, USAGE, MAX_INPUT_BYTES, type CliIo } from '../src/cli';
 
 // Integration tests spawn node + tsx per case; under parallel worker load the
@@ -548,6 +549,25 @@ describe('--attest (signing through the CLI core)', () => {
     expect(io.out[0]).toContain('Overall: PASS');
   });
 
+  it('strips control characters from an unattestable surface error before writing stderr', () => {
+    let value: unknown = { leaf: true };
+    for (let index = 0; index < 254; index += 1) value = { a: value };
+    const rawSpec = JSON.stringify([{
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'bad\u001b[2J\nforged',
+        components: [{ id: 'root', component: 'Text', value }],
+      },
+    }]);
+    const io = signingIo();
+    io.readImpl = (path) => path === 'key.pem' ? pair.privateKeyPem : rawSpec;
+    expect(runCli(['--attest', 'key.pem', '--attest-out', 'b.json', 'spec.json'], io, 'v-test')).toBe(1);
+    expect(io.err.join('')).not.toContain('\u001b');
+    expect(io.err.join('')).toContain('surface "bad[2Jforged"');
+    expect(io.err.join('')).toBe(io.err.join('').replace(/\n/g, '') + '\n');
+    expect(io.writes).toEqual([]);
+  });
+
   it('embeds the policy hash when --policy a11y is active', () => {
     const io = signingIo();
     expect(
@@ -705,6 +725,38 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.out[0]).toContain('verified 1 attestation(s) (ed25519, gate v-test)');
     expect(io.out[1]).toContain('input: matches the spec');
     expect(io.out[2]).toContain('verdicts: reproducible');
+  });
+
+  it('verify exits 2 when the spec has a parse error or an unattestable live surface', () => {
+    let value: unknown = { leaf: true };
+    for (let index = 0; index < 254; index += 1) value = { a: value };
+    const deepSpec = JSON.stringify([{
+      version: '1.0',
+      createSurface: { surfaceId: 'deep', components: [{ id: 'root', component: 'Text', value }] },
+    }]);
+    const invalidSpecs: Array<[string, string]> = [
+      ['{', 'spec could not be parsed'],
+      [deepSpec, 'has no canonical IR hash'],
+    ];
+    for (const [rawSpec, message] of invalidSpecs) {
+      const bundleText = JSON.stringify({
+        formatVersion: 1,
+        gateVersion: 'v-test',
+        inputSha256: runAudit(rawSpec).report.inputSha256,
+        policyHash: null,
+        attestations: [],
+      });
+      const io = new RecordingIo();
+      io.readImpl = (path) => {
+        if (path === 'pub.pem') return pair.publicKeyPem;
+        if (path === 'b.json') return bundleText;
+        if (path === 'bad-spec.json') return rawSpec;
+        throw new Error('unexpected read: ' + path);
+      };
+      expect(runCli(['verify', 'b.json', '--key', 'pub.pem', '--spec', 'bad-spec.json'], io, 'v-test')).toBe(2);
+      expect(io.err.join('')).toContain(message);
+      expect(io.out).toEqual([]);
+    }
   });
 
   it('strips control characters from artifact gate versions and failure messages (PIT-008 parity)', () => {

@@ -1055,6 +1055,45 @@ describe('audit attestation bundles', () => {
     const arrayOptions = Object.assign([], valid);
     expect(() => buildAuditBundle(emptyRun, arrayOptions as unknown as BuildBundleOptions)).toThrow(RangeError);
   });
+
+  it('fails closed when a report has a parse error or an unsigned live surface', () => {
+    const options: BuildBundleOptions = { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem };
+    const malformedSpec = '{';
+    const malformedRun = runAudit(malformedSpec);
+    const malformedBundle: AuditAttestationBundle = {
+      formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
+      gateVersion: 'v-test',
+      inputSha256: malformedRun.report.inputSha256,
+      policyHash: null,
+      attestations: [],
+    };
+    expect(verifyAuditBundle(malformedBundle, { publicKeyPem: pair.publicKeyPem, rawSpec: malformedSpec })).toMatchObject({
+      ok: false,
+      reason: 'parse-error',
+    });
+    expect(() => buildAuditBundle(malformedRun, options)).toThrow(/parse error/);
+
+    let value: unknown = { leaf: true };
+    for (let index = 0; index < 254; index += 1) value = { a: value };
+    const deepSpec = JSON.stringify([{
+      version: '1.0',
+      createSurface: { surfaceId: 'deep', components: [{ id: 'root', component: 'Text', value }] },
+    }]);
+    const deepRun = runAudit(deepSpec);
+    expect(deepRun.report.surfaces[0]?.irHash).toBeUndefined();
+    const deepBundle: AuditAttestationBundle = {
+      formatVersion: AUDIT_BUNDLE_FORMAT_VERSION,
+      gateVersion: 'v-test',
+      inputSha256: deepRun.report.inputSha256,
+      policyHash: null,
+      attestations: [],
+    };
+    expect(verifyAuditBundle(deepBundle, { publicKeyPem: pair.publicKeyPem, rawSpec: deepSpec })).toMatchObject({
+      ok: false,
+      reason: 'unattestable-surface',
+    });
+    expect(() => buildAuditBundle(deepRun, options)).toThrow(/cannot attest live surface/);
+  });
 });
 
 describe('KAN-210 policy provenance boundary', () => {

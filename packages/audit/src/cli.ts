@@ -524,7 +524,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         ...(policyMeta !== undefined ? { policyHash: policyMeta.policyHash } : {}),
       });
     } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
+      const detail = error instanceof Error ? `: ${safeText(error.message)}` : '';
       io.stderr(`genui-audit: cannot sign with key "${attestKeyPath}"${detail}\n`);
       return 1;
     }
