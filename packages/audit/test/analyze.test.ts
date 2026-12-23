@@ -30,6 +30,29 @@ function auditSpec(spec: string): AuditReport {
   return audit(spec);
 }
 
+describe('audit: hostile JSON own "__proto__" prop (PIT-009 end-to-end)', () => {
+  // Raw JSON text (not an object literal) so JSON.parse yields a genuine own
+  // "__proto__" data key rather than a prototype assignment.
+  const SPEC =
+    '[{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
+    '{"id":"root","component":"Column","children":["t"]},' +
+    '{"id":"t","component":"Text","text":"hi","__proto__":{"polluted":"yes"}}]}}]';
+
+  it('audits it without prototype pollution and preserves the own prop in the IR', () => {
+    const report = audit(SPEC);
+    expect(report.parseError).toBe(false);
+    expect(report.surfaceCount).toBe(1);
+    // No global pollution.
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+
+    const ir = runAudit(SPEC).gateResults[0]!.ir;
+    const child = ir.slots['children']![0]!;
+    expect(Object.hasOwn(child.props, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(child.props)).toBe(Object.prototype);
+    expect((child.props as Record<string, unknown>)['__proto__']).toEqual({ polluted: 'yes' });
+  });
+});
+
 describe('audit: official fixtures', () => {
   it('reports a passing basic-v1 example', () => {
     const report = audit(readOfficial('basic-v1', '00_simple-text.json'));
