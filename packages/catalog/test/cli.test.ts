@@ -77,6 +77,17 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('accepts a UTF-8 BOM-prefixed manifest in --lint mode', () => {
+    const { io, captured } = makeIo();
+    captured.readable.set(
+      'bom.json',
+      '\uFEFF' + JSON.stringify({ Text: { propsSchema: { type: 'object' } } }),
+    );
+    expect(runCatalogCli(['--lint', 'bom.json'], io, '0.1.0')).toBe(0);
+    expect(captured.stdoutText).toContain('OK: catalog manifest is valid (1 component(s))');
+    expect(captured.stderrText).toBe('');
+  });
+
   it('strips terminal control characters from --lint schema errors (PIT-008)', () => {
     const evilKey = 'x\u001b[2J\u001b[31mPWN';
     const manifest = { Text: { propsSchema: { type: 'object' }, [evilKey]: true } };
