@@ -919,6 +919,17 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.err[0]).toContain('bundle is not valid JSON');
   });
 
+  it('verify tolerates a BOM-prefixed bundle instead of reporting invalid JSON', () => {
+    const io = new RecordingIo();
+    io.readImpl = (path) => {
+      if (path === 'pub.pem') return pair.publicKeyPem;
+      if (path === 'b.json') return '\uFEFF{}';
+      return readFileSync(path, 'utf8');
+    };
+    expect(runCli(['verify', 'b.json', '--key', 'pub.pem'], io, 'v-test')).toBe(2);
+    expect(io.err.join('')).not.toContain('bundle is not valid JSON');
+  });
+
   it('verify requires --key and rejects unknown options', () => {
     const io = new RecordingIo();
     expect(runCli(['verify', 'b.json'], io, 'v-test')).toBe(1);
@@ -1126,6 +1137,12 @@ describe('ledger (方向清单⑤ 取证账本, CLI core)', () => {
     const io = ioWith({ 'l.json': ledgerText, 'pub.pem': pair.publicKeyPem, 'a.json': anchorText });
     expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(0);
     expect(io.out[2]).toContain('anchor verified: 3 entries, gate v-test (ed25519)');
+  });
+
+  it('ledger tolerates a BOM-prefixed anchor instead of reporting invalid JSON', () => {
+    const io = ioWith({ 'l.json': ledgerText, 'pub.pem': pair.publicKeyPem, 'a.json': '\uFEFF{}' });
+    expect(runCli(['ledger', 'l.json', '--key', 'pub.pem', '--anchor', 'a.json'], io, 'v-test')).toBe(2);
+    expect(io.err.join('')).not.toContain('anchor is not valid JSON');
   });
 
   it('strips control characters from the verified anchor gate version (PIT-008 parity)', () => {
