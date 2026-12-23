@@ -26,6 +26,11 @@ Options:
   --help, -h         print this help
 `;
 
+/** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+}
+
 function lintCatalogFile(path: string, io: CatalogCliIo): number {
   let text: string;
   try {
@@ -33,21 +38,21 @@ function lintCatalogFile(path: string, io: CatalogCliIo): number {
     if (typeof text !== 'string') throw new TypeError('read did not return text');
   } catch (error) {
     const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`error: cannot read catalog manifest "${path}"${detail}\n`);
+    io.stderr(`error: cannot read catalog manifest "${safeText(path)}"${safeText(detail)}\n`);
     return 1;
   }
   let catalog: Catalog;
   try {
     catalog = JSON.parse(text.startsWith('\uFEFF') ? text.slice(1) : text) as Catalog;
   } catch {
-    io.stderr(`error: catalog manifest "${path}" is not valid JSON\n`);
+    io.stderr(`error: catalog manifest "${safeText(path)}" is not valid JSON\n`);
     return 1;
   }
   try {
     validateCatalog(catalog);
   } catch (error) {
     if (!(error instanceof SchemaManifestError)) throw error;
-    io.stderr(`error: ${error.message}\n`);
+    io.stderr(`error: ${safeText(error.message)}\n`);
     return 1;
   }
   io.stdout(`OK: catalog manifest is valid (${Object.keys(catalog).length} component(s))\n`);
@@ -189,11 +194,11 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       case '--tsconfig': {
         const value = safeArgv[i + 1];
         if (value === undefined || value === '' || value.startsWith('-')) {
-          safeIo.stderr(`error: ${arg} requires a value\n${USAGE}`);
+          safeIo.stderr(`error: ${safeText(arg)} requires a value\n${USAGE}`);
           return 1;
         }
         if (seenValueOptions.has(arg)) {
-          safeIo.stderr(`error: duplicate option ${arg}\n${USAGE}`);
+          safeIo.stderr(`error: duplicate option ${safeText(arg)}\n${USAGE}`);
           return 1;
         }
         seenValueOptions.add(arg);
@@ -206,11 +211,11 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       }
       default:
         if (arg.startsWith('-')) {
-          safeIo.stderr(`error: unknown flag "${arg}"\n${USAGE}`);
+          safeIo.stderr(`error: unknown flag "${safeText(arg)}"\n${USAGE}`);
           return 1;
         }
         if (entry !== undefined) {
-          safeIo.stderr(`error: unexpected extra argument "${arg}"\n${USAGE}`);
+          safeIo.stderr(`error: unexpected extra argument "${safeText(arg)}"\n${USAGE}`);
           return 1;
         }
         entry = arg;
@@ -237,20 +242,20 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         safeIo.write(out, text);
       } catch (error) {
         const detail = error instanceof Error ? `: ${error.message}` : '';
-        safeIo.stderr(`error: cannot write output file "${out}"${detail}\n`);
+        safeIo.stderr(`error: cannot write output file "${safeText(out)}"${safeText(detail)}\n`);
         return 1;
       }
     } else {
       safeIo.stdout(text);
     }
     for (const warning of result.warnings) {
-      safeIo.stderr(`warning: ${warning}\n`);
+      safeIo.stderr(`warning: ${safeText(warning)}\n`);
     }
-    safeIo.stderr(`generated ${result.componentCount} component catalog entries from "${entry}" (map: ${mapName})\n`);
+    safeIo.stderr(`generated ${result.componentCount} component catalog entries from "${safeText(entry)}" (map: ${safeText(mapName)})\n`);
     return 0;
   } catch (error) {
     if (error instanceof CatalogGenerateError || error instanceof SchemaManifestError) {
-      safeIo.stderr(`error: ${error.message}\n`);
+      safeIo.stderr(`error: ${safeText(error.message)}\n`);
       return 1;
     }
     throw error;

@@ -77,6 +77,16 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('strips terminal control characters from --lint schema errors (PIT-008)', () => {
+    const evilKey = 'x\u001b[2J\u001b[31mPWN';
+    const manifest = { Text: { propsSchema: { type: 'object' }, [evilKey]: true } };
+    const { io, captured } = makeIo();
+    captured.readable.set('evil.json', JSON.stringify(manifest));
+    expect(runCatalogCli(['--lint', 'evil.json'], io, '0.1.0')).toBe(1);
+    expect(captured.stderrText).toContain('unknown key');
+    expect(captured.stderrText.includes('\u001b')).toBe(false);
+  });
+
   it('prints a TS module to stdout by default and echoes warnings to stderr', () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
