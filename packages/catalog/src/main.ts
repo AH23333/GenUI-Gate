@@ -22,6 +22,7 @@ const code = runCatalogCli(
     stderr: (text) => {
       process.stderr.write(text);
     },
+    read: (path) => readFileSync(path, 'utf8'),
     write: (path, text) => {
       writeFileSync(path, text, 'utf8');
     },

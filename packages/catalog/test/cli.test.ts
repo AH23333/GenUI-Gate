@@ -23,6 +23,60 @@ describe('catalog CLI', () => {
     expect(captured.stderrText).toContain('generated 12 component catalog entries');
   });
 
+  it('lints an existing JSON manifest with the gate validator', () => {
+    const path = 'catalog.json';
+    const catalog = {
+      Text: {
+        propsSchema: {
+          type: 'object',
+          properties: { label: { type: 'string' } },
+          required: ['label'],
+          additionalProperties: false,
+        },
+      },
+    } satisfies Catalog;
+    expect(() => validateCatalog(catalog)).not.toThrow();
+    const { io, captured } = makeIo();
+    captured.readable.set(path, JSON.stringify(catalog));
+    expect(runCatalogCli(['--lint', path], io, '0.1.0')).toBe(0);
+    expect(captured.stdoutText).toContain('OK: catalog manifest is valid (1 component(s))');
+    expect(captured.stderrText).toBe('');
+  });
+
+  it('rejects malformed JSON and invalid schema through --lint', () => {
+    const malformed = makeIo();
+    malformed.captured.readable.set('malformed.json', '{');
+    expect(runCatalogCli(['--lint', 'malformed.json'], malformed.io, '0.1.0')).toBe(1);
+    expect(malformed.captured.stderrText).toContain('is not valid JSON');
+
+    const invalid = makeIo();
+    invalid.captured.readable.set(
+      'invalid.json',
+      JSON.stringify({ Text: { propsSchema: { type: 'object', additionalProperties: 'false' } } }),
+    );
+    expect(runCatalogCli(['--lint', 'invalid.json'], invalid.io, '0.1.0')).toBe(1);
+    expect(invalid.captured.stderrText).toContain('additionalProperties');
+    expect(invalid.captured.stdoutText).toBe('');
+  });
+
+  it('reports unreadable files and rejects generation options in lint mode', () => {
+    const { io, captured } = makeIo();
+    const missing = { ...io, read: () => { throw new Error('EACCES: permission denied'); } };
+    expect(runCatalogCli(['--lint', 'missing.json'], missing, '0.1.0')).toBe(1);
+    expect(captured.stderrText).toContain('cannot read catalog manifest');
+    expect(captured.stderrText).toContain('EACCES');
+
+    for (const argv of [
+      ['--lint', 'catalog.json', '--json'],
+      ['entry.ts', '--lint', 'catalog.json'],
+    ]) {
+      const conflict = makeIo();
+      expect(runCatalogCli(argv, conflict.io, '0.1.0')).toBe(1);
+      expect(conflict.captured.stderrText).toContain('--lint cannot be combined');
+      expect(conflict.captured.stdoutText).toBe('');
+    }
+  });
+
   it('prints a TS module to stdout by default and echoes warnings to stderr', () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
@@ -176,7 +230,7 @@ describe('catalog CLI', () => {
   it('reads argv and io via own descriptors without running getters', () => {
     let reads = 0;
     const { io } = makeIo();
-    for (const method of ['stdout', 'stderr', 'write'] as const) {
+    for (const method of ['stdout', 'stderr', 'read', 'write'] as const) {
       const hostile: Record<string, unknown> = { ...io };
       Object.defineProperty(hostile, method, {
         enumerable: true,
@@ -218,6 +272,9 @@ describe('catalog CLI', () => {
         out.push(...this.sink);
       },
       stderr() {},
+      read() {
+        return '';
+      },
       write() {},
     };
     boundIo.sink = [];

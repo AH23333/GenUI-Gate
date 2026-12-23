@@ -1,18 +1,21 @@
-import { SchemaManifestError } from '@genui/gate';
+import { SchemaManifestError, validateCatalog, type Catalog } from '@genui/gate';
 import { CatalogGenerateError, DEFAULT_MAP_NAME, generateCatalog } from './generate';
 import { renderCatalogJson, renderCatalogModule } from './render';
 
 export interface CatalogCliIo {
   stdout(text: string): void;
   stderr(text: string): void;
+  read(path: string): string;
   write(path: string, text: string): void;
 }
 
 const USAGE = `Usage: genui-catalog <entry-file> [options]
+       genui-catalog --lint <manifest.json>
 
 Derive a @genui/gate Catalog manifest from a host Props map type.
 
 Options:
+  --lint <file>     validate an existing JSON manifest (no generation flags)
   --map <name>       exported type alias/interface mapping component ids to
                      Props types (default: ${DEFAULT_MAP_NAME})
   --out <file>       write to a file instead of stdout
@@ -22,6 +25,34 @@ Options:
   --version          print version
   --help, -h         print this help
 `;
+
+function lintCatalogFile(path: string, io: CatalogCliIo): number {
+  let text: string;
+  try {
+    text = io.read(path);
+    if (typeof text !== 'string') throw new TypeError('read did not return text');
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    io.stderr(`error: cannot read catalog manifest "${path}"${detail}\n`);
+    return 1;
+  }
+  let catalog: Catalog;
+  try {
+    catalog = JSON.parse(text.startsWith('\uFEFF') ? text.slice(1) : text) as Catalog;
+  } catch {
+    io.stderr(`error: catalog manifest "${path}" is not valid JSON\n`);
+    return 1;
+  }
+  try {
+    validateCatalog(catalog);
+  } catch (error) {
+    if (!(error instanceof SchemaManifestError)) throw error;
+    io.stderr(`error: ${error.message}\n`);
+    return 1;
+  }
+  io.stdout(`OK: catalog manifest is valid (${Object.keys(catalog).length} component(s))\n`);
+  return 0;
+}
 
 function snapshotCatalogArgv(argv: string[]): string[] {
   let isArray = false;
@@ -93,7 +124,7 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
   if (isArrayIo) {
     throw new RangeError('catalog: io must be an object with own data methods');
   }
-  const readMethod = (key: 'stdout' | 'stderr' | 'write'): ((...args: unknown[]) => unknown) => {
+  const readMethod = (key: 'stdout' | 'stderr' | 'read' | 'write'): ((...args: unknown[]) => unknown) => {
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(io as object, key);
@@ -107,6 +138,7 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
   };
   const stdout = readMethod('stdout');
   const stderr = readMethod('stderr');
+  const read = readMethod('read');
   const write = readMethod('write');
   return {
     stdout: (text: string) => {
@@ -115,6 +147,7 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
     stderr: (text: string) => {
       stderr.call(io, text);
     },
+    read: (path: string) => read.call(io, path) as string,
     write: (path: string, text: string) => {
       write.call(io, path, text);
     },
@@ -127,6 +160,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
     throw new RangeError('catalog: version must be an own data string');
   }
   let entry: string | undefined;
+  let lintPath: string | undefined;
   let mapName = DEFAULT_MAP_NAME;
   let out: string | undefined;
   let json = false;
@@ -151,6 +185,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         break;
       case '--map':
       case '--out':
+      case '--lint':
       case '--tsconfig': {
         const value = safeArgv[i + 1];
         if (value === undefined || value === '' || value.startsWith('-')) {
@@ -165,6 +200,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         i += 1;
         if (arg === '--map') mapName = value;
         else if (arg === '--out') out = value;
+        else if (arg === '--lint') lintPath = value;
         else tsconfigPath = value;
         break;
       }
@@ -179,6 +215,13 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         }
         entry = arg;
     }
+  }
+  if (lintPath !== undefined) {
+    if (entry !== undefined || json || !strict || seenValueOptions.size > 1) {
+      safeIo.stderr(`error: --lint cannot be combined with an entry file or generation options\n${USAGE}`);
+      return 1;
+    }
+    return lintCatalogFile(lintPath, safeIo);
   }
   if (entry === undefined) {
     safeIo.stderr(`error: missing entry file\n${USAGE}`);

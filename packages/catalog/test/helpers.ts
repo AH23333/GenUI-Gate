@@ -85,12 +85,14 @@ export function cleanupTempDirs(): void {
 export interface CapturedIo {
   stdoutText: string;
   stderrText: string;
+  readable: Map<string, string>;
   written: Map<string, string>;
 }
 
 export function makeIo(): { io: CatalogCliIo; captured: CapturedIo } {
   const stdoutParts: string[] = [];
   const stderrParts: string[] = [];
+  const readable = new Map<string, string>();
   const written = new Map<string, string>();
   const captured: CapturedIo = {
     get stdoutText() {
@@ -99,6 +101,7 @@ export function makeIo(): { io: CatalogCliIo; captured: CapturedIo } {
     get stderrText() {
       return stderrParts.join('');
     },
+    readable,
     written,
   };
   const io: CatalogCliIo = {
@@ -107,6 +110,11 @@ export function makeIo(): { io: CatalogCliIo; captured: CapturedIo } {
     },
     stderr: (text: string) => {
       stderrParts.push(text);
+    },
+    read: (path: string) => {
+      const text = readable.get(path);
+      if (text === undefined) throw new Error(`ENOENT: ${path}`);
+      return text;
     },
     write: (path: string, text: string) => {
       written.set(path, text);
