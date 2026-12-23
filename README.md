@@ -277,7 +277,7 @@ pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --
 pnpm corpus     # open corpus CLI (list / validate / build: 53 official + community specimens, manifest + report pages)
 pnpm typecheck   # tsc --noEmit (six segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
-pnpm bench       # gate p99 vs 5ms budget (exit 0/2)
+pnpm bench       # gate p99 vs 5ms budget (exit 0/2); override tolerance in CI: `-- --max-p99-ms <n>`
 pnpm demo        # closed-loop demo app at http://localhost:4173
 pnpm playground  # in-browser audit playground at http://localhost:4175 (paste an A2UI spec, get the report — zero network)
 ```
