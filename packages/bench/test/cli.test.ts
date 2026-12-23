@@ -77,6 +77,13 @@ describe('genui-bench CLI', () => {
     expect(captured.err).toContain('unknown option "--bogus"');
   });
 
+  it('strips terminal control characters from unknown-option output (PIT-008)', () => {
+    const { code, captured } = run(['--evil\u001b[2J\u001b[31mPWN']);
+    expect(code).toBe(1);
+    expect(captured.err).toContain('unknown option');
+    expect(captured.err.includes('\u001b')).toBe(false);
+  });
+
   it('--json without --dir is a usage error', () => {
     const { code, captured } = run(['--json']);
     expect(code).toBe(1);

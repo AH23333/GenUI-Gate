@@ -44,6 +44,11 @@ const SUBMISSION_EXTENSIONS = ['.json', '.jsonl', '.txt'] as const;
 
 type Mode = 'list' | 'self-test' | 'dir';
 
+/** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+}
+
 function idsEqual(actual: readonly string[], expected: readonly string[]): boolean {
   if (actual.length !== expected.length) return false;
   const sortedActual = [...actual].sort();
@@ -553,7 +558,7 @@ export function runBenchCli(
     } else if (arg === '--json') {
       json = true;
     } else {
-      safeIo.stderr(`genui-bench: unknown option "${arg}"\n\n${USAGE}`);
+      safeIo.stderr(`genui-bench: unknown option "${safeText(arg)}"\n\n${USAGE}`);
       return 1;
     }
   }
