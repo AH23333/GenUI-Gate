@@ -286,7 +286,7 @@ pnpm playground  # in-browser audit playground at http://localhost:4175 (paste a
 
 - **M0 (done)** — headless reporter: `genui-audit` CLI, deterministic pipeline, official-corpus goldens, bench.
 - **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens, continuous fuzz harness (deterministic 9-target fuzzing wired into CI).
-- **M2 (in progress)** — catalog CLI, A2UI quickstart, static playground, and a reproducible accessibility field survey are in the repository. The survey currently covers only the 53 pinned official A2UI specimens; an A2UI integration PR and external community feedback remain open.
+- **M2 (in progress)** — catalog CLI manifest validation, A2UI quickstart, static playground, a reproducible accessibility field survey, and real-browser axe smoke checks for the shipped playground and committed demo UI are in the repository. The survey covers only 53 pinned official A2UI specimens, and automated axe checks do not replace human review; an A2UI integration PR and external community feedback remain open.
 
 Architecture and development (English): [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) · [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md). Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).
 
