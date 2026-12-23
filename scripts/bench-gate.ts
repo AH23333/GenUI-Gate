@@ -25,6 +25,10 @@ function parseBudgetMs(argv: readonly string[]): number {
   let budget = BUDGET_MS;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') {
+      // pnpm forwards the separator literally on some platforms (e.g. Linux CI).
+      continue;
+    }
     if (arg === '--max-p99-ms') {
       const raw = argv[i + 1];
       const parsed = raw === undefined ? Number.NaN : Number(raw);

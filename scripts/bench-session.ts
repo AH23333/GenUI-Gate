@@ -24,6 +24,10 @@ function parseBudgetMs(argv: readonly string[]): number {
   let budget = BUDGET_MS;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--') {
+      // pnpm forwards the separator literally on some platforms (e.g. Linux CI).
+      continue;
+    }
     if (arg === '--max-p99-ms') {
       const raw = argv[i + 1];
       const parsed = raw === undefined ? Number.NaN : Number(raw);
@@ -112,7 +116,7 @@ function main(budgetMs: number): number {
       `  p50: ${p50.toFixed(3)} ms`,
       `  p95: ${p95.toFixed(3)} ms`,
       `  p99: ${p99.toFixed(3)} ms`,
-      `  VERDICT: ${ok ? 'PASS' : 'FAIL'} (budget p99 <= ${budgetMs} ms, v2 搂6.6, [鍋囪锛孭0 鏍″噯鐐筣)`,
+      `  VERDICT: ${ok ? 'PASS' : 'FAIL'} (budget p99 <= ${budgetMs} ms, v2 §6.6, [假设，P0 校准点])`,
     );
   }
 
