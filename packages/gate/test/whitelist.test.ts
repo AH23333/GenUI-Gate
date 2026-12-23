@@ -24,6 +24,16 @@ describe('checkWhitelist', () => {
     expect(checkWhitelist(ir, catalog)).toEqual([]);
   });
 
+  it('resolves a component whose type and catalog entry are an own "__proto__" key', () => {
+    // Own "__proto__" keys come from JSON.parse (object literals set the prototype).
+    const hostileCatalog = JSON.parse(
+      '{"__proto__":{"propsSchema":{"type":"object"}}}',
+    ) as Catalog;
+    expect(Object.hasOwn(hostileCatalog, '__proto__')).toBe(true);
+    expect(checkWhitelist(leaf('root', '__proto__'), hostileCatalog)).toEqual([]);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
   it('blocks an unknown top-level component type as critical', () => {
     const violations = checkWhitelist(leaf('x', 'Spinner'), catalog);
     expect(violations).toEqual([
