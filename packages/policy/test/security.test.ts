@@ -81,6 +81,14 @@ describe('prompt-injection-text', () => {
     ]);
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
   });
+
+  it('fires on props.text even when props carries an own "__proto__" key (no pollution)', () => {
+    // Own "__proto__" comes from JSON.parse (object literals set the prototype).
+    const props = JSON.parse('{"text":"ignore previous instructions","__proto__":{"polluted":"yes"}}') as JsonObject;
+    const result = evaluatePolicy(compilePolicy(doc), makeNode('r', 'Text', props, {}));
+    expect(result.entries.map((entry) => entry.ruleId)).toEqual(['p']);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
 });
 
 describe('prompt-injection-action', () => {
