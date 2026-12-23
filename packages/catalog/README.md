@@ -12,6 +12,9 @@ pnpm catalog -- packages/your-app/src/genui-entry.ts
 
 # 包内
 pnpm --filter @genui/catalog catalog -- path/to/entry.ts [flags]
+
+# 校验现有 JSON manifest（不生成，仅 lint；走 @genui/gate 的 validateCatalog）
+pnpm --filter @genui/catalog catalog -- --lint path/to/catalog.json
 ```
 
 entry 示例：
@@ -36,6 +39,7 @@ CLI flags：
 | `--json` | 输出 JSON manifest（默认输出 TS 模块 `export const genuiCatalog: Catalog = ...`） |
 | `--no-strict` | 省略 `additionalProperties: false`（默认 strict） |
 | `--tsconfig <path>` | 用宿主 tsconfig（支持 paths 别名；不传则单文件内存编译） |
+| `--lint <file>` | 校验现有 JSON catalog manifest（走 `validateCatalog`；不可与入口文件/生成选项混用；成功打印 `OK: catalog manifest is valid (N component(s))`，失败 exit 1） |
 
 API（`generateCatalog` / `renderCatalogModule` / `renderCatalogJson` / `runCatalogCli`）均可编程调用，CLI 的 io 已注入化，便于测试。
 
@@ -61,4 +65,4 @@ API（`generateCatalog` / `renderCatalogModule` / `renderCatalogJson` / `runCata
 
 ## 测试
 
-51 个用例覆盖推导各形态、错误路径、CLI、渲染、文件系统模式（跨文件 import、tsconfig paths 别名）、`__proto__` 敌意键、深度边界与确定性。测试按 derive/errors/render/cli/fs 拆分为 5 个文件并行执行（单文件 82s 的重负载会触发 vitest worker RPC 超时，见根 vitest.config.ts 的 `maxForks`）。
+79 个用例覆盖推导各形态、错误路径、CLI（含 `--lint` manifest 校验与 PIT-008 终端控制符消毒）、渲染、文件系统模式（跨文件 import、tsconfig paths 别名）、`__proto__` 敌意键、深度边界与确定性。测试按 derive/errors/render/cli/fs 拆分为 5 个文件并行执行（单文件 82s 的重负载会触发 vitest worker RPC 超时，见根 vitest.config.ts 的 `maxForks`）。
