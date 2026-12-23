@@ -19,6 +19,28 @@ const BUDGET_MS = 10;
 const WARMUP = 100;
 const ITERATIONS = 1000;
 
+/** Optional `--max-p99-ms <n>` override so CI can use a platform-calibrated tolerance. */
+function parseBudgetMs(argv: readonly string[]): number {
+  let budget = BUDGET_MS;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--max-p99-ms') {
+      const raw = argv[i + 1];
+      const parsed = raw === undefined ? Number.NaN : Number(raw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        process.stderr.write('genui-bench-session: --max-p99-ms must be a positive number\n');
+        process.exit(1);
+      }
+      budget = parsed;
+      i += 1;
+    } else {
+      process.stderr.write(`genui-bench-session: unknown argument "${String(arg)}"\n`);
+      process.exit(1);
+    }
+  }
+  return budget;
+}
+
 function percentile(sorted: number[], p: number): number {
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
   return sorted[index]!;
@@ -54,7 +76,7 @@ function benchmark(scenario: Scenario): { p50: number; p95: number; p99: number 
   };
 }
 
-function main(): number {
+function main(budgetMs: number): number {
   const scenarios: Scenario[] = [
     {
       name: 'small frame (~100B canonical), drain outside timing',
@@ -83,14 +105,14 @@ function main(): number {
   let pass = true;
   for (const scenario of scenarios) {
     const { p50, p95, p99 } = benchmark(scenario);
-    const ok = p99 <= BUDGET_MS;
+    const ok = p99 <= budgetMs;
     pass = pass && ok;
     lines.push(
       `Scenario: ${scenario.name}`,
       `  p50: ${p50.toFixed(3)} ms`,
       `  p95: ${p95.toFixed(3)} ms`,
       `  p99: ${p99.toFixed(3)} ms`,
-      `  VERDICT: ${ok ? 'PASS' : 'FAIL'} (budget p99 <= ${BUDGET_MS} ms, v2 §6.6, [假设，P0 校准点])`,
+      `  VERDICT: ${ok ? 'PASS' : 'FAIL'} (budget p99 <= ${budgetMs} ms, v2 搂6.6, [鍋囪锛孭0 鏍″噯鐐筣)`,
     );
   }
 
@@ -100,4 +122,4 @@ function main(): number {
   return pass ? 0 : 2;
 }
 
-process.exit(main());
+process.exit(main(parseBudgetMs(process.argv.slice(2))));

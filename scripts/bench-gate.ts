@@ -20,6 +20,28 @@ const BUDGET_MS = 5;
 const WARMUP = 100;
 const ITERATIONS = 2000;
 
+/** Optional `--max-p99-ms <n>` override so CI can use a platform-calibrated tolerance. */
+function parseBudgetMs(argv: readonly string[]): number {
+  let budget = BUDGET_MS;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--max-p99-ms') {
+      const raw = argv[i + 1];
+      const parsed = raw === undefined ? Number.NaN : Number(raw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        process.stderr.write('genui-bench: --max-p99-ms must be a positive number\n');
+        process.exit(1);
+      }
+      budget = parsed;
+      i += 1;
+    } else {
+      process.stderr.write(`genui-bench: unknown argument "${String(arg)}"\n`);
+      process.exit(1);
+    }
+  }
+  return budget;
+}
+
 function makeNode(id: number): IRNode {
   return {
     id: `n${id}`,
@@ -132,7 +154,7 @@ function benchmark(root: IRNode, scenario: Scenario): { p50: number; p95: number
   };
 }
 
-function main(): number {
+function main(budgetMs: number): number {
   const root = buildTree(NODE_TARGET, DEPTH_TARGET);
   const nodeCount = countNodes(root);
   const depth = measureDepth(root);
@@ -154,14 +176,14 @@ function main(): number {
   let pass = true;
   for (const scenario of scenarios) {
     const { p50, p95, p99 } = benchmark(root, scenario);
-    const ok = p99 <= BUDGET_MS;
+    const ok = p99 <= budgetMs;
     pass = pass && ok;
     lines.push(
       `Scenario: ${scenario.name}`,
       `  p50: ${p50.toFixed(3)} ms`,
       `  p95: ${p95.toFixed(3)} ms`,
       `  p99: ${p99.toFixed(3)} ms`,
-      `  VERDICT: ${ok ? 'PASS' : 'FAIL'} (budget p99 <= ${BUDGET_MS} ms, v2 section 6.6, [assumption, P0 calibration point])`,
+      `  VERDICT: ${ok ? 'PASS' : 'FAIL'} (budget p99 <= ${budgetMs} ms, v2 section 6.6, [assumption, P0 calibration point])`,
     );
   }
 
@@ -171,4 +193,4 @@ function main(): number {
   return pass ? 0 : 2;
 }
 
-process.exit(main());
+process.exit(main(parseBudgetMs(process.argv.slice(2))));
