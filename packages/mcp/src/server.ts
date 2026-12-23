@@ -474,6 +474,11 @@ function handleToolsCall(
   return errorResponse(id, INVALID_PARAMS, 'Invalid params: unknown tool');
 }
 
+/** Strip a leading UTF-8 BOM so Windows-saved JSON text arguments parse (parity with the line reader). */
+function stripBom(text: string): string {
+  return text.startsWith('\uFEFF') ? text.slice(1) : text;
+}
+
 function findUnknownArgumentKey(argsObj: JsonObject | undefined, known: readonly string[]): string | null {
   if (argsObj === undefined) return null;
   let keys: string[];
@@ -585,7 +590,7 @@ function handleLedgerCall(
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(entries);
+    parsed = JSON.parse(stripBom(entries));
   } catch {
     const result: McpToolsCallResult = {
       content: [{ type: 'text', text: JSON.stringify({ status: 'parse-error', message: 'entries is not valid JSON' }) }],
@@ -870,7 +875,7 @@ function handleVerifyCall(
   let bundleValue: unknown = rawBundle;
   if (typeof rawBundle === 'string') {
     try {
-      bundleValue = JSON.parse(rawBundle);
+      bundleValue = JSON.parse(stripBom(rawBundle));
     } catch {
       const result: McpToolsCallResult = {
         content: [{ type: 'text', text: JSON.stringify({ ok: false, reason: 'bad-format', message: 'bundle is not valid JSON' }) }],

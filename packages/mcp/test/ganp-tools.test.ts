@@ -205,6 +205,12 @@ describe('GANP ledger error declarations', () => {
     expect(declaredErrors('ledger')).toContain(response.error.data?.ganpCode);
   });
 
+  it('inspects a BOM-prefixed entries string instead of reporting parse-error', () => {
+    const payload = callTool('tx_ledger_inspect', { entries: '\uFEFF[]' });
+    expect(payload['status']).toBe('ok');
+    expect(payload['entryCount']).toBe(0);
+  });
+
   it('declares malformed ledger arguments as invalid-params', () => {
     const response = callToolError('tx_ledger_inspect', { entries: 42 });
     expect(response.error.code).toBe(-32602);
@@ -278,6 +284,13 @@ describe('GANP verify (genui_verify)', () => {
     expect(payload['ok']).toBe(false);
     expect(payload['reason']).toBe('bad-format');
     expect(typeof payload['message']).toBe('string');
+  });
+
+  it('parses a BOM-prefixed bundle text instead of reporting invalid JSON', () => {
+    const payload = callTool(VERIFY_TOOL_NAME, { bundle: '\uFEFF{}', publicKey: keyPair.publicKeyPem });
+    expect(payload['ok']).toBe(false);
+    expect(payload['reason']).toBe('bad-format');
+    expect(payload['message']).not.toBe('bundle is not valid JSON');
   });
 
   it('keeps verification results for an invalid spec inside the GANP reason closed set', () => {
