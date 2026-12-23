@@ -36,6 +36,12 @@ jobs:
       - name: Fuzz smoke
         run: pnpm fuzz --iterations 1000 --seconds 60 --no-artifacts
 
+      - name: Bench gate (A6 budget, CI tolerance)
+        run: pnpm bench -- --max-p99-ms 50
+
+      - name: Bench session (A6 budget, CI tolerance)
+        run: pnpm bench:session -- --max-p99-ms 50
+
       - name: Playground build
         run: pnpm --filter @genui/playground build
 
