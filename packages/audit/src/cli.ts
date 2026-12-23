@@ -27,6 +27,11 @@ import type { PolicyMeta } from './types';
 
 export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 
+/** Strip a leading UTF-8 BOM so Windows-saved JSON files parse (matches the spec-reader path). */
+function stripBom(text: string): string {
+  return text.startsWith('\uFEFF') ? text.slice(1) : text;
+}
+
 /** Builtin policy packs addressable by name: `--policy security`. */
 const BUILTIN_POLICIES: Record<string, PolicyDocument> = {
   a11y: BASELINE_A11Y,
@@ -176,7 +181,7 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(stripBom(raw));
     } catch {
       return { ok: false, error: `policy file "${value}" is not valid JSON` };
     }
@@ -730,7 +735,7 @@ function runVerify(argv: string[], io: CliIo): number {
   }
   let parsedBundle: unknown;
   try {
-    parsedBundle = JSON.parse(bundleText);
+    parsedBundle = JSON.parse(stripBom(bundleText));
   } catch {
     io.stderr('genui-audit: verification failed: bundle is not valid JSON\n');
     return 2;
@@ -881,7 +886,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
   if (!ledgerRead.ok) return ledgerRead.code;
   let parsedLedger: unknown;
   try {
-    parsedLedger = JSON.parse(ledgerRead.text);
+    parsedLedger = JSON.parse(stripBom(ledgerRead.text));
   } catch {
     io.stderr('genui-audit ledger: verification failed: ledger is not valid JSON\n');
     return 2;
@@ -944,7 +949,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
     if (!anchorRead.ok) return anchorRead.code;
     let parsedAnchor: unknown;
     try {
-      parsedAnchor = JSON.parse(anchorRead.text);
+      parsedAnchor = JSON.parse(stripBom(anchorRead.text));
     } catch {
       io.stderr('genui-audit ledger: verification failed: anchor is not valid JSON\n');
       return 2;

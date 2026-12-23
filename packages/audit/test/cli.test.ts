@@ -205,6 +205,23 @@ describe('runCli (pure core)', () => {
     expect(bom.out[0]).toBe(plain.out[0]);
   });
 
+  it('accepts a BOM-prefixed --policy file', () => {
+    const spec = readFileSync(PASSING_FIXTURE, 'utf8');
+    const io = new RecordingIo();
+    io.sizeImpl = () => 0;
+    io.readImpl = (path) => (path.endsWith('policy.json') ? '\uFEFF{}' : spec);
+    expect(runCli(['--policy', 'policy.json', PASSING_FIXTURE], io, 'v-test')).toBe(0);
+    expect(io.out[0]).toContain('Overall: PASS');
+  });
+
+  it('accepts a BOM-prefixed ledger file', () => {
+    const io = new RecordingIo();
+    io.sizeImpl = () => 0;
+    io.readImpl = () => '\uFEFF[]';
+    expect(runCli(['ledger', 'ledger.json'], io, 'v-test')).toBe(0);
+    expect(io.out.join('')).toContain('ledger intact');
+  });
+
   it('exits 2 without throwing on binary garbage', () => {
     const io = new RecordingIo();
     io.readImpl = () => '\u0000\u00ff\u00fe{"broken';
