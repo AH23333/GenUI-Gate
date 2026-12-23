@@ -228,7 +228,10 @@ function loadCommunity(io: CorpusIo, roots: CorpusRoots, rel: string): CorpusSpe
   }
   let sidecarValue: unknown;
   try {
-    sidecarValue = JSON.parse(io.read(sidecarPath));
+    // Strip a leading UTF-8 BOM: editors on Windows often save JSON with one,
+    // and the audit analysis / catalog lint / MCP line reader already tolerate it.
+    const sidecarText = io.read(sidecarPath);
+    sidecarValue = JSON.parse(sidecarText.startsWith('\uFEFF') ? sidecarText.slice(1) : sidecarText);
   } catch (error) {
     throw new Error(`community specimen ${rel}: sidecar ${sidecarRel} is not valid JSON (${String(error)})`);
   }

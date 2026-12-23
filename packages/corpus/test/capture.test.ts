@@ -136,6 +136,20 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(specimen?.report.parseError).toBe(false);
   });
 
+  it('loads a community specimen whose sidecar starts with a UTF-8 BOM', () => {
+    // Editors on Windows often save JSON with a leading BOM; the loader must
+    // tolerate it like the audit/catalog/mcp read paths already do.
+    const sidecar = '\uFEFF' + JSON.stringify({ name: 'agent bom', license: 'MIT' });
+    const { io } = makeIo({
+      'community-root/agent-run.json': VALID_SPEC,
+      'community-root/agent-run.json.meta.json': sidecar,
+    });
+    const loaded = loadCorpus(io, ROOTS);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.source.name).toBe('agent bom');
+    expect(loaded[0]?.source.license).toBe('MIT');
+  });
+
   it('rejects empty and whitespace-only raw', () => {
     const empty = makeIo();
     expect(() => captureSpecimen(empty.io, ROOTS, makeRequest({ raw: '' }))).toThrow(/raw must not be empty/);
