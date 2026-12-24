@@ -13,6 +13,9 @@
     "LICENSE",
     "README.md"
   ],
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "node build.mjs",
     "prepack": "node build.mjs"
