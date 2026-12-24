@@ -88,7 +88,7 @@ Exit codes (audit mode):
    1  usage or file I/O error
    2  audit blocked (parse error, no surfaces at all, or a blocked surface)
 
-Inputs larger than ${MAX_INPUT_BYTES} bytes (16 MiB) are rejected with exit 1.
+Inputs larger than ${MAX_INPUT_BYTES} bytes (${MAX_INPUT_BYTES / (1024 * 1024)} MiB) are rejected with exit 1.
 
 Subcommands:
    keygen [dir]
