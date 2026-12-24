@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PointerError, pointerGet, pointerSet, pointerTokens } from '../src/pointer';
+import { POINTER_MAX_ARRAY_LENGTH, PointerError, pointerGet, pointerSet, pointerTokens } from '../src/pointer';
+
+describe('POINTER_MAX_ARRAY_LENGTH (exact value)', () => {
+  // The boundary test uses the literal 100_000 (upper-bound check only); pin the
+  // exact exported value so a downward drift (e.g. 100_000 -> 50_000) is caught.
+  it('is 100 000', () => {
+    expect(POINTER_MAX_ARRAY_LENGTH).toBe(100_000);
+  });
+});
 
 function model(): Record<string, unknown> {
   return {
