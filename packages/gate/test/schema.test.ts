@@ -13,6 +13,14 @@ import {
   type JsonSchemaSubset,
 } from '../src/schema';
 
+describe('MAX_SCHEMA_DEPTH (catalog README: gate MAX_SCHEMA_DEPTH(8))', () => {
+  // schema.test uses MAX_SCHEMA_DEPTH +/- 1 (self-reference); pin the absolute
+  // documented value so a silent drift is caught.
+  it('is the documented absolute depth (8)', () => {
+    expect(MAX_SCHEMA_DEPTH).toBe(8);
+  });
+});
+
 function leaf(id: string, type: string, props: JsonObject): IRNode {
   return { id, type, props, slots: {} };
 }
