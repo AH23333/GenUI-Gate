@@ -7,7 +7,8 @@
   "type": "module",
   "scripts": {
     "corpus": "tsx src/main.ts",
-    "build": "tsx src/main.ts build"
+    "build": "tsx src/main.ts build",
+    "validate": "tsx src/main.ts validate"
   },
   "devDependencies": {
     "tsx": "^4.19.0"
