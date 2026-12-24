@@ -22,6 +22,21 @@ function wide(count: number): IRNode {
   return { id: 'root', type: 'Row', props: {}, slots: { default: children } };
 }
 
+describe('DEFAULT_LIMITS (ARCHITECTURE §5.3 hard-limit defaults)', () => {
+  // Other tests exercise DEFAULT_LIMITS via boundary helpers (chain(32/33),
+  // wide(64/65)) and via DEFAULT_LIMITS.maxPropBytes +/- k — which never pins
+  // the ABSOLUTE documented values, so a silent drift of maxNodes/maxPropBytes
+  // would go uncaught. Pin the exact object (mirrors queue.test DEFAULT_SESSION_LIMITS).
+  it('matches the documented absolute defaults', () => {
+    expect(DEFAULT_LIMITS).toEqual({
+      maxDepth: 32,
+      maxNodes: 2000,
+      maxChildrenPerNode: 64,
+      maxPropBytes: 16384,
+    });
+  });
+});
+
 describe('checkLimits', () => {
   it('passes a small tree with no violations', () => {
     const ir: IRNode = {
