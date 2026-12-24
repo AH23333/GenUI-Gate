@@ -10,6 +10,14 @@ import type { JsonValue } from '../src/types';
 import { canonicalHash } from '../src/hash';
 import { jsonArb, reverseKeys, wrapArrays } from './helpers';
 
+describe('MAX_JSON_DEPTH (documented canonical depth limit)', () => {
+  // Other tests use MAX_JSON_DEPTH +/- 1 (self-reference); pin the absolute
+  // documented value (256) so a silent drift is caught.
+  it('is the documented absolute depth (256)', () => {
+    expect(MAX_JSON_DEPTH).toBe(256);
+  });
+});
+
 const GOLDEN: ReadonlyArray<{ value: JsonValue; expected: string }> = [
   { value: null, expected: 'null' },
   { value: true, expected: 'true' },
