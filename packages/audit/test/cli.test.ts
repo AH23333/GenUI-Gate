@@ -79,6 +79,15 @@ const BLOCKED_SPEC = JSON.stringify([
   },
 ]);
 
+describe('MAX_INPUT_BYTES (--help documents 16 MiB)', () => {
+  // USAGE hardcodes "(16 MiB)" alongside ${MAX_INPUT_BYTES}; pinning the
+  // absolute value guarantees the dynamic byte count and the parenthetical
+  // stay consistent (any change trips this test).
+  it('is 16 MiB', () => {
+    expect(MAX_INPUT_BYTES).toBe(16 * 1024 * 1024);
+  });
+});
+
 describe('runCli (pure core)', () => {
   it('prints usage and exits 1 when no file is given', () => {
     const io = new RecordingIo();
