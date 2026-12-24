@@ -269,7 +269,7 @@ Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
 
 ```bash
 pnpm install     # install
-pnpm test        # 2007 tests, incl. property tests + official-corpus goldens
+pnpm test        # 2000+ tests, incl. property tests + official-corpus goldens
 pnpm e2e         # real-browser (Playwright/Chromium) pending-inert + closed-loop + axe WCAG 2.1 A/AA smoke — separate runner, also a CI job
 pnpm fuzz        # continuous fuzzing: 9 targets, deterministic seeds, exit 0 clean / 2 findings
 pnpm catalog     # derive a catalog from TS Props types, or validate one: pnpm catalog -- --lint <manifest.json>
