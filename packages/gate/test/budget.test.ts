@@ -9,6 +9,14 @@ function node(id: string, props: JsonObject, slots: Record<string, IRNode[]> = {
   return { id, type: 'Text', props, slots };
 }
 
+describe('DEFAULT_BUDGETS (ARCHITECTURE §5.3 budget defaults)', () => {
+  // budget.test only references DEFAULT_BUDGETS.maxTextLength +/- k (self-reference),
+  // so a silent drift of the documented absolute values would go uncaught.
+  it('matches the documented absolute defaults (10 000 code points / 100 list)', () => {
+    expect(DEFAULT_BUDGETS).toEqual({ maxTextLength: 10_000, maxListLength: 100 });
+  });
+});
+
 describe('checkBudget', () => {
   it('passes small text and list props', () => {
     const ir = node('n1', { content: 'hello', tags: ['a', 'b'] });
