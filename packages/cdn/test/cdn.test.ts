@@ -109,10 +109,13 @@ const dirB = mkdtempSync(join(tmpdir(), 'genui-cdn-b-'));
 let bundleA = '';
 let bundleB = '';
 
+// Building two esbuild bundles is heavy; under full-suite parallel load the
+// default 10s hook timeout can be exceeded and fail the whole suite. Give the
+// hook explicit headroom (deterministic work, just slow).
 beforeAll(async () => {
   bundleA = await buildCdnBundle(dirA);
   bundleB = await buildCdnBundle(dirB);
-});
+}, 30_000);
 
 afterAll(() => {
   rmSync(dirA, { recursive: true, force: true });
