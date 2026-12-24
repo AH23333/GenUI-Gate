@@ -35,7 +35,7 @@ Both gates must be green before any commit; CI repeats them and adds coverage on
 | `pnpm test:watch` | vitest watch mode |
 | `pnpm typecheck` | `tsc --noEmit` over six tsconfig segments (root plus gate-react, demo-app, e2e, playground, cdn) |
 | `pnpm coverage` | vitest with v8 coverage; thresholds 90 / 90 / 85 / 90 (statements / branches / functions / lines) |
-| `pnpm e2e` | Playwright/Chromium: pending-inert, closed-loop, and axe WCAG 2.1 A/AA smoke specs |
+| `pnpm e2e` | Playwright/Chromium: pending-inert, closed-loop, and axe WCAG 2.1 A/AA smoke specs (builds the playground + cdn bundles first, so a fresh checkout works) |
 | `pnpm fuzz` | Continuous fuzzing: 9 targets, deterministic seeds; exit 0 clean, 2 findings |
 | `pnpm bench` | `gate()` p99 against the 5 ms budget (exit 0 / 2); CI can override with `pnpm bench -- --max-p99-ms <n>` |
 | `pnpm bench:session` | Session frame-ingest p99 against the 10 ms budget (also accepts `--max-p99-ms <n>`) |
