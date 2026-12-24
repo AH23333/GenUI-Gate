@@ -16,6 +16,15 @@ import {
 // M1 task 1.3 — fix stage (v2 §6.1/§6.4/§6.6) + gate idempotency (§15.0).
 // ---------------------------------------------------------------------------
 
+describe('MAX_FIX_CHAIN / MAX_FIX_PATH_DEPTH (ARCHITECTURE §5.3 constants)', () => {
+  // Other tests use these constants as self-references (MAX_FIX_CHAIN +/- 1),
+  // so a silent drift of the documented absolute values would go uncaught.
+  it('matches the documented absolute values (fix chain 50, path depth 32)', () => {
+    expect(MAX_FIX_CHAIN).toBe(50);
+    expect(MAX_FIX_PATH_DEPTH).toBe(32);
+  });
+});
+
 function makeNode(id: string, type: string, props: JsonObject, slots: Record<string, IRNode[]>): IRNode {
   return { id, type, props, slots };
 }
