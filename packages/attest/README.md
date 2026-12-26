@@ -79,4 +79,4 @@ else { /* check.reason: 'bad-format' | 'bad-signature' | 'binding-mismatch' */ }
 
 ## 测试
 
-33 个用例：密钥对形态与新鲜性、黄金字段、确定性 ×50、篡改矩阵（verdict/irHash/gateVersion/policyHash 各字段 → bad-signature）、坏格式 9 形态（null/非对象/缺字段/错版本/坏 verdict/坏类型 → bad-format，永不抛）、绑定比对（irHash/gateVersion/policyHash 匹配与失配，含「无 policy 证明 vs 期望有 policy」）、x25519 错密钥类型（crypto.verify 原生抛 → in-band 降级）、签名方 fail-loud、JSON round-trip、TxLedger 入账后远端验证、isJsonValue 兼容。attestation.ts 行/分支覆盖 100%。
+53 个用例：密钥对形态与新鲜性、黄金字段、确定性 ×50、篡改矩阵（verdict/irHash/gateVersion/policyHash 各字段 → bad-signature）、坏格式 9 形态（null/非对象/缺字段/错版本/坏 verdict/坏类型 → bad-format，永不抛）、绑定比对（irHash/gateVersion/policyHash 匹配与失配，含「无 policy 证明 vs 期望有 policy」）、x25519 错密钥类型（crypto.verify 原生抛 → in-band 降级）、签名方 fail-loud、JSON round-trip、TxLedger 入账后远端验证、isJsonValue 兼容。attestation.ts 行/分支覆盖 100%。
