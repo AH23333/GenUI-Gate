@@ -22,7 +22,8 @@
     "genui-bench": "pnpm --filter @genui/bench bench",
     "corpus": "pnpm --filter @genui/corpus corpus",
     "bench": "tsx scripts/bench-gate.ts",
-    "bench:session": "tsx scripts/bench-session.ts"
+    "bench:session": "tsx scripts/bench-session.ts",
+    "survey": "tsx scripts/a11y-survey.ts"
   },
   "devDependencies": {
     "@genui/gate": "workspace:*",
