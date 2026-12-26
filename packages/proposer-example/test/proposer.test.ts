@@ -37,6 +37,10 @@ describe('demo 规则目录（1.11 提议源，5 规则）', () => {
       'blocked-deep-chain',
     ]);
   });
+
+  it('DEMO_SURFACE_ID 固定为 restaurant-finder（demo/e2e 契约）', () => {
+    expect(DEMO_SURFACE_ID).toBe('restaurant-finder');
+  });
 });
 
 describe('RuleProposer 注册期校验（fail-loud）', () => {
