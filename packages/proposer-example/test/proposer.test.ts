@@ -27,6 +27,18 @@ function record(value: A2UIMessage, key: string): unknown {
   return value.payload[key];
 }
 
+describe('demo 规则目录（1.11 提议源，5 规则）', () => {
+  it('createDemoRules 返回 5 条固定顺序规则（pin 1.10/1.11 目录）', () => {
+    expect(createDemoRules(DEMO_SURFACE_ID).map((rule) => rule.id)).toEqual([
+      'create-restaurant-list',
+      'add-filter-chip',
+      'show-restaurant-details',
+      'set-sort-order',
+      'blocked-deep-chain',
+    ]);
+  });
+});
+
 describe('RuleProposer 注册期校验（fail-loud）', () => {
   it('rules 非数组抛 TypeError', () => {
     expect(() => new RuleProposer('nope' as unknown as readonly ProposerRule[])).toThrow(TypeError);
