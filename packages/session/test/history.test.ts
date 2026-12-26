@@ -71,6 +71,19 @@ describe('getHistory', () => {
     expect(events.filter((e) => e.kind === 'snapshot-evicted').length).toBe(2);
   });
 
+  it('默认环形大小 = 20（交接 §1.7「环形 N=20」绝对值 pin）', () => {
+    const events: SessionEvent[] = [];
+    const session = new ProposalSession({ onEvent: (e) => events.push(e) });
+    const trees: IRNode[] = [];
+    for (let i = 0; i < 25; i++) trees.push(node(`d${i}`, 'Stack', { v: i }));
+    for (const tree of trees) commitOnce(session, tree);
+    const history = session.getHistory(ZONE);
+    // 25 commits, default ring 20 → 5 evicted, oldest remaining is commit #6 (id p11).
+    expect(history.length).toBe(20);
+    expect(history[0]!.id).toBe('p11');
+    expect(events.filter((e) => e.kind === 'snapshot-evicted').length).toBe(5);
+  });
+
   it('返回副本：外部修改不污染 ring', () => {
     const session = new ProposalSession();
     commitOnce(session, T1);
