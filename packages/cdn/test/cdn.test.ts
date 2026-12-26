@@ -218,6 +218,7 @@ describe('cdn preset (source level)', () => {
 
   it('security preset records the prompt-injection shadow hit', () => {
     const report = auditWithPreset(SECURITY_SPEC, 'security');
+    expect(report.policy?.ruleCount).toBe(3);
     expect(report.surfaces[0]?.verdict).toBe('pass');
     expect(
       report.surfaces[0]?.ruleHits.some((hit) => hit.ruleId === 'sec-prompt-injection-text' && hit.shadow === true),
