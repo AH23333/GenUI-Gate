@@ -113,7 +113,7 @@ describe('constructor validation', () => {
   });
 
   it('rejects unknown limit keys instead of silently keeping the defaults', () => {
-    // "maxFrames" (typo) used to fall back to the 64-frame default, so the host
+    // "maxFrames" (typo) used to fall back to the 100-frame default, so the host
     // believed the queue was bounded to 1 frame while backpressure never fired.
     expect(() => new PendingFrameQueue({ maxFrames: 1 } as never)).toThrow(RangeError);
     expect(() => new PendingFrameQueue({ maxQueueFrame: 1 } as never)).toThrow(RangeError);

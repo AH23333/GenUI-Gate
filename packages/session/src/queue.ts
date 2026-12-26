@@ -93,7 +93,7 @@ function readLimits(limits: unknown): SessionLimits {
   for (const key of ownKeys) {
     // A typo in a limit key (maxFrames vs maxQueueFrames) must not silently keep
     // the default: the host would believe backpressure is tightened while the
-    // queue still buffers up to the 64-frame / 1 MiB defaults.
+    // queue still buffers up to the 100-frame / 4 MiB defaults.
     if (typeof key !== 'string' || !(knownKeys as readonly string[]).includes(key)) {
       throw new RangeError(
         `PendingFrameQueue options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
