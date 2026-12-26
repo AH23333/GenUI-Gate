@@ -194,6 +194,10 @@ describe('GANP hello (genui_hello)', () => {
 });
 
 describe('GANP ledger error declarations', () => {
+  it('pins MAX_SPEC_BYTES to the documented 16 MiB per-call cap', () => {
+    expect(MAX_SPEC_BYTES).toBe(16 * 1024 * 1024);
+  });
+
   it('declares and enforces oversize entries in the v0.1 per-message error contract', () => {
     const hello = callTool(HELLO_TOOL_NAME, { protocolVersions: ['0.1'] });
     const limits = hello['limits'] as { maxLedgerBytes: number };
