@@ -35,7 +35,7 @@ function newForensicSession(ringSize = 2): ScriptHarness {
 }
 
 /**
- * 驱动全部 11 种 SessionEvent 形态的操作脚本（单 zone，ringSize 2）：
+ * 驱动覆盖全部 9 种 SessionEvent 种类的操作脚本（单 zone，ringSize 2）：
  * revert-failed(no-snapshot) → stage-denied(blocked) → staged →
  * staged-aborted(superseded) → staged-aborted(user-abort) → staged →
  * staged-aborted(zone-locked) + zone-locked → stage-denied(user-lock) →
@@ -95,14 +95,14 @@ describe('forensic ledger (方向清单⑤)', () => {
     expect(session.forensicLedger()).toEqual([]);
   });
 
-  it('chains every emitted event: kinds 1:1 in order, payloads deep-equal, all 11 shapes', () => {
+  it('chains every emitted event: kinds 1:1 in order, payloads deep-equal, all 9 shapes', () => {
     const h = newForensicSession();
     runFullScript(h);
     const ledger = h.session.forensicLedger()!;
     expect(ledger.length).toBe(h.events.length);
     expect(h.events.length).toBe(22);
     expect(ledger.map((entry) => entry.kind)).toEqual(h.events.map((event) => event.kind));
-    // 全部 11 种事件形态都进了链
+    // 全部 9 种事件种类都进了链
     expect(new Set(ledger.map((entry) => entry.kind))).toEqual(
       new Set([
         'staged',
