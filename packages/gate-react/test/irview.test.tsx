@@ -291,6 +291,17 @@ describe('IrView（IR′ → React 渲染）', () => {
       errorSpy.mockRestore();
     }
   });
+  it('同一对象在多槽位按引用各展开一次（DAG 不误判为祖先环）', () => {
+    const skips: string[] = [];
+    const shared = n('shared', 'Label', { text: 'X' });
+    const tree = n('p1', 'Panel', {}, { first: [shared], second: [shared] });
+    render(
+      <IrView node={tree} catalog={catalog} onSkip={(reason) => skips.push(reason)} />,
+    );
+    expect(screen.getAllByTestId('label-shared').map((el) => el.textContent)).toEqual(['X', 'X']);
+    expect(skips).toEqual([]);
+  });
+
   it('reads IrView and IrNodesView props via own descriptors without running getters', () => {
     let reads = 0;
     const tree = n('a', 'Label', { text: 'hi' });
