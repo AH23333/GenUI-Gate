@@ -127,7 +127,7 @@ Any MCP client (Claude Code, Claude Desktop, Cursor, your own agents) can call t
 
 Two tools, same in-band philosophy — bad input is a *result* the agent can read and act on, never a protocol error:
 
-- `audit_a2ui_spec(spec, policy?)` → the full JSON audit report (`policy`: optional `"a11y"` / `"security"` / `"dark-pattern"` pack, same shadow semantics as the CLI flag). A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again.
+- `audit_a2ui_spec(spec, policy?)` → the full JSON audit report (`policy`: optional `"a11y"` / `"security"` / `"dark-pattern"` pack, same shadow-first semantics as the CLI flag (the a11y pack's four structural checks enforce)). A blocked verdict is a *result*, not a tool error — the agent reads `ruleHits` (rule id, node path, message), fixes the spec, and calls again.
 - `tx_ledger_inspect(entries, expectedTipHash?)` → forensic inspection of a `@genui/tx` action ledger: chain verification, per-kind counts, and the tip hash. `status` is `"ok"` / `"shape-error"` / `"chain-broken"` (and in-band `"parse-error"` for non-JSON text); with `expectedTipHash` set to an earlier witnessed tip, an ok chain carries `tipMatches` — `false` means the ledger was rewritten, truncated, or extended after the witness.
 
 Zero runtime dependencies: a hand-written JSON-RPC 2.0 + MCP subset over stdio. See [packages/mcp](packages/mcp).
@@ -240,7 +240,7 @@ An open corpus of real agent-generated UI specs (A2UI protocol) — research ass
 packages/
   ir/               IR model, canonical JSON, sync sha256
   gate/             limits → schema/whitelist → budget → policy → fix pipeline
-  policy/           policy compilation + baseline a11y / security packs (shadow mode)
+  policy/           policy compilation + baseline a11y / security / dark-pattern packs (shadow-first; a11y has 4 enforce)
   session/          backpressure queue + proposal state machine + local metrics
   timetravel/       time-travel debugger core (timeline, snapshot diffs, step replay)
    tx/               @genui/tx agent action transactions (hash-chained ledger + TxSession, batch all-or-nothing, restore-and-resume, in-flight cancellation, session rebuild from a ledger)
@@ -287,7 +287,7 @@ pnpm playground  # in-browser audit playground at http://localhost:4175 (paste a
 ## Roadmap
 
 - **M0 (done)** — headless reporter: `genui-audit` CLI, deterministic pipeline, official-corpus goldens, bench.
-- **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs in shadow mode), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens, continuous fuzz harness (deterministic 9-target fuzzing wired into CI).
+- **M1 (done)** — embeddable runtime gate: schema/whitelist/budget/fix stages, policy engine (baseline a11y / security / dark-pattern packs, shadow-first (a11y has 4 enforce rules)), session (backpressure + proposals + rollback), `gate-react` pending-inert (verified in a real browser via Playwright), local metrics + devtools panel, closed-loop demo app, five-package failure-matrix goldens, continuous fuzz harness (deterministic 9-target fuzzing wired into CI).
 - **M2 (in progress)** — catalog CLI manifest validation, A2UI quickstart, static playground, a reproducible accessibility field survey, and real-browser axe smoke checks for the shipped playground and committed demo UI are in the repository. The survey covers only 53 pinned official A2UI specimens, and automated axe checks do not replace human review; an A2UI integration PR and external community feedback remain open.
 
 Architecture and development (English): [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) · [docs/en/DEVELOPMENT.md](docs/en/DEVELOPMENT.md). Scope and milestones: [docs/产品设计v3-开源版.md](docs/产品设计v3-开源版.md) · full technical spec: [docs/产品设计v2-修订.md](docs/产品设计v2-修订.md).

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>genui-audit — the CLI — GenUI Gate</title>
-<meta name="description" content="genui-audit: offline deterministic audit for A2UI specs. Text/JSON reports, single-file HTML report, CI annotations, shadow-mode policy packs, MCP server. Exit codes are a contract: 0 pass, 1 usage error, 2 blocked.">
+<meta name="description" content="genui-audit: offline deterministic audit for A2UI specs. Text/JSON reports, single-file HTML report, CI annotations, shadow-first policy packs, MCP server. Exit codes are a contract: 0 pass, 1 usage error, 2 blocked.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.png" type="image/png" sizes="64x64">
 <meta property="og:type" content="website">
 <meta property="og:title" content="genui-audit — the CLI — GenUI Gate">
-<meta property="og:description" content="genui-audit: offline deterministic audit for A2UI specs. Text/JSON reports, single-file HTML report, CI annotations, shadow-mode policy packs, MCP server. Exit codes are a contract: 0 pass, 1 usage error, 2 blocked.">
+<meta property="og:description" content="genui-audit: offline deterministic audit for A2UI specs. Text/JSON reports, single-file HTML report, CI annotations, shadow-first policy packs, MCP server. Exit codes are a contract: 0 pass, 1 usage error, 2 blocked.">
 <meta property="og:url" content="https://ah23333.github.io/GenUI-Gate/cli.html">
 <meta property="og:image" content="https://ah23333.github.io/GenUI-Gate/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -167,7 +167,7 @@
   <div class="wrap">
     <p class="eyebrow reveal">Policy packs</p>
     <h2 class="reveal" style="--d:.05s">Measure in shadow. Promote to enforce.</h2>
-    <p class="lead reveal" style="--d:.1s">Three baseline packs ship in the box, all shadow-mode by default —
+    <p class="lead reveal" style="--d:.1s">Three baseline packs ship in the box, shadow-first by default —
     every hit is recorded with rule ID, node path and reason, and <b>nothing blocks until you promote it</b>.
     Bring your own rules as a JSON policy document: <code>--policy my-policy.json</code>.</p>
     <div class="levels">

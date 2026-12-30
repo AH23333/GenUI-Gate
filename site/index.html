@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GenUI Gate — the quality gate for agent-generated UI</title>
-<meta name="description" content="Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit, DoS-proof limits, shadow-mode policies, runtime gate with inert preview and rollback. Apache-2.0, zero telemetry.">
+<meta name="description" content="Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit, DoS-proof limits, shadow-first policies, runtime gate with inert preview and rollback. Apache-2.0, zero telemetry.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.png" type="image/png" sizes="64x64">
 <meta property="og:type" content="website">
 <meta property="og:title" content="GenUI Gate — the quality gate for agent-generated UI">
-<meta property="og:description" content="Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit, DoS-proof limits, shadow-mode policies, runtime gate with inert preview and rollback. Apache-2.0, zero telemetry.">
+<meta property="og:description" content="Deterministic quality and accessibility gate for agent-generated UI (A2UI first): audit, DoS-proof limits, shadow-first policies, runtime gate with inert preview and rollback. Apache-2.0, zero telemetry.">
 <meta property="og:url" content="https://ah23333.github.io/GenUI-Gate/">
 <meta property="og:image" content="https://ah23333.github.io/GenUI-Gate/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -57,7 +57,7 @@
       <h1 class="rise" style="--d:.08s">The quality gate for <span class="grad-text">agent-generated UI</span></h1>
       <p class="sub rise" style="--d:.16s">Agents emit UI declarations that hosts render directly. GenUI Gate answers —
       <b>before anything renders</b> — is this structure sound, how big is it, can it hurt the host,
-      is it accessible? Deterministic audit, DoS-proof limits, shadow-mode policies, and a runtime
+      is it accessible? Deterministic audit, DoS-proof limits, shadow-first policies, and a runtime
       gate with inert preview + rollback. <b>ESLint + Lighthouse for agent UI.</b></p>
       <div class="cta-row rise" style="--d:.24s">
         <a class="btn primary big" href="playground/">Open the playground&nbsp;&nbsp;→</a>
@@ -105,7 +105,7 @@
     <p class="eyebrow reveal">See it work</p>
     <h2 class="reveal" style="--d:.05s">Measure first. Block what can hurt.<br>Never silently.</h2>
     <p class="lead reveal" style="--d:.1s">Every violation carries an explainable trace — <code>ruleId</code>, node path, reason.
-    Policy packs run in <b>shadow mode</b>: hits are recorded, never block, until you promote them to enforce.</p>
+    Policy packs are <b>shadow-first</b>: annotation-dependent hits are recorded and stay non-blocking until you promote them to enforce — except the a11y pack's four structural contradictions, which block by default.</p>
     <div class="shot-grid">
       <div class="shot reveal" style="--d:.1s">
         <img src="assets/playground-dark-pattern.png" alt="GenUI Gate playground auditing a dark-pattern spec: the fake-urgency rule hits in shadow mode, verdict stays PASS" loading="lazy">
@@ -136,7 +136,7 @@
         <div class="ico">⌘</div>
         <h3>The CLI</h3>
         <p><code>genui-audit</code> audits an A2UI spec offline — text or JSON report, single-file HTML,
-        CI annotations, shadow-mode policy packs. Exit codes are a contract. MCP server included.</p>
+        CI annotations, shadow-first policy packs. Exit codes are a contract. MCP server included.</p>
         <a class="more" href="cli.html">CLI deep dive <span class="ar">→</span></a>
       </div>
       <div class="feat reveal" style="--d:.12s">
@@ -180,7 +180,7 @@
       <div class="pkg reveal" style="--d:.03s"><span class="n">genui-audit-mcp</span><span class="d">MCP server (JSON-RPC over stdio, zero-dep)</span></div>
       <div class="pkg reveal" style="--d:.06s"><span class="n">@genui/ir</span><span class="d">IR model, canonical JSON, pure-TS sha256</span></div>
       <div class="pkg reveal" style="--d:.09s"><span class="n">@genui/gate</span><span class="d">limits → schema/whitelist → budget → policy → fix</span></div>
-      <div class="pkg reveal" style="--d:.12s"><span class="n">@genui/policy</span><span class="d">policy compilation + baseline packs (shadow)</span></div>
+      <div class="pkg reveal" style="--d:.12s"><span class="n">@genui/policy</span><span class="d">policy compilation + baseline packs (shadow + enforce)</span></div>
       <div class="pkg reveal" style="--d:.15s"><span class="n">@genui/session</span><span class="d">backpressure queue + proposal state machine</span></div>
       <div class="pkg reveal" style="--d:.18s"><span class="n">@genui/gate-react</span><span class="d">pending-inert rendering layer</span></div>
       <div class="pkg reveal" style="--d:.21s"><span class="n">@genui/timetravel</span><span class="d">time-travel debugger core</span></div>
