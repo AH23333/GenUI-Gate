@@ -330,10 +330,10 @@ function snapshotCliIo(io: CliIo): CliIo {
         }
       : {}),
     stdout: (text: string) => {
-      stdoutFn.call(io, text);
+      stdoutFn.call(io, safeTerminalOutput(text));
     },
     stderr: (text: string) => {
-      stderrFn.call(io, text);
+      stderrFn.call(io, safeTerminalOutput(text));
     },
     ...(exists.present
       ? { exists: (path: string) => exists.fn.call(io, path) as boolean }
@@ -642,6 +642,14 @@ function runKeygen(argv: string[], io: CliIo): number {
 /** PIT-008 control-character strip for input-derived strings printed to the terminal. */
 function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+}
+
+/**
+ * PIT-008 choke point for whole terminal messages: strip C0/C1/DEL but keep
+ * layout tabs and line feeds (individual interpolated fields may be untrusted).
+ */
+function safeTerminalOutput(value: string): string {
+  return value.replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, '');
 }
 
 /** Map a failed bundle check to the verify exit code: policy-required is a caller fix (1), the rest are verification failures (2). */

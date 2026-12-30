@@ -113,6 +113,23 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('unknown option "--nope"');
   });
 
+  it('strips C0/C1 control characters from all CLI output while keeping layout newlines (PIT-008)', () => {
+    const io = new RecordingIo();
+    expect(runCli(['--evil\u001b[2J\u001b[31mPWN\u009bX'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('unknown option "--evil[2J[31mPWNX"');
+    expect(io.err.join('')).not.toContain('\u001b');
+    expect(io.err.join('')).not.toContain('\u009b');
+    expect(io.err.join('')).toContain('\n');
+
+    const fileIo = new RecordingIo();
+    fileIo.sizeImpl = () => {
+      throw new Error('stat boom');
+    };
+    expect(runCli(['bad\u001b[31mX'], fileIo, 'v-test')).toBe(1);
+    expect(fileIo.err[0]).toContain('cannot read file "bad[31mX"');
+    expect(fileIo.err.join('')).not.toContain('\u001b');
+  });
+
   it('rejects duplicate value options instead of silently overriding them', () => {
     const auditIo = new RecordingIo();
     auditIo.readImpl = () => readFileSync(PASSING_FIXTURE, 'utf8');
