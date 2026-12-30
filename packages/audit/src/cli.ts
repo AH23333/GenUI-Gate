@@ -367,13 +367,20 @@ function snapshotArgv(argv: string[]): string[] {
   } catch {
     throw new RangeError('cli argv must not carry extra properties');
   }
+  let indexCount = 0;
   for (const key of ownKeys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
     }
     throw new RangeError('cli argv must not carry extra properties');
+  }
+  if (indexCount !== length) {
+    throw new RangeError('cli argv must not be sparse');
   }
   const safeArgv: string[] = [];
   for (let index = 0; index < length; index += 1) {
