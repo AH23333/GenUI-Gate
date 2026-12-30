@@ -42,4 +42,4 @@ ConvertTo-Json @(@{ version = '1.0'; createSurface = @{ surfaceId = 'too-deep'; 
 ## 注意
 
 - 不要录到绝对路径里的用户名/机器名（用相对路径命令）
-- 录制中输出的 sha256/IR hash 是确定性的，与 README 文本块中一致，无泄漏风险
+- 录制中输出的 IR hash 是确定性的，与 README 的 BLOCK 文本块一致；Input 的 sha256 取决于实际文件字节（按本指南 PowerShell 生成的 `too-deep.json` 会得到不同 input sha，但 IR hash/blocking 规则相同）
