@@ -171,6 +171,28 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     expect(new RuleProposer([CHIP_RULE()])).toBeInstanceOf(RuleProposer);
   });
 
+  it('rejects sparse rule arrays before scanning index descriptors', () => {
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return undefined;
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => new RuleProposer(forged as unknown as readonly ProposerRule[])).toThrow(/rules must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('fails closed on hostile proxies and never invokes accessors', () => {
     let reads = 0;
     const accessorRule = CHIP_RULE();

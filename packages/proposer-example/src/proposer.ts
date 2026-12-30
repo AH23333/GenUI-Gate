@@ -165,15 +165,20 @@ function snapshotRuleList(rules: unknown): unknown[] {
   } catch {
     throw new TypeError('rules must be an array of ProposerRule');
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     throw new RangeError('rules must not carry extra properties');
+  }
+  if (indexCount !== length) {
+    throw new RangeError('rules must not be sparse (entries must be own data values)');
   }
   const list: unknown[] = [];
   for (let i = 0; i < length; i++) {
