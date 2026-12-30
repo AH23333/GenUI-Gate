@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adaptA2UI } from '@genui/adapter-a2ui';
 import { gate } from '@genui/gate';
+import { survey } from '../../../scripts/a11y-survey';
 import { audit } from '../../audit/src/analyze';
 import { describe, expect, it, vi } from 'vitest';
 import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../src/index';
@@ -189,5 +191,29 @@ describe('a11y survey CLI', () => {
       },
       specimenSetSha256: 'a472bc1ba5cddc942035e7391b36d55ee175d1cef18be1c0190bbcc71f4fca70',
     });
+  });
+});
+
+describe('a11y survey accumulator safety', () => {
+  it('counts hostile group names as own keys without prototype interference (KAN-062 class)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'genui-survey-'));
+    try {
+      const sample = readFileSync(
+        join(corpusRoot, 'basic-v1', '00_formatted-text.json'),
+        'utf8',
+      );
+      for (const group of ['__proto__', 'constructor']) {
+        mkdirSync(join(root, group), { recursive: true });
+        writeFileSync(join(root, group, 'sample.json'), sample);
+      }
+      const result = survey(root);
+      expect(result.specimenCount).toBe(2);
+      expect(Object.hasOwn(result.groups, '__proto__')).toBe(true);
+      expect(result.groups['__proto__']).toBe(1);
+      expect(result.groups['constructor']).toBe(1);
+      expect(Object.getPrototypeOf(result.groups)).toBe(Object.prototype);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

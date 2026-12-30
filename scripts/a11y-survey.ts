@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audit } from '../packages/audit/src/analyze';
 import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../packages/policy/src/index';
@@ -13,12 +13,6 @@ const policy = (ir: Parameters<typeof evaluatePolicy>[1]) => evaluatePolicy(comp
 /** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
 function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
-}
-
-for (const arg of process.argv.slice(2)) {
-  if (arg === '--') continue;
-  process.stderr.write(`genui-survey: unknown argument "${safeText(String(arg))}"\n`);
-  process.exit(1);
 }
 
 interface Survey {
@@ -50,15 +44,15 @@ function walk(dir: string): string[] {
   return files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-function groupOf(file: string): string {
-  const rel = relative(fixtureRoot, file).split(sep).join('/');
+function groupOf(file: string, root: string): string {
+  const rel = relative(root, file).split(sep).join('/');
   return rel.includes('/') ? rel.slice(0, rel.indexOf('/')) : 'official';
 }
 
-function survey(): Survey {
+export function survey(root: string = fixtureRoot): Survey {
   const result: Survey = {
     specimenCount: 0,
-    groups: {},
+    groups: Object.create(null) as Record<string, number>,
     surfaceCount: 0,
     liveSurfaceCount: 0,
     blockedSurfaceCount: 0,
@@ -70,15 +64,15 @@ function survey(): Survey {
     withDescription: 0,
     withLive: 0,
     withHidden: 0,
-    surfacesWithRuleHits: {},
-    ruleHitCounts: {},
+    surfacesWithRuleHits: Object.create(null) as Record<string, number>,
+    ruleHitCounts: Object.create(null) as Record<string, number>,
     specimenSetSha256: '',
   };
   const digest = createHash('sha256');
-  for (const file of walk(fixtureRoot)) {
+  for (const file of walk(root)) {
     const raw = readFileSync(file, 'utf8');
     const report = audit(raw, { policy });
-    const group = groupOf(file);
+    const group = groupOf(file, root);
     result.specimenCount += 1;
     result.groups[group] = (result.groups[group] ?? 0) + 1;
     result.surfaceCount += report.surfaceCount;
@@ -86,7 +80,7 @@ function survey(): Survey {
     result.blockedSurfaceCount += report.blockedSurfaceCount;
     result.totalComponents += report.totalComponents;
     result.totalNodes += report.totalNodes;
-    digest.update(`${relative(fixtureRoot, file).split(sep).join('/')}\0${report.inputSha256}\n`);
+    digest.update(`${relative(root, file).split(sep).join('/')}\0${report.inputSha256}\n`);
     for (const surface of report.surfaces) {
       if (surface.deleted) continue;
       result.liveNodes += surface.nodeCount;
@@ -112,4 +106,19 @@ function survey(): Survey {
   return result;
 }
 
-process.stdout.write(`${JSON.stringify(survey(), null, 2)}\n`);
+function main(): void {
+  for (const arg of process.argv.slice(2)) {
+    if (arg === '--') continue;
+    process.stderr.write(`genui-survey: unknown argument "${safeText(String(arg))}"\n`);
+    process.exit(1);
+  }
+  process.stdout.write(`${JSON.stringify(survey(), null, 2)}\n`);
+}
+
+const invokedPath = process.argv[1];
+if (
+  invokedPath !== undefined &&
+  resolve(invokedPath).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()
+) {
+  main();
+}
