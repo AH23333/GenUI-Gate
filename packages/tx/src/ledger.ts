@@ -184,17 +184,19 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   } catch {
     return false;
   }
+  let count = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        count += 1;
         continue;
       }
     }
     return false;
   }
-  return true;
+  return count === length;
 }
 
 export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerification {

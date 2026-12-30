@@ -132,6 +132,33 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     expect(indexReads).toBe(0);
   });
 
+  it('rejects huge sparse entries arrays without scanning or materializing indices', () => {
+    const valid = buildLedger().getEntries()[0]!;
+    const target = new Array(50_000);
+    let descriptorCalls = 0;
+    const fake = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: valid, writable: true, enumerable: true, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect(inspectLedger(fake)).toMatchObject({ status: 'shape-error', entryIndex: null });
+    expect(descriptorCalls).toBe(0);
+    const started = performance.now();
+    expect(() => TxLedger.fromEntries(fake as unknown as TxLedgerEntry[])).toThrow(
+      /entries must be an array of chain entries/,
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(descriptorCalls).toBe(0);
+  });
+
   it('chain-broken：篡改 payload 首失配下标 1', () => {
     const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
     entries[1]!.payload = { tampered: true };
