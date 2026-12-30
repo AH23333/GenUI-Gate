@@ -149,6 +149,16 @@ describe('parseA2UISpec', () => {
     expect(parsed.messages[0]!.messageIndex).toBe(0);
   });
 
+  it('rejects an ambiguous object carrying both message keys and a messages array', () => {
+    const input = JSON.stringify({ ...JSON.parse(CREATE), messages: [] });
+    const parsed = parseA2UISpec(input);
+    expect(parsed.messages).toEqual([]);
+    expect(parsed.issues).toEqual([
+      expect.objectContaining({ code: 'unexpected-envelope-key', messageIndex: 0 }),
+    ]);
+    expect(parsed.issues[0]!.message).toContain('messages');
+  });
+
   it('reports issues on invalid entries inside arrays and wrappers', () => {
     const arrayParsed = parseA2UISpec('[{"version":"1.0"},' + CREATE + ']');
     expect(arrayParsed.messages.length).toBe(1);

@@ -166,7 +166,12 @@ export function parseA2UISpec(input: string): ParsedSpec {
   }
   if (typeof parsed === 'object' && parsed !== null) {
     const candidate = parsed as Record<string, unknown>;
-    if (Array.isArray(candidate['messages'])) {
+    // A messages array marks the example wrapper only when the object is not
+    // also an envelope. Otherwise an envelope carrying both message keys and
+    // `messages` would be silently reduced to the wrapper's (possibly empty)
+    // message list instead of being rejected as an unexpected key.
+    const hasEnvelopeKey = MESSAGE_KEYS.some((key) => Object.hasOwn(candidate, key));
+    if (!hasEnvelopeKey && Array.isArray(candidate['messages'])) {
       return { messages: extractAll(candidate['messages'], issues), issues };
     }
     const single = extractMessage(parsed, 0);
