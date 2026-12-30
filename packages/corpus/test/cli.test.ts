@@ -625,6 +625,30 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(runCorpusCli(t.io, ROOTS, PATHS, VERSION, ['--version'])).toBe(0);
   });
 
+  it('rejects sparse args proxies before scanning index descriptors', () => {
+    const t = makeIo();
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(targetObject, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(targetObject, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: prop === '0' ? '--version' : 'x' };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => runCorpusCli(t.io, ROOTS, PATHS, VERSION, forged as unknown as string[])).toThrow(/must not be sparse/);
+    expect(reads).toBe(0);
+    expect(t.out).toEqual([]);
+  });
+
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();
