@@ -333,6 +333,29 @@ describe('audit attestation bundles', () => {
       reason: 'bad-format',
     });
 
+    const sparseTarget = new Array(20_000);
+    let sparseDescriptorCalls = 0;
+    const sparseAttestations = new Proxy(sparseTarget, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(target, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          sparseDescriptorCalls += 1;
+          return { value: validEntry, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const sparseCandidate = { ...signed, attestations: sparseAttestations };
+    expect(isAuditBundle(sparseCandidate)).toBe(false);
+    expect(sparseDescriptorCalls).toBe(0);
+    expect(verifyAuditBundle(sparseCandidate, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+
     const badDescriptorArray = new Proxy(signed.attestations, {
       getOwnPropertyDescriptor() {
         throw new Error('array descriptor boom');

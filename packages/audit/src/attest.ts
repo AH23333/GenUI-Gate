@@ -97,17 +97,20 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   } catch {
     return false;
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     return false;
   }
-  return true;
+  // Reject sparse arrays before the entry loop scans up to length indices.
+  return indexCount === length;
 }
 
 /** Runtime shape guard for attestation bundles arriving from untrusted JSON. */
