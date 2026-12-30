@@ -284,6 +284,40 @@ describe('buildTimeline', () => {
     expect(diffAt(clean, 0).added.length).toBeGreaterThan(0);
   });
 
+  it('rejects sparse history lengths instead of materializing placeholder entries', () => {
+    const sparse = new Array(100_000) as unknown as CommittedProposal[];
+    expect(buildTimeline(sparse)).toEqual({ entries: [], tampered: true });
+    expect(() => diffAt(sparse, 0)).toThrow(RangeError);
+  });
+
+  it('counts sparse huge trace arrays via own index keys without scanning length', () => {
+    const entries: unknown[] = new Array(1_000_000);
+    entries[999_999] = { action: 'block' };
+    let indexReads = 0;
+    const trace = new Proxy(entries, {
+      getOwnPropertyDescriptor(target, prop) {
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop)) indexReads += 1;
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    const timeline = buildTimeline([
+      {
+        id: 'p-sparse-trace',
+        zone: ZONE,
+        seq: 1,
+        committedSeq: 2,
+        verdict: 'pass',
+        irPrime: T1,
+        irPrimeHash: specHash(T1),
+        trace: trace as unknown as GateResult['trace'],
+        focusHint: null,
+      } as unknown as CommittedProposal,
+    ]);
+    expect(timeline.tampered).toBe(false);
+    expect(timeline.entries[0]!.flaggedTrace).toBe(1);
+    expect(indexReads).toBe(1);
+  });
+
   it('diff helpers read history arrays via descriptors without invoking index or length getters', () => {
     const history = commitAll([T1, T2]);
     let indexReads = 0;

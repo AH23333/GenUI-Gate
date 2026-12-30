@@ -165,19 +165,23 @@ function countTrace(rawTrace: unknown): { flagged: number; shadow: number } {
   } catch {
     return { flagged, shadow };
   }
+  const indexKeys: string[] = [];
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexKeys.push(key);
+        continue;
+      }
     }
     return { flagged, shadow };
   }
-  for (let i = 0; i < length; i++) {
+  for (const indexKey of indexKeys) {
     let entry: unknown;
     try {
-      const descriptor = Object.getOwnPropertyDescriptor(rawTrace as object, String(i));
-      // Accessor / sparse trace slots are ignored without running getters.
+      const descriptor = Object.getOwnPropertyDescriptor(rawTrace as object, indexKey);
+      // Accessor trace slots are ignored without running getters.
       if (descriptor === undefined || !('value' in descriptor)) continue;
       entry = descriptor.value;
     } catch {
@@ -225,14 +229,22 @@ function snapshotHistory(history: unknown): unknown[] | null {
   } catch {
     return null;
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
     }
     return null;
   }
+  // A committed history is a dense array of snapshots. Reject sparse arrays /
+  // proxies reporting a huge length with few entries before materializing one
+  // placeholder per hole (or scanning `length` slots in countTrace).
+  if (indexCount !== length) return null;
   const items: unknown[] = [];
   for (let i = 0; i < length; i++) {
     let item: unknown;
