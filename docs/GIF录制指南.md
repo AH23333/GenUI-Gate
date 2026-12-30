@@ -1,11 +1,11 @@
 # GIF 录制指南（README 演示动图）
 
-> 目标：README 顶部 demo GIF（约 15–20 秒），展示 `genui-audit` 一次 PASS + 一次 BLOCK 的完整终端会话。
-> 录制完成后：文件存为 `docs/demo.gif`，取消 README.md 中 `![genui-audit demo](docs/demo.gif)` 的注释，提交。
+> 目标：可选 demo GIF（约 15–20 秒），展示 `genui-audit` 一次 PASS + 一次 BLOCK 的完整终端会话；README 顶部当前已使用 `site/assets/hero.png`，无 GIF 占位注释。
+> 录制完成后：文件存为 `docs/demo.gif`，在 README.md 的 hero 图后插入 `![genui-audit demo](docs/demo.gif)` 并提交。
 
 ## 录制前检查
 
-- `pnpm test` 全绿（README 里承诺 188 测试，录制时数字须一致）
+- `pnpm test` 全绿（README 当前只标注 2000+ tests；具体测试基线以 `docs/交接文档.md` 为准）
 - 终端字体/配色清晰（建议 14pt+，深色背景，宽度 ~100 列）
 - 终端为 PowerShell 或 bash 均可，提示符干净（无长路径污染画面）
 
