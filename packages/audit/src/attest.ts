@@ -417,7 +417,8 @@ export function verifyBundleAgainstReport(
 }
 
 function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: AuditReport): AuditBundleCheck {
-  if (report.policy !== undefined && report.policy.policyHash !== bundle.policyHash) {
+  const reportPolicyHash = report.policy?.policyHash ?? null;
+  if (reportPolicyHash !== bundle.policyHash) {
     return { ok: false, reason: 'policy-mismatch', message: 'bundle policy hash does not match the audit report policy provenance' };
   }
   if (report.inputSha256 !== bundle.inputSha256) {

@@ -1132,6 +1132,12 @@ describe('KAN-210 policy provenance boundary', () => {
       ok: false,
       reason: 'policy-mismatch',
     });
+    // A policy-signed bundle must not verify against a re-run report that has
+    // no policy provenance at all (missing policy is a mismatch, not a pass).
+    expect(verifyBundleAgainstReport(derived, runAudit(PASSING_SPEC).report)).toMatchObject({
+      ok: false,
+      reason: 'policy-mismatch',
+    });
     const evaluatorWithoutMeta = buildAuditBundle(runAudit(PASSING_SPEC, { policy: (ir) => evaluatePolicy(compiled, ir) }), {
       gateVersion: 'v-test',
       privateKeyPem: pair.privateKeyPem,
