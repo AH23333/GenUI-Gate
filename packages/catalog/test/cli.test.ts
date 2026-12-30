@@ -262,6 +262,29 @@ describe('catalog CLI', () => {
     expect(runCatalogCli(['--help'], makeIo().io, '0.1.0')).toBe(0);
   });
 
+  it('rejects sparse argv proxies before scanning index descriptors', () => {
+    const { io } = makeIo();
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: prop === '0' ? '--version' : 'x' };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => runCatalogCli(forged as unknown as string[], io, '0.1.0')).toThrow(/argv must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('reads argv and io via own descriptors without running getters', () => {
     let reads = 0;
     const { io } = makeIo();
