@@ -61,10 +61,12 @@ const BUILTIN_POLICIES: Record<Exclude<PolicyPresetId, 'none'>, PolicyDocument> 
 /**
  * Run the gate over `rawInput` under a builtin preset.
  *
- * Builtin policy packs run in shadow mode exactly like the CLI `--policy`
- * presets: hits are recorded into the report, the verdict never changes
- * (v2 §7.3). Builtin documents compile by construction (locked by the
- * policy package tests) - no fail-closed path is needed here.
+ * Builtin policy packs are shadow-first exactly like the CLI `--policy`
+ * presets: annotation-dependent hits are recorded into the report without
+ * changing the verdict, while the a11y pack's four structural-contradiction
+ * rules enforce and can block (v2 §7.3). Builtin documents compile by
+ * construction (locked by the policy package tests) - no fail-closed path is
+ * needed here.
  */
 function auditWithPreset(rawInput: string, preset: PolicyPresetId): AuditReport {
   assertPreset(preset);

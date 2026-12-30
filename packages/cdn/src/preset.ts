@@ -12,9 +12,11 @@ import type { PolicyDocument } from '@genui/policy';
 /**
  * Preset convenience for the CDN bundle: one call, builtin policy pack.
  * Mirrors the CLI `--policy` presets and the playground's private
- * `auditWithPreset` (shadow hits recorded, verdict semantics unchanged,
- * v2 §7.3). Builtin documents compile by construction (locked by the
- * policy package tests) - no fail-closed path is needed here.
+ * `auditWithPreset` (shadow-first: annotation-dependent hits are recorded
+ * without changing the verdict, and the a11y pack's four structural-
+ * contradiction rules enforce and can block, v2 §7.3). Builtin documents
+ * compile by construction (locked by the policy package tests) - no
+ * fail-closed path is needed here.
  */
 
 export type CdnPresetId = 'none' | 'a11y' | 'security' | 'dark-pattern';
