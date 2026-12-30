@@ -738,6 +738,33 @@ describe('corpus loader descriptor boundaries', () => {
     expect(loadCorpus(base, FAKE_ROOTS)).toHaveLength(2);
   });
 
+  it('rejects sparse io.list proxies before scanning index descriptors', () => {
+    const base = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: `skip-${prop}.txt` };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    const hostileIo: CorpusIo = {
+      ...base,
+      list: () => forged as unknown as string[],
+    };
+    expect(() => loadCorpus(hostileIo, FAKE_ROOTS)).toThrow(/must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('validates io.list results via own descriptors without running getters', () => {
     const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
     let reads = 0;
