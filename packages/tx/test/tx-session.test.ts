@@ -739,6 +739,28 @@ describe('TxSession.stageBatch（切片 3：all-or-nothing）', () => {
     expect(session.getStaged()).toBeNull();
   });
 
+  it('stageBatch rejects sparse action arrays without scanning every index', () => {
+    const session = new TxSession();
+    const target = new Array(1_000_000);
+    let descriptorCalls = 0;
+    const sparse = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return undefined;
+        }
+        return Reflect.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    expect(() => session.stageBatch(sparse as unknown as TxAction[])).toThrow(/must not be sparse/);
+    expect(descriptorCalls).toBe(0);
+    expect(session.getLedger().length).toBe(0);
+  });
+
   it('stageBatch rejects action arrays carrying extra named or symbol properties', () => {
     const session = new TxSession();
     for (const enumerable of [true, false]) {

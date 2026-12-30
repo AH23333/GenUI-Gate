@@ -390,15 +390,22 @@ function snapshotActionList(actions: unknown): TxAction[] {
   } catch {
     throw new RangeError('stageBatch actions are not readable');
   }
+  let indexCount = 0;
   for (const key of ownKeys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
     }
     throw new RangeError('stageBatch actions must not carry extra properties');
   }
   if (length === 0) throw new RangeError('stageBatch requires at least one action');
+  if (indexCount !== length) {
+    throw new RangeError('stageBatch actions must not be sparse');
+  }
   const list: TxAction[] = [];
   for (let i = 0; i < length; i++) {
     let descriptor: PropertyDescriptor | undefined;
@@ -408,8 +415,7 @@ function snapshotActionList(actions: unknown): TxAction[] {
       throw new RangeError(`stageBatch actions[${i}] could not be read`);
     }
     if (descriptor === undefined) {
-      list.push(undefined as unknown as TxAction);
-      continue;
+      throw new RangeError(`stageBatch actions[${i}] must be an own data property`);
     }
     if (!('value' in descriptor)) {
       throw new RangeError(`stageBatch actions[${i}] must be a data property`);
