@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { inspectLedger } from '../../tx/src/index';
 import { TxLedger } from '../../tx/src/index';
 import { LEDGER_TOOL_NAME, TOOL_NAME, type McpServerDeps } from '../src/server';
-import { serveStdio } from '../src/stdio';
+import { mcpLineByteLimitForSpecBytes, serveStdio } from '../src/stdio';
 import type { AuditReport } from '../../audit/src/types';
 import type { JsonRpcSuccessResponse } from '../src/types';
 
@@ -119,6 +119,54 @@ describe('serveStdio (in-process streams)', () => {
     expect(responses).toHaveLength(1);
     expect(responses[0]!.id).toBe(1);
     expect(JSON.stringify(responses[0]!.result)).toContain(TOOL_NAME);
+  });
+
+  it('rejects an oversized line without JSON.parse and keeps framing after it', async () => {
+    const deps: McpServerDeps = { ...stubDeps, maxSpecBytes: 64 };
+    const maxLineBytes = mcpLineByteLimitForSpecBytes(64);
+    const raw = await runStream(
+      [
+        'x'.repeat(maxLineBytes + 1),
+        '{"jsonrpc":"2.0","id":7,"method":"ping"}',
+      ],
+      deps,
+    );
+    const responses = parseLines(raw);
+    expect(responses).toHaveLength(2);
+    expect(responses[0]).toMatchObject({
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32600,
+        message: `Invalid Request: line exceeds ${maxLineBytes} byte limit`,
+        data: { ganpCode: 'oversize' },
+      },
+    });
+    expect(responses[1]).toMatchObject({ jsonrpc: '2.0', id: 7, result: {} });
+  });
+
+  it('emits one oversize error for a multi-chunk giant line and resynchronizes at newline', async () => {
+    const deps: McpServerDeps = { ...stubDeps, maxSpecBytes: 64 };
+    const maxLineBytes = mcpLineByteLimitForSpecBytes(64);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let collected = '';
+    output.on('data', (chunk: Buffer) => {
+      collected += chunk.toString('utf8');
+    });
+    serveStdio(deps, input, output);
+    const half = Math.floor(maxLineBytes / 2);
+    input.write('y'.repeat(half));
+    input.write('y'.repeat(half + 10));
+    input.write('n'.repeat(100));
+    input.write('\n');
+    input.write('{"jsonrpc":"2.0","id":8,"method":"ping"}\n');
+    input.end();
+    await new Promise((resolve) => setImmediate(resolve));
+    const responses = parseLines(collected);
+    expect(responses).toHaveLength(2);
+    expect(responses[0]).toMatchObject({ id: null, error: { code: -32600 } });
+    expect(responses[1]).toMatchObject({ id: 8, result: {} });
   });
 });
 

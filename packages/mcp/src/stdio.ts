@@ -1,21 +1,110 @@
-import { createInterface } from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 import { handleMcpLine, type McpServerDeps } from './server';
 import type { JsonRpcResponse } from './types';
+
+const LINE_BYTE_OVERHEAD = 64 * 1024;
+const JSON_STRING_ESCAPE_FACTOR = 6;
+
+/**
+ * Upper bound for one newline-delimited JSON-RPC frame. A spec up to
+ * maxSpecBytes can expand by up to 6x when JSON-escaped (e.g. \u00XX), plus a
+ * fixed allowance for the JSON-RPC envelope and other string arguments.
+ */
+export function mcpLineByteLimitForSpecBytes(maxSpecBytes: number): number {
+  return maxSpecBytes * JSON_STRING_ESCAPE_FACTOR + LINE_BYTE_OVERHEAD;
+}
 
 /**
  * Stdio transport: newline-delimited JSON-RPC in, one JSON response line out
  * per reply-worthy message. Notifications and blank lines produce no output.
+ * Oversized frames are dropped without invoking JSON.parse and answered once
+ * with an invalid-request error; the stream then resynchronizes at the next
+ * newline so a hostile client cannot grow an unbounded line buffer.
  */
 export function serveStdio(
   deps: McpServerDeps,
   input: NodeJS.ReadableStream,
   output: NodeJS.WritableStream,
 ): void {
-  const lines = createInterface({ input, crlfDelay: Infinity });
-  lines.on('line', (line: string) => {
-    const response: JsonRpcResponse | undefined = handleMcpLine(line, deps);
-    if (response !== undefined) {
-      output.write(`${JSON.stringify(response)}\n`);
+  const maxLineBytes = mcpLineByteLimitForSpecBytes(deps.maxSpecBytes);
+  const decoder = new StringDecoder('utf8');
+  let current = '';
+  let currentBytes = 0;
+  let discarding = false;
+
+  const writeResponse = (response: JsonRpcResponse): void => {
+    output.write(`${JSON.stringify(response)}\n`);
+  };
+  const writeTooLarge = (): void => {
+    writeResponse({
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32600,
+        message: `Invalid Request: line exceeds ${maxLineBytes} byte limit`,
+        data: { ganpCode: 'oversize' },
+      },
+    });
+  };
+  const resetLine = (): void => {
+    current = '';
+    currentBytes = 0;
+  };
+  const emitLine = (line: string): void => {
+    const normalized = line.endsWith('\r') ? line.slice(0, -1) : line;
+    const response: JsonRpcResponse | undefined = handleMcpLine(normalized, deps);
+    if (response !== undefined) writeResponse(response);
+  };
+  const processText = (text: string): void => {
+    let start = 0;
+    while (start < text.length) {
+      const newline = text.indexOf('\n', start);
+      if (newline === -1) {
+        const segment = text.slice(start);
+        if (discarding) return;
+        const bytes = Buffer.byteLength(segment, 'utf8');
+        if (currentBytes + bytes > maxLineBytes) {
+          resetLine();
+          discarding = true;
+          writeTooLarge();
+          return;
+        }
+        current += segment;
+        currentBytes += bytes;
+        return;
+      }
+      const segment = text.slice(start, newline);
+      if (discarding) {
+        resetLine();
+        discarding = false;
+      } else {
+        const bytes = Buffer.byteLength(segment, 'utf8');
+        if (currentBytes + bytes > maxLineBytes) {
+          resetLine();
+          writeTooLarge();
+        } else {
+          current += segment;
+          emitLine(current);
+          resetLine();
+        }
+      }
+      start = newline + 1;
+    }
+  };
+
+  input.on('data', (chunk: Buffer | string) => {
+    const text =
+      typeof chunk === 'string'
+        ? chunk
+        : decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+    processText(text);
+  });
+  input.on('end', () => {
+    const tail = decoder.end();
+    if (tail.length > 0) processText(tail);
+    if (!discarding && current.length > 0) {
+      emitLine(current);
+      resetLine();
     }
   });
 }
