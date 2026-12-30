@@ -167,6 +167,30 @@ describe('corpus manifest', () => {
     expect(buildManifest([structuredClone(base)])).toBeDefined();
   });
 
+  it('rejects sparse specimen proxies before scanning index descriptors', () => {
+    const base = structuredClone(specimens[0]!);
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: base };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => buildManifest(forged as unknown as CorpusSpecimen[])).toThrow(/must not be sparse/);
+    expect(() => buildSite(forged as unknown as CorpusSpecimen[])).toThrow(/must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('reads manifest specimen fields via own data descriptors without running getters', () => {
     const base = structuredClone(specimens[0]!);
     let reads = 0;
