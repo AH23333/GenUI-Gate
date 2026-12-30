@@ -728,6 +728,26 @@ function encodeBundleJson(
       ) {
         return null;
       }
+      let ownKeys: (string | symbol)[];
+      try {
+        ownKeys = Reflect.ownKeys(value);
+      } catch {
+        return null;
+      }
+      let indexCount = 0;
+      for (const key of ownKeys) {
+        if (key === 'length' || typeof key !== 'string') continue;
+        const index = Number(key);
+        if (
+          Number.isSafeInteger(index) &&
+          index >= 0 &&
+          index < lengthDescriptor.value &&
+          String(index) === key
+        ) {
+          indexCount += 1;
+        }
+      }
+      if (indexCount !== lengthDescriptor.value) return null;
       const parts: string[] = [];
       for (let i = 0; i < lengthDescriptor.value; i++) {
         let descriptor: PropertyDescriptor | undefined;
@@ -736,10 +756,7 @@ function encodeBundleJson(
         } catch {
           return null;
         }
-        if (descriptor === undefined) {
-          parts.push('null');
-          continue;
-        }
+        if (descriptor === undefined) return null;
         if (!('value' in descriptor)) return null;
         const encoded = encodeBundleJson(descriptor.value, stack, depth + 1);
         if (encoded === null) return null;

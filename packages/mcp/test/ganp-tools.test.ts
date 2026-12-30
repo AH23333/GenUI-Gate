@@ -484,6 +484,40 @@ describe('GANP verify (genui_verify)', () => {
     }
   });
 
+  it('rejects sparse bundle arrays without scanning or materializing their declared length', () => {
+    const target = new Array(1_000_000);
+    let descriptorCalls = 0;
+    const sparse = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return undefined;
+        }
+        return Reflect.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    const res = handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: VERIFY_TOOL_NAME,
+          arguments: { bundle: { x: sparse }, publicKey: keyPair.publicKeyPem },
+        },
+      },
+      deps,
+    );
+    const error = expectError(res);
+    expect(error.error.code).toBe(-32602);
+    expect(error.error.message).toContain('bundle could not be serialized as JSON');
+    expect(descriptorCalls).toBe(0);
+  });
+
   it('ignores hidden non-enumerable toJSON getters on object bundles', () => {
     const invoke = (bundleArg: Record<string, unknown>): Record<string, unknown> => {
       const response = handleMcpMessage(
