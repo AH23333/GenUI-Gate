@@ -65,7 +65,7 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
-/** Sanitizes terminal output at the IO choke point, preserving only newlines (PIT-008). */
+/** Sanitizes terminal output at the IO choke point, preserving only newlines for layout (PIT-008). Dynamic fields must be safeText-wrapped before interpolation so embedded newlines cannot forge lines. */
 function safeTerminalOutput(value: string): string {
   return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
 }
@@ -262,7 +262,7 @@ export function runCorpusCli(
     return 0;
   }
   if (mode === '--version') {
-    safeIo.stdout(`${version}\n`);
+    safeIo.stdout(`${safeText(version)}\n`);
     return 0;
   }
   if (!(MODES as readonly string[]).includes(mode)) {
@@ -317,11 +317,11 @@ function runValidate(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpeci
   try {
     actual = io.read(paths.manifestPath);
   } catch {
-    io.stderr(`corpus: manifest missing at ${paths.manifestPath} - run "pnpm corpus build" to create it\n`);
+    io.stderr(`corpus: manifest missing at ${safeText(paths.manifestPath)} - run "pnpm corpus build" to create it\n`);
     return 1;
   }
   if (actual !== expected) {
-    io.stderr(`corpus: manifest drift at ${paths.manifestPath} - run "pnpm corpus build" to refresh it\n`);
+    io.stderr(`corpus: manifest drift at ${safeText(paths.manifestPath)} - run "pnpm corpus build" to refresh it\n`);
     return 1;
   }
   io.stdout(`OK: manifest matches the loaded corpus (${specimens.length} specimen(s))\n`);
@@ -335,7 +335,7 @@ function runBuild(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpecimen
     for (const file of files) {
       io.write(`${paths.distDir}/${file.path}`, file.content);
     }
-    io.stdout(`${specimens.length} specimen(s) -> manifest.json + ${files.length} site file(s) under ${paths.distDir}\n`);
+    io.stdout(`${specimens.length} specimen(s) -> manifest.json + ${files.length} site file(s) under ${safeText(paths.distDir)}\n`);
     return 0;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

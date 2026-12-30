@@ -568,17 +568,17 @@ describe('corpus CLI control-character sanitization', () => {
 
   it('sanitizes every stdout/stderr write path at the IO choke point (PIT-008)', () => {
     const t = makeIo();
-    expect(runCorpusCli(t.io, ROOTS, PATHS, '1.0\t\u001b[31m\u009b2J', ['--version'])).toBe(0);
-    expect(t.out.join('')).toBe('1.0[31m2J\n');
+    expect(runCorpusCli(t.io, ROOTS, PATHS, '1.0\t\u001b[31m\u009b2J\nFORGED', ['--version'])).toBe(0);
+    expect(t.out.join('')).toBe('1.0[31m2JFORGED\n');
 
     const missing = makeIo();
     const paths: CliPaths = {
-      manifestPath: 'manifest\t\u001b[31m\u009b2J.json',
+      manifestPath: 'manifest\t\u001b[31m\u009b2J\nFORGED.json',
       distDir: 'dist',
     };
     expect(runCorpusCli(missing.io, ROOTS, paths, VERSION, ['validate'])).toBe(1);
     expect(missing.err.join('')).toBe(
-      'corpus: manifest missing at manifest[31m2J.json - run "pnpm corpus build" to create it\n',
+      'corpus: manifest missing at manifest[31m2JFORGED.json - run "pnpm corpus build" to create it\n',
     );
   });
 });

@@ -148,10 +148,10 @@ type LoadedPolicy = { ok: true; policy: PolicyEvaluator; meta: PolicyMeta } | { 
 function inputSizeError(io: CliIo, path: string, label: string): string | undefined {
   const bytes = io.size(path);
   if (!Number.isSafeInteger(bytes) || bytes < 0) {
-    return `${label} "${path}" has an invalid size (expected a non-negative safe integer)`;
+    return `${label} "${safeText(path)}" has an invalid size (expected a non-negative safe integer)`;
   }
   if (bytes > MAX_INPUT_BYTES) {
-    return `${label} "${path}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes`;
+    return `${label} "${safeText(path)}" is ${bytes} bytes, exceeding the input limit of ${MAX_INPUT_BYTES} bytes`;
   }
   return undefined;
 }
@@ -176,14 +176,14 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
       if (tooLarge !== undefined) return { ok: false, error: tooLarge };
       raw = io.read(value);
     } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      return { ok: false, error: `cannot read policy file "${value}"${detail}` };
+      const detail = errorDetail(error);
+      return { ok: false, error: `cannot read policy file "${safeText(value)}"${detail}` };
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(stripBom(raw));
     } catch {
-      return { ok: false, error: `policy file "${value}" is not valid JSON` };
+      return { ok: false, error: `policy file "${safeText(value)}" is not valid JSON` };
     }
     // Boundary cast: compilePolicy validates the closed field set and rejects
     // anything malformed (PolicyCompileError carries every issue).
@@ -198,7 +198,7 @@ function loadPolicy(value: string, io: CliIo): LoadedPolicy {
     };
   } catch (error) {
     if (error instanceof PolicyCompileError) {
-      return { ok: false, error: `invalid policy document: ${error.message}` };
+      return { ok: false, error: `invalid policy document: ${safeText(error.message)}` };
     }
     throw error;
   }
@@ -414,7 +414,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         return 1;
       }
       if (!claimOption(seenValueOptions, arg)) {
-        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
+        io.stderr(`genui-audit: duplicate option "${safeText(arg)}"\n\n${USAGE}`);
         return 1;
       }
       i += 1;
@@ -426,7 +426,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         return 1;
       }
       if (!claimOption(seenValueOptions, arg)) {
-        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
+        io.stderr(`genui-audit: duplicate option "${safeText(arg)}"\n\n${USAGE}`);
         return 1;
       }
       i += 1;
@@ -438,7 +438,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         return 1;
       }
       if (!claimOption(seenValueOptions, arg)) {
-        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
+        io.stderr(`genui-audit: duplicate option "${safeText(arg)}"\n\n${USAGE}`);
         return 1;
       }
       i += 1;
@@ -447,7 +447,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       io.stdout(USAGE);
       return 0;
     } else if (arg === '--version') {
-      io.stdout(`${version}\n`);
+      io.stdout(`${safeText(version)}\n`);
       return 0;
     } else if (arg === '--policy') {
       const value = optionValue(argv, i);
@@ -456,19 +456,19 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         return 1;
       }
       if (!claimOption(seenValueOptions, arg)) {
-        io.stderr(`genui-audit: duplicate option "${arg}"\n\n${USAGE}`);
+        io.stderr(`genui-audit: duplicate option "${safeText(arg)}"\n\n${USAGE}`);
         return 1;
       }
       i += 1;
       const loaded = loadPolicy(value, io);
       if (!loaded.ok) {
-        io.stderr(`genui-audit: ${loaded.error}\n`);
+        io.stderr(`genui-audit: ${safeText(loaded.error)}\n`);
         return 1;
       }
       policy = loaded.policy;
       policyMeta = loaded.meta;
     } else if (arg.startsWith('-')) {
-      io.stderr(`genui-audit: unknown option "${arg}"\n\n${USAGE}`);
+      io.stderr(`genui-audit: unknown option "${safeText(arg)}"\n\n${USAGE}`);
       return 1;
     } else {
       files.push(arg);
@@ -500,8 +500,8 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     }
     raw = io.read(file);
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit: cannot read file "${file}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit: cannot read file "${safeText(file)}"${detail}\n`);
     return 1;
   }
   const run = runAudit(raw, policy !== undefined ? { policy, policyMeta } : {});
@@ -517,8 +517,8 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       }
       privateKeyPem = io.read(attestKeyPath);
     } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit: cannot read signing key "${attestKeyPath}"${detail}\n`);
+      const detail = errorDetail(error);
+      io.stderr(`genui-audit: cannot read signing key "${safeText(attestKeyPath)}"${detail}\n`);
       return 1;
     }
     let bundle: AuditAttestationBundle | undefined;
@@ -529,12 +529,12 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         ...(policyMeta !== undefined ? { policyHash: policyMeta.policyHash } : {}),
       });
     } catch (error) {
-      const detail = error instanceof Error ? `: ${safeText(error.message)}` : '';
+      const detail = errorDetail(error);
       if (error instanceof AuditBundleUnavailableError) {
         // Keep emitting the blocked audit report; a partial bundle is never written.
         io.stderr(`genui-audit: cannot create attestation bundle${detail}\n`);
       } else {
-        io.stderr(`genui-audit: cannot sign with key "${attestKeyPath}"${detail}\n`);
+        io.stderr(`genui-audit: cannot sign with key "${safeText(attestKeyPath)}"${detail}\n`);
         return 1;
       }
     }
@@ -542,8 +542,8 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       try {
         io.write(attestOutPath, `${JSON.stringify(bundle, null, 2)}\n`);
       } catch (error) {
-        const detail = error instanceof Error ? `: ${error.message}` : '';
-        io.stderr(`genui-audit: cannot write attestation bundle to "${attestOutPath}"${detail}\n`);
+        const detail = errorDetail(error);
+        io.stderr(`genui-audit: cannot write attestation bundle to "${safeText(attestOutPath)}"${detail}\n`);
         return 1;
       }
     }
@@ -552,8 +552,8 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     try {
       io.write(htmlPath, renderHtml(report));
     } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit: cannot write HTML report to "${htmlPath}"${detail}\n`);
+      const detail = errorDetail(error);
+      io.stderr(`genui-audit: cannot write HTML report to "${safeText(htmlPath)}"${detail}\n`);
       return 1;
     }
   }
@@ -577,7 +577,7 @@ function runKeygen(argv: string[], io: CliIo): number {
       return 0;
     }
     if (arg.startsWith('-')) {
-      io.stderr(`genui-audit keygen: unknown option "${arg}"\n\n${KEYGEN_USAGE}`);
+      io.stderr(`genui-audit keygen: unknown option "${safeText(arg)}"\n\n${KEYGEN_USAGE}`);
       return 1;
     }
     if (dirSet) {
@@ -595,16 +595,16 @@ function runKeygen(argv: string[], io: CliIo): number {
     signingExists = io.exists?.(signingPath) === true;
     verifyingExists = io.exists?.(verifyingPath) === true;
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit keygen: cannot inspect key files in "${dir}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit keygen: cannot inspect key files in "${safeText(dir)}"${detail}\n`);
     return 1;
   }
   if (signingExists) {
-    io.stderr(`genui-audit keygen: "${signingPath}" already exists - refusing to overwrite a signing key\n`);
+    io.stderr(`genui-audit keygen: "${safeText(signingPath)}" already exists - refusing to overwrite a signing key\n`);
     return 1;
   }
   if (verifyingExists) {
-    io.stderr(`genui-audit keygen: "${verifyingPath}" already exists - refusing to overwrite a verifying key\n`);
+    io.stderr(`genui-audit keygen: "${safeText(verifyingPath)}" already exists - refusing to overwrite a verifying key\n`);
     return 1;
   }
   if (io.writeExclusive === undefined) {
@@ -629,12 +629,12 @@ function runKeygen(argv: string[], io: CliIo): number {
         // Preserve the original write error; the stale signing key is reported below.
       }
     }
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit keygen: cannot write key files into "${dir}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit keygen: cannot write key files into "${safeText(dir)}"${detail}\n`);
     return 1;
   }
-  io.stdout(`wrote signing key: ${signingPath} (the signing capability - keep it secret)\n`);
-  io.stdout(`wrote verifying key: ${verifyingPath} (distribute to consumers)\n`);
+  io.stdout(`wrote signing key: ${safeText(signingPath)} (the signing capability - keep it secret)\n`);
+  io.stdout(`wrote verifying key: ${safeText(verifyingPath)} (distribute to consumers)\n`);
   io.stdout(`verifying key fingerprint: sha256:${sha256Hex(pair.publicKeyPem)}\n`);
   return 0;
 }
@@ -644,9 +644,15 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
+/** Sanitized `: <message>` suffix for caller-facing errors (PIT-008 newline/control stripping). */
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? `: ${safeText(error.message)}` : '';
+}
+
 /**
  * PIT-008 choke point for whole terminal messages: strip all C0/C1/DEL but
- * keep only line feeds for layout (individual interpolated fields may be untrusted).
+ * keep only line feeds for layout. Dynamic fields must be safeText-wrapped
+ * before interpolation so embedded newlines cannot forge lines.
  */
 function safeTerminalOutput(value: string): string {
   return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
@@ -675,11 +681,11 @@ function runVerify(argv: string[], io: CliIo): number {
     if (arg === '--key' || arg === '--spec' || arg === '--policy') {
       const value = optionValue(argv, i);
       if (value === undefined) {
-        io.stderr(`genui-audit verify: ${arg} requires a value\n\n${VERIFY_USAGE}`);
+        io.stderr(`genui-audit verify: ${safeText(arg)} requires a value\n\n${VERIFY_USAGE}`);
         return 1;
       }
       if (!claimOption(seenValueOptions, arg)) {
-        io.stderr(`genui-audit verify: duplicate option "${arg}"\n\n${VERIFY_USAGE}`);
+        io.stderr(`genui-audit verify: duplicate option "${safeText(arg)}"\n\n${VERIFY_USAGE}`);
         return 1;
       }
       i += 1;
@@ -690,7 +696,7 @@ function runVerify(argv: string[], io: CliIo): number {
       } else {
         const loaded = loadPolicy(value, io);
         if (!loaded.ok) {
-          io.stderr(`genui-audit: ${loaded.error}\n`);
+          io.stderr(`genui-audit: ${safeText(loaded.error)}\n`);
           return 1;
         }
         policy = loaded.policy;
@@ -700,7 +706,7 @@ function runVerify(argv: string[], io: CliIo): number {
       io.stdout(VERIFY_USAGE);
       return 0;
     } else if (arg.startsWith('-')) {
-      io.stderr(`genui-audit verify: unknown option "${arg}"\n\n${VERIFY_USAGE}`);
+      io.stderr(`genui-audit verify: unknown option "${safeText(arg)}"\n\n${VERIFY_USAGE}`);
       return 1;
     } else {
       files.push(arg);
@@ -724,8 +730,8 @@ function runVerify(argv: string[], io: CliIo): number {
     }
     publicKeyPem = io.read(keyPath);
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit verify: cannot read public key "${keyPath}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit verify: cannot read public key "${safeText(keyPath)}"${detail}\n`);
     return 1;
   }
   let bundleText: string;
@@ -737,8 +743,8 @@ function runVerify(argv: string[], io: CliIo): number {
     }
     bundleText = io.read(bundlePath);
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit verify: cannot read bundle "${bundlePath}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit verify: cannot read bundle "${safeText(bundlePath)}"${detail}\n`);
     return 1;
   }
   let parsedBundle: unknown;
@@ -758,8 +764,8 @@ function runVerify(argv: string[], io: CliIo): number {
       }
       rawSpec = io.read(specPath);
     } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit verify: cannot read spec "${specPath}"${detail}\n`);
+      const detail = errorDetail(error);
+      io.stderr(`genui-audit verify: cannot read spec "${safeText(specPath)}"${detail}\n`);
       return 1;
     }
   }
@@ -774,8 +780,8 @@ function runVerify(argv: string[], io: CliIo): number {
   } catch (error) {
     // verifyAttestation/verifyAuditBundle throw RangeError only for an
     // unparseable public key — a caller-side problem, not an artifact problem.
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit verify: cannot use public key "${keyPath}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit verify: cannot use public key "${safeText(keyPath)}"${detail}\n`);
     return 1;
   }
   if (!check.ok) {
@@ -826,8 +832,8 @@ function readRequiredFile(io: CliIo, label: string, path: string, _usage: string
     }
     return { ok: true, text: io.read(path) };
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`genui-audit ledger: cannot read ${label} "${path}"${detail}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`genui-audit ledger: cannot read ${safeText(label)} "${safeText(path)}"${detail}\n`);
     return { ok: false, code: 1 };
   }
 }
@@ -851,11 +857,11 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
     if (arg === '--key' || arg === '--anchor' || arg === '--sign' || arg === '--anchor-out') {
       const value = optionValue(argv, i);
       if (value === undefined) {
-        io.stderr(`genui-audit ledger: ${arg} requires a value\n\n${LEDGER_USAGE}`);
+        io.stderr(`genui-audit ledger: ${safeText(arg)} requires a value\n\n${LEDGER_USAGE}`);
         return 1;
       }
       if (!claimOption(seenValueOptions, arg)) {
-        io.stderr(`genui-audit ledger: duplicate option "${arg}"\n\n${LEDGER_USAGE}`);
+        io.stderr(`genui-audit ledger: duplicate option "${safeText(arg)}"\n\n${LEDGER_USAGE}`);
         return 1;
       }
       i += 1;
@@ -867,7 +873,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
       io.stdout(LEDGER_USAGE);
       return 0;
     } else if (arg.startsWith('-')) {
-      io.stderr(`genui-audit ledger: unknown option "${arg}"\n\n${LEDGER_USAGE}`);
+      io.stderr(`genui-audit ledger: unknown option "${safeText(arg)}"\n\n${LEDGER_USAGE}`);
       return 1;
     } else {
       files.push(arg);
@@ -901,7 +907,7 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
   }
   const inspection = inspectLedger(parsedLedger);
   if (inspection.status === 'shape-error') {
-    io.stderr(`genui-audit ledger: verification failed: ${inspection.message}\n`);
+    io.stderr(`genui-audit ledger: verification failed: ${safeText(inspection.message)}\n`);
     return 2;
   }
   if (inspection.status === 'chain-broken') {
@@ -936,18 +942,18 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
     } catch (error) {
       // signLedgerAnchor throws RangeError only for an unparseable signing
       // key — a caller-side problem, not an artifact problem.
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit ledger: cannot sign with key "${signKeyPath}"${detail}\n`);
+      const detail = errorDetail(error);
+      io.stderr(`genui-audit ledger: cannot sign with key "${safeText(signKeyPath)}"${detail}\n`);
       return 1;
     }
     try {
       io.write(anchorOutPath, `${JSON.stringify(signedAnchor, null, 2)}\n`);
     } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit ledger: cannot write anchor to "${anchorOutPath}"${detail}\n`);
+      const detail = errorDetail(error);
+      io.stderr(`genui-audit ledger: cannot write anchor to "${safeText(anchorOutPath)}"${detail}\n`);
       return 1;
     }
-    io.stdout(`anchor written to "${anchorOutPath}": ${inspection.entryCount} ${inspection.entryCount === 1 ? 'entry' : 'entries'}, gate ${version} (ed25519)\n`);
+    io.stdout(`anchor written to "${safeText(anchorOutPath)}": ${inspection.entryCount} ${inspection.entryCount === 1 ? 'entry' : 'entries'}, gate ${safeText(version)} (ed25519)\n`);
     return 0;
   }
   if (keyPath !== undefined && anchorPath !== undefined) {
@@ -971,8 +977,8 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
     } catch (error) {
       // verifyLedgerAnchor throws RangeError only for an unparseable public
       // key — a caller-side problem, not an artifact problem.
-      const detail = error instanceof Error ? `: ${error.message}` : '';
-      io.stderr(`genui-audit ledger: cannot use public key "${keyPath}"${detail}\n`);
+      const detail = errorDetail(error);
+      io.stderr(`genui-audit ledger: cannot use public key "${safeText(keyPath)}"${detail}\n`);
       return 1;
     }
     if (!check.ok) {

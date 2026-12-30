@@ -31,7 +31,7 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
-/** Sanitizes terminal output at the IO choke point, preserving only newlines (PIT-008). */
+/** Sanitizes terminal output at the IO choke point, preserving only newlines for layout (PIT-008). Dynamic fields must be safeText-wrapped before interpolation so embedded newlines cannot forge lines. */
 function safeTerminalOutput(value: string): string {
   return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
 }
@@ -185,7 +185,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         safeIo.stdout(USAGE);
         return 0;
       case '--version':
-        safeIo.stdout(`${version}\n`);
+        safeIo.stdout(`${safeText(version)}\n`);
         return 0;
       case '--json':
         json = true;

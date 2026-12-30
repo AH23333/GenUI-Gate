@@ -115,20 +115,26 @@ describe('runCli (pure core)', () => {
 
   it('strips C0/C1 control characters from all CLI output while keeping layout newlines (PIT-008)', () => {
     const io = new RecordingIo();
-    expect(runCli(['--evil\t\u001b[2J\u001b[31mPWN\u009bX'], io, 'v-test')).toBe(1);
-    expect(io.err[0]).toContain('unknown option "--evil[2J[31mPWNX"');
+    expect(runCli(['--evil\t\u001b[2J\u001b[31mPWN\u009bX\nOverall: PASS'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('unknown option "--evil[2J[31mPWNXOverall: PASS"');
     expect(io.err.join('')).not.toContain('\u001b');
     expect(io.err.join('')).not.toContain('\u009b');
     expect(io.err.join('')).not.toContain('\t');
+    expect(io.err.join('')).not.toContain('\nOverall: PASS');
     expect(io.err.join('')).toContain('\n');
+
+    const versionIo = new RecordingIo();
+    expect(runCli(['--version'], versionIo, '9.9.9\nFORGED')).toBe(0);
+    expect(versionIo.out).toEqual(['9.9.9FORGED\n']);
 
     const fileIo = new RecordingIo();
     fileIo.sizeImpl = () => {
-      throw new Error('stat boom');
+      throw new Error('stat boom\nFORGED');
     };
-    expect(runCli(['bad\u001b[31mX'], fileIo, 'v-test')).toBe(1);
-    expect(fileIo.err[0]).toContain('cannot read file "bad[31mX"');
+    expect(runCli(['bad\u001b[31mX\nForged'], fileIo, 'v-test')).toBe(1);
+    expect(fileIo.err[0]).toContain('cannot read file "bad[31mXForged": stat boomFORGED');
     expect(fileIo.err.join('')).not.toContain('\u001b');
+    expect(fileIo.err.join('')).not.toContain('\nForged');
   });
 
   it('rejects duplicate value options instead of silently overriding them', () => {

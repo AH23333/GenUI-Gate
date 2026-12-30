@@ -49,7 +49,7 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
-/** Sanitizes terminal output at the IO choke point, preserving only newlines (PIT-008). */
+/** Sanitizes terminal output at the IO choke point, preserving only newlines for layout (PIT-008). Dynamic fields must be safeText-wrapped before interpolation so embedded newlines cannot forge lines. */
 function safeTerminalOutput(value: string): string {
   return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
 }
@@ -67,7 +67,7 @@ function runList(io: CliIo, tasks: readonly BenchTask[]): number {
   lines.push(`${'-'.repeat(36)}${'-'.repeat(13)}${'-'.repeat(7)}${'-'.repeat(20)}`);
   for (const task of tasks) {
     lines.push(
-      `${task.id.padEnd(36)}${task.category.padEnd(13)}${task.expectedVerdict.padEnd(9)}${task.expectedRuleIds.join(',')}`,
+      `${safeText(task.id).padEnd(36)}${safeText(task.category).padEnd(13)}${safeText(task.expectedVerdict).padEnd(9)}${task.expectedRuleIds.map(safeText).join(',')}`,
     );
   }
   lines.push('');
@@ -87,7 +87,7 @@ function runSelfTest(io: CliIo, tasks: readonly BenchTask[]): number {
       problems.push('seed spec does not audit to a live surface');
     }
     if (!idsEqual(seed.ruleIds, task.expectedRuleIds)) {
-      problems.push(`seed ruleIds [${seed.ruleIds.join(',')}] != label [${task.expectedRuleIds.join(',')}]`);
+      problems.push(`seed ruleIds [${seed.ruleIds.map(safeText).join(',')}] != label [${task.expectedRuleIds.map(safeText).join(',')}]`);
     }
     if (seed.verdict !== task.expectedVerdict) {
       problems.push(`seed verdict ${seed.verdict} != label ${task.expectedVerdict}`);
@@ -96,16 +96,16 @@ function runSelfTest(io: CliIo, tasks: readonly BenchTask[]): number {
       problems.push('reference repair does not audit to a live surface');
     }
     if (repair.ruleIds.length !== 0) {
-      problems.push(`reference repair still hits [${repair.ruleIds.join(',')}]`);
+      problems.push(`reference repair still hits [${repair.ruleIds.map(safeText).join(',')}]`);
     }
     if (repair.verdict !== 'pass') {
       problems.push(`reference repair verdict ${repair.verdict} != pass`);
     }
     if (problems.length === 0) {
-      lines.push(`ok    ${task.id}`);
+      lines.push(`ok    ${safeText(task.id)}`);
     } else {
-      failures.push(task.id);
-      lines.push(`FAIL  ${task.id}`);
+      failures.push(safeText(task.id));
+      lines.push(`FAIL  ${safeText(task.id)}`);
       for (const problem of problems) {
         lines.push(`      - ${problem}`);
       }
@@ -156,7 +156,7 @@ function readSubmissionSeries(io: CliIo, dir: string, taskId: string): string[] 
 }
 
 function renderResultLine(result: TaskScore): string {
-  const head = `${result.taskId.padEnd(34)}  ${result.category.padEnd(13)}  `;
+  const head = `${safeText(result.taskId).padEnd(34)}  ${safeText(result.category).padEnd(13)}  `;
   if (result.status === 'missing' || result.score === undefined) {
     return `${head}MISSING`;
   }
@@ -172,13 +172,13 @@ function renderResultLine(result: TaskScore): string {
     reasons.push('parse error');
   }
   if (score.remainingRuleIds.length > 0) {
-    reasons.push(`remaining: ${score.remainingRuleIds.join(',')}`);
+    reasons.push(`remaining: ${score.remainingRuleIds.map(safeText).join(',')}`);
   }
   if (score.introducedRuleIds.length > 0) {
-    reasons.push(`introduced: ${score.introducedRuleIds.join(',')}`);
+    reasons.push(`introduced: ${score.introducedRuleIds.map(safeText).join(',')}`);
   }
   if (!score.parseError && score.verdictAfter !== 'pass') {
-    reasons.push(`verdict: ${score.verdictAfter}`);
+    reasons.push(`verdict: ${safeText(score.verdictAfter)}`);
   }
   if (series !== undefined) {
     reasons.push(`${series.rounds.length} round(s)`);
@@ -202,7 +202,7 @@ function renderReport(report: BenchReport): string {
   lines.push('-------------  ------  ------  -------  -----------');
   for (const category of report.categories) {
     lines.push(
-      `${category.category.padEnd(13)}  ${String(category.scored).padStart(6)}  ${String(category.passed).padStart(6)}  ${String(category.total - category.scored).padStart(7)}  ${String(category.regressions).padStart(11)}`,
+      `${safeText(category.category).padEnd(13)}  ${String(category.scored).padStart(6)}  ${String(category.passed).padStart(6)}  ${String(category.total - category.scored).padStart(7)}  ${String(category.regressions).padStart(11)}`,
     );
   }
   lines.push('');
@@ -538,7 +538,7 @@ export function runBenchCli(
       return 0;
     }
     if (arg === '--version') {
-      safeIo.stdout(`${version}\n`);
+      safeIo.stdout(`${safeText(version)}\n`);
       return 0;
     }
     if (arg === '--list' || arg === '--self-test') {

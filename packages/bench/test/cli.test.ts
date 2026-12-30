@@ -86,13 +86,13 @@ describe('genui-bench CLI', () => {
 
   it('sanitizes stdout and stderr at the IO choke point (PIT-008)', () => {
     const version = makeIo();
-    expect(runBenchCli(['--version'], version.io, '1.0\t\u001b[31m\u009b2J', [])).toBe(0);
-    expect(version.captured.out).toBe('1.0[31m2J\n');
+    expect(runBenchCli(['--version'], version.io, '1.0\t\u001b[31m\u009b2J\nFORGED', [])).toBe(0);
+    expect(version.captured.out).toBe('1.0[31m2JFORGED\n');
 
     const list = makeIo();
-    const task: BenchTask = { ...CORPUS[0]!, expectedRuleIds: ['rule\t\u001b[31m\u009b2J'] };
+    const task: BenchTask = { ...CORPUS[0]!, expectedRuleIds: ['rule\t\u001b[31m\u009b2J\nFORGED'] };
     expect(runBenchCli(['--list'], list.io, VERSION, [task])).toBe(0);
-    expect(list.captured.out).toContain('rule[31m2J');
+    expect(list.captured.out).toContain('rule[31m2JFORGED');
     expect(list.captured.out).not.toMatch(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/);
   });
 
