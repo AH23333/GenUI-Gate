@@ -443,8 +443,8 @@ function verifySnapshotAgainstReport(bundle: AuditAttestationBundle, report: Aud
     }
   }
   // Multiset per irHash: two surfaces with identical trees share an irHash, and
-// the bundle carries one attestation per live surface. A plain Map<string, entry>
-// collapsed those duplicates and falsely reported missing-surface on verify.
+  // the bundle carries one attestation per live surface. A plain Map<string, entry>
+  // collapsed those duplicates and falsely reported missing-surface on verify.
   const byIrHash = new Map<string, SurfaceAttestationEntry[]>();
   for (const entry of bundle.attestations) {
     const list = byIrHash.get(entry.irHash);

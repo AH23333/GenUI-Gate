@@ -381,13 +381,6 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
  *   protocol outcome, not a failure).
  * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
  */
-/**
- * Audit-layer exit code (fail-closed):
- * - 2 on any parse error, zero surfaces at all, or any blocked live surface;
- * - 0 otherwise (a stream whose surfaces all ended deleted is a valid
- *   protocol outcome, not a failure).
- * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
- */
 export function auditExitCode(report: AuditReport): 0 | 2 {
   // Validate the whole report, not just three fields: a tampered/desynced
   // report (e.g. blockedSurfaceCount 0 beside a blocked surface, or a
