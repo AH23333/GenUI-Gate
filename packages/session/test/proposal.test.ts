@@ -487,6 +487,39 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(Object.isFrozen(session.getHistory('z')[0]!.trace[0])).toBe(true);
   });
 
+  it('freezes arbitration result and rationale trace evidence on staged proposals', () => {
+    const { session } = newSession();
+    const staged = session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });
+    expect(staged.status).toBe('staged');
+    const arbitration = session.getStaged('z')!.arbitration;
+    expect(Object.isFrozen(arbitration)).toBe(true);
+    expect(Object.isFrozen(arbitration.trace)).toBe(true);
+    expect(Object.isFrozen(arbitration.trace[0])).toBe(true);
+    expect(() => {
+      (arbitration as unknown as { confirmation: ConfirmationPolicy }).confirmation = 'never';
+    }).toThrow(TypeError);
+    expect(() => {
+      (arbitration as unknown as { decidedBy: string }).decidedBy = 'user-lock';
+    }).toThrow(TypeError);
+    expect(() => {
+      ((arbitration.trace[0] as unknown as { detail: string }).detail) = 'forged rationale';
+    }).toThrow(TypeError);
+    expect(() => {
+      (arbitration.trace as unknown as { level: string; outcome: string; detail: string }[]).push({
+        level: 'default',
+        outcome: 'deny',
+        detail: 'injected',
+      });
+    }).toThrow(TypeError);
+    const committed = session.commit('z', { confirmed: true });
+    expect(committed.status).toBe('committed');
+    const appliedArbitration = session.getApplied('z')!.arbitration;
+    expect(appliedArbitration.confirmation).toBe('auto');
+    expect(appliedArbitration.decidedBy).toBe('agent-proposal');
+    expect(appliedArbitration.trace).toHaveLength(4);
+    expect(appliedArbitration.trace.some((entry) => entry.detail === 'injected')).toBe(false);
+  });
+
   it('rejects gateResult.trace arrays carrying extra own named or symbol properties', () => {
     const entry = {
       ruleId: 'r',

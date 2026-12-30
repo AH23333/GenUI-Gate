@@ -45,6 +45,19 @@ export interface ArbitrationResult {
   readonly trace: readonly ArbitrationTraceEntry[];
 }
 
+function finalizeArbitration(result: ArbitrationResult): ArbitrationResult {
+  return Object.freeze({
+    allowed: result.allowed,
+    confirmation: result.confirmation,
+    decidedBy: result.decidedBy,
+    trace: Object.freeze(
+      result.trace.map((entry) =>
+        Object.freeze({ level: entry.level, outcome: entry.outcome, detail: entry.detail }),
+      ),
+    ),
+  });
+}
+
 function decide(
   trace: ArbitrationTraceEntry[],
   level: ArbitrationLevel,
@@ -52,7 +65,7 @@ function decide(
   confirmation: ConfirmationPolicy,
 ): ArbitrationResult {
   trace.push({ level, outcome: 'decide', detail: `${source} decides confirmation "${confirmation}"` });
-  return { allowed: true, confirmation, decidedBy: level, trace };
+  return finalizeArbitration({ allowed: true, confirmation, decidedBy: level, trace });
 }
 
 const CONFIRMATION_POLICIES: readonly ConfirmationPolicy[] = ['user-confirm', 'auto', 'never'];
@@ -142,7 +155,12 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
   // Level 1: 用户锁定（zone 级硬停）——最高优先级，唯一拒绝层
   if (userLock) {
     trace.push({ level: 'user-lock', outcome: 'deny', detail: 'zone-level user lock is active' });
-    return { allowed: false, confirmation: 'user-confirm', decidedBy: 'user-lock', trace };
+    return finalizeArbitration({
+      allowed: false,
+      confirmation: 'user-confirm',
+      decidedBy: 'user-lock',
+      trace,
+    });
   }
   trace.push({ level: 'user-lock', outcome: 'skip', detail: 'zone not locked' });
 
