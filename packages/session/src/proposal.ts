@@ -1,6 +1,6 @@
 import { isValidVerdictCombo } from '@genui/gate';
 import type { GateResult, Severity, TraceEntry, VerdictAction } from '@genui/gate';
-import { isJsonValue, specHash } from '@genui/ir';
+import { isJsonValue, MAX_JSON_DEPTH, specHash } from '@genui/ir';
 import { TxLedger } from '@genui/tx';
 import type { IRNode, JsonValue } from '@genui/ir';
 import type { TxLedgerEntry } from '@genui/tx';
@@ -143,6 +143,64 @@ const TRACE_OPTIONAL_KEYS = ['before', 'after', 'shadowAction'] as const;
 const SEVERITY_VALUES: readonly Severity[] = ['info', 'warn', 'error', 'critical'];
 const ACTION_VALUES: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
 
+function snapshotTraceJson(
+  value: unknown,
+  label: string,
+  depth = 0,
+  active = new Set<object>(),
+): JsonValue {
+  if (value === null || typeof value !== 'object') return value as JsonValue;
+  if (depth >= MAX_JSON_DEPTH) throw new RangeError(`${label} exceeds the JSON depth limit`);
+  if (active.has(value)) throw new RangeError(`${label} contains a cycle`);
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  active.add(value);
+  try {
+    if (isArray) {
+      const lengthRead = readOwnField(value as object, 'length');
+      if (
+        lengthRead.kind !== 'data' ||
+        typeof lengthRead.value !== 'number' ||
+        !Number.isSafeInteger(lengthRead.value) ||
+        lengthRead.value < 0
+      ) {
+        throw new RangeError(`${label} must be a readable array`);
+      }
+      const out: JsonValue[] = [];
+      for (let i = 0; i < lengthRead.value; i++) {
+        const read = readOwnField(value as object, String(i));
+        if (read.kind !== 'data') throw new RangeError(`${label}[${i}] must be an own data property`);
+        out.push(snapshotTraceJson(read.value, `${label}[${i}]`, depth + 1, active));
+      }
+      return out;
+    }
+    let keys: string[];
+    try {
+      keys = Object.keys(value as object);
+    } catch {
+      throw new RangeError(`${label} keys are not readable`);
+    }
+    const out: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      const read = readOwnField(value as object, key);
+      if (read.kind !== 'data') throw new RangeError(`${label}.${key} must be an own data property`);
+      Object.defineProperty(out, key, {
+        value: snapshotTraceJson(read.value, `${label}.${key}`, depth + 1, active),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  } finally {
+    active.delete(value);
+  }
+}
+
 function validateTraceEntry(raw: unknown, label: string): TraceEntry {
   if (raw === null || typeof raw !== 'object') {
     throw new RangeError(`${label} must be an object`);
@@ -206,11 +264,25 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
     throw new RangeError(`${label}.severity/action combination is not legal`);
   }
   for (const key of ['before', 'after'] as const) {
-    if (Object.hasOwn(copy, key) && !isJsonValue(copy[key])) {
-      throw new RangeError(`${label}.${key} must be a JSON value`);
+    if (Object.hasOwn(copy, key)) {
+      if (!isJsonValue(copy[key])) {
+        throw new RangeError(`${label}.${key} must be a JSON value`);
+      }
+      copy[key] = snapshotTraceJson(copy[key], `${label}.${key}`);
     }
   }
-  return raw as TraceEntry;
+  return {
+    ruleId: copy.ruleId as string,
+    severity: copy.severity as Severity,
+    action: copy.action as VerdictAction,
+    nodePath: copy.nodePath as string,
+    message: copy.message as string,
+    ...(Object.hasOwn(copy, 'shadowAction')
+      ? { shadowAction: copy.shadowAction as VerdictAction }
+      : {}),
+    ...(Object.hasOwn(copy, 'before') ? { before: copy.before as JsonValue } : {}),
+    ...(Object.hasOwn(copy, 'after') ? { after: copy.after as JsonValue } : {}),
+  };
 }
 
 function snapshotTraceEntries(raw: unknown): TraceEntry[] {

@@ -1,4 +1,4 @@
-import type { GateResult } from '@genui/gate';
+import type { GateResult, TraceEntry } from '@genui/gate';
 import type { VerdictAction } from '@genui/gate';
 import { specHash } from '@genui/ir';
 import type { IRNode, JsonObject } from '@genui/ir';
@@ -147,7 +147,7 @@ describe('stage (v2 §9.1/§9.2)', () => {
     };
     const result = session.stage('z', mkGate(T1, 'transform', [gateEntry]), { agentRequest: 'never' });
     const trace = result.proposal!.trace;
-    expect(trace[0]).toBe(gateEntry);
+    expect(trace[0]).toEqual(gateEntry);
     expect(trace[1]).toMatchObject({ ruleId: 'arbitration.user-lock' });
     expect(trace[2]).toMatchObject({ ruleId: 'arbitration.user-preference' });
     expect(trace[3]).toMatchObject({ ruleId: 'arbitration.platform-policy' });
@@ -401,6 +401,39 @@ describe('stage (v2 §9.1/§9.2)', () => {
       action: 'pass',
       nodePath: '<root>',
       message: 'x',
+    });
+  });
+
+  it('snapshots trace entry objects and nested before/after values at stage', () => {
+    const { session } = newSession();
+    const before = { nested: { label: 'original' } };
+    const after = { list: [1, 2] };
+    const entry: TraceEntry = {
+      ruleId: 'r1',
+      severity: 'warn',
+      action: 'pass',
+      nodePath: '<root>',
+      message: 'ok',
+      before,
+      after,
+    };
+    const gateResult: GateResult = { ir: T1, verdict: 'pass', trace: [entry] };
+    const staged = session.stage('z', gateResult, { agentRequest: 'auto' });
+    expect(staged.status).toBe('staged');
+    entry.ruleId = 'forged';
+    entry.action = 'block';
+    before.nested.label = 'mutated';
+    after.list.push(3);
+    const current = session.getStaged('z')!;
+    expect(current.trace[0]).not.toBe(entry);
+    expect(current.trace[0]).toEqual({
+      ruleId: 'r1',
+      severity: 'warn',
+      action: 'pass',
+      nodePath: '<root>',
+      message: 'ok',
+      before: { nested: { label: 'original' } },
+      after: { list: [1, 2] },
     });
   });
 
