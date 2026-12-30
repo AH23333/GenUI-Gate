@@ -65,15 +65,20 @@ function assertOnlyArrayIndexes(value: object, length: number, label: string): v
   } catch {
     throw new RangeError(`${label} keys are not readable`);
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     throw new RangeError(`${label} must not carry extra properties`);
+  }
+  if (indexCount !== length) {
+    throw new RangeError(`${label} must not be sparse (entries must be own data values)`);
   }
 }
 

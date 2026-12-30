@@ -462,6 +462,31 @@ describe('corpus task model', () => {
     });
   });
 
+  it('rejects sparse scoring arrays before scanning index descriptors', () => {
+    const original = CORPUS[0]!;
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: prop === '0' ? 'rule-a' : 'rule-b' };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    const task = { ...original, expectedRuleIds: forged as unknown as string[] } as BenchTask;
+    expect(() => scoreRepair(task, original.referenceRepair)).toThrow(/expectedRuleIds must not be sparse/);
+    expect(() => scoreRepairSeries(task, [original.referenceRepair])).toThrow(/expectedRuleIds must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('rejects benchmark task objects carrying symbol own keys', () => {
     const original = CORPUS[0]!;
     const task: Record<string | symbol, unknown> = { ...original };

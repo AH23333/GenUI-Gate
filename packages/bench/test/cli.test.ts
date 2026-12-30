@@ -446,6 +446,38 @@ describe('genui-bench CLI multi-round submissions', () => {
     expect(runBenchCli(['--version'], io, VERSION)).toBe(0);
   });
 
+  it('rejects sparse argv and expectedRuleIds proxies before scanning index descriptors', () => {
+    const length = 20_000;
+    const makeForged = (first: string, rest: string): { forged: unknown; reads: () => number } => {
+      const target: unknown[] = [];
+      Object.defineProperty(target, 'length', { value: length, writable: true });
+      let reads = 0;
+      const forged = new Proxy(target, {
+        getOwnPropertyDescriptor(t, prop) {
+          if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+          if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+            reads += 1;
+            return { configurable: true, enumerable: true, writable: true, value: prop === '0' ? first : rest };
+          }
+          return undefined;
+        },
+        ownKeys() {
+          return ['length'];
+        },
+      });
+      return { forged, reads: () => reads };
+    };
+    const { io } = makeIo();
+    const argv = makeForged('--version', 'x');
+    expect(() => runBenchCli(argv.forged as string[], io, VERSION)).toThrow(/argv must not be sparse/);
+    expect(argv.reads()).toBe(0);
+    const rules = makeForged('rule-a', 'rule-b');
+    expect(() =>
+      runBenchCli(['--list'], io, VERSION, [{ ...CORPUS[0]!, expectedRuleIds: rules.forged as string[] }]),
+    ).toThrow(/expectedRuleIds must not be sparse/);
+    expect(rules.reads()).toBe(0);
+  });
+
   it('rejects unsafe task ids before reading submission files or listing them', () => {
     const { io } = makeIo();
     const original = CORPUS[0]!;
