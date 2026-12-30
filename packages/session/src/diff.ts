@@ -85,6 +85,28 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   return true;
 }
 
+function hasDenseArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  let count = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        count += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return count === length;
+}
+
 function collect(root: IRNode, out: Map<string, NodeInfo>): void {
   const onPath = new Set<object>();
   const stack: CollectFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
@@ -148,6 +170,9 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
       }
       if (!hasOnlyArrayIndexes(children as object, length)) {
         throw new RangeError(`diffTrees: ${where} must not carry extra properties`);
+      }
+      if (!hasDenseArrayIndexes(children as object, length)) {
+        throw new RangeError(`diffTrees: ${where} must not be sparse`);
       }
       for (let i = length - 1; i >= 0; i--) {
         let descriptor: PropertyDescriptor | undefined;

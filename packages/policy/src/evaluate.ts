@@ -67,6 +67,28 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   return true;
 }
 
+function hasDenseArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  let count = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        count += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return count === length;
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null) return false;
   try {
@@ -152,6 +174,11 @@ function walkTree(
       if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
         throw new RangeError(
           `policy traversal: slot "${slotName}" at ${frame.path} carries extra properties`,
+        );
+      }
+      if (!hasDenseArrayIndexes(children as object, lengthRead.value)) {
+        throw new RangeError(
+          `policy traversal: slot "${slotName}" at ${frame.path} must not be sparse`,
         );
       }
       for (let j = lengthRead.value - 1; j >= 0; j--) {

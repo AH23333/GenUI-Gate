@@ -238,3 +238,27 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     );
   }, 30000);
 });
+
+describe('diffTrees sparse slot array guard', () => {
+  it('rejects a sparse slot children proxy without scanning indices', () => {
+    const target = new Array(20_000);
+    let descriptorCalls = 0;
+    const child = node('c', 'Text');
+    const fakeChildren = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: child, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const root = node('r', 'Row', {}, { content: fakeChildren as unknown as IRNode[] });
+    expect(() => diffTrees(null, root)).toThrow(/must not be sparse/);
+    expect(descriptorCalls).toBe(0);
+  });
+});
