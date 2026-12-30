@@ -10,6 +10,17 @@ const fixtureRoot = join(repoRoot, 'packages/adapter-a2ui/test/fixtures/official
 const compiled = compilePolicy(BASELINE_A11Y);
 const policy = (ir: Parameters<typeof evaluatePolicy>[1]) => evaluatePolicy(compiled, ir);
 
+/** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+}
+
+for (const arg of process.argv.slice(2)) {
+  if (arg === '--') continue;
+  process.stderr.write(`genui-survey: unknown argument "${safeText(String(arg))}"\n`);
+  process.exit(1);
+}
+
 interface Survey {
   specimenCount: number;
   groups: Record<string, number>;

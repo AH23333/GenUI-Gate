@@ -1,11 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adaptA2UI } from '@genui/adapter-a2ui';
 import { gate } from '@genui/gate';
 import { audit } from '../../audit/src/analyze';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../src/index';
+
+// Survey contract tests spawn node + tsx; give slower CI runners headroom.
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * a11y 规则的官方语料实测基线（shadow 语义的验收线，v2 §7.3）：
@@ -118,6 +122,72 @@ describe('BASELINE_A11Y over the official corpus (measured baseline)', () => {
       withDescription: 0,
       withLive: 0,
       withHidden: 0,
+    });
+  });
+});
+
+describe('a11y survey CLI', () => {
+  const repoRoot = join(here, '..', '..', '..');
+  const tsxCli = join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  const surveyScript = join(repoRoot, 'scripts', 'a11y-survey.ts');
+
+  function runSurvey(args: readonly string[]): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, [tsxCli, surveyScript, ...args], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+
+  it('rejects unexpected arguments fail-closed and strips terminal controls (PIT-008)', () => {
+    const result = runSurvey(['--bogus\u001b[2J\u009b31m']);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('genui-survey: unknown argument "--bogus[2J31m"\n');
+  });
+
+  it('accepts a literal -- separator before running the survey', () => {
+    const result = runSurvey(['--']);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ specimenCount: 53, liveSurfaceCount: 51 });
+  });
+
+  it('reproduces the documented survey counts and specimen-set fingerprint', () => {
+    const result = runSurvey([]);
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      specimenCount: 53,
+      groups: { 'basic-v1': 43, 'eval-payloads': 8, 'spec-cases': 2 },
+      surfaceCount: 53,
+      liveSurfaceCount: 51,
+      blockedSurfaceCount: 0,
+      totalComponents: 706,
+      totalNodes: 573,
+      liveNodes: 523,
+      withAccessibility: 0,
+      withLabel: 0,
+      withDescription: 0,
+      withLive: 0,
+      withHidden: 0,
+      surfacesWithRuleHits: {
+        'a11y-document-lang': 51,
+        'a11y-field-label': 3,
+        'a11y-heading-order': 1,
+        'a11y-image-alt': 10,
+        'a11y-interactive-name': 2,
+        'a11y-landmark': 51,
+        'a11y-media-description': 2,
+      },
+      ruleHitCounts: {
+        'a11y-document-lang': 51,
+        'a11y-field-label': 3,
+        'a11y-heading-order': 1,
+        'a11y-image-alt': 10,
+        'a11y-interactive-name': 4,
+        'a11y-landmark': 51,
+        'a11y-media-description': 2,
+      },
+      specimenSetSha256: 'a472bc1ba5cddc942035e7391b36d55ee175d1cef18be1c0190bbcc71f4fca70',
     });
   });
 });
