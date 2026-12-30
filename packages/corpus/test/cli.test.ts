@@ -565,6 +565,22 @@ describe('corpus CLI control-character sanitization', () => {
     expect(err).not.toContain('\u009d');
     expect(err).toContain('bogus2J0;pwned');
   });
+
+  it('sanitizes every stdout/stderr write path at the IO choke point (PIT-008)', () => {
+    const t = makeIo();
+    expect(runCorpusCli(t.io, ROOTS, PATHS, '1.0\u001b[31m\u009b2J', ['--version'])).toBe(0);
+    expect(t.out.join('')).toBe('1.0[31m2J\n');
+
+    const missing = makeIo();
+    const paths: CliPaths = {
+      manifestPath: 'manifest\u001b[31m\u009b2J.json',
+      distDir: 'dist',
+    };
+    expect(runCorpusCli(missing.io, ROOTS, paths, VERSION, ['validate'])).toBe(1);
+    expect(missing.err.join('')).toBe(
+      'corpus: manifest missing at manifest[31m2J.json - run "pnpm corpus build" to create it\n',
+    );
+  });
 });
 describe('corpus CLI descriptor boundaries', () => {
   it('uses snapshotted io/roots/paths for internal handlers (Proxy get trap never runs)', () => {

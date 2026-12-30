@@ -225,6 +225,19 @@ describe('catalog CLI', () => {
     expect(runCatalogCli(['--version'], version.io, '0.1.0')).toBe(0);
     expect(version.captured.stdoutText).toBe('0.1.0\n');
   });
+
+  it('sanitizes stdout and stderr at the IO choke point (PIT-008)', () => {
+    const version = makeIo();
+    expect(runCatalogCli(['--version'], version.io, '1.0\u001b[31m\u009b2J')).toBe(0);
+    expect(version.captured.stdoutText).toBe('1.0[31m2J\n');
+
+    const failure = makeIo();
+    expect(
+      runCatalogCli(['--lint', 'entry\u001b[31m\u009b2J.ts'], failure.io, '0.1.0'),
+    ).toBe(1);
+    expect(failure.captured.stderrText).toContain('entry[31m2J.ts');
+    expect(failure.captured.stderrText).not.toMatch(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/);
+  });
   it('rejects non-string version values before writing output', () => {
     for (const version of [undefined, null, 123, { toString: () => '0.1.0' }] as unknown[]) {
       const { io, captured } = makeIo();

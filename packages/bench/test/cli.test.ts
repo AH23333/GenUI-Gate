@@ -84,6 +84,18 @@ describe('genui-bench CLI', () => {
     expect(captured.err.includes('\u001b')).toBe(false);
   });
 
+  it('sanitizes stdout and stderr at the IO choke point (PIT-008)', () => {
+    const version = makeIo();
+    expect(runBenchCli(['--version'], version.io, '1.0\u001b[31m\u009b2J', [])).toBe(0);
+    expect(version.captured.out).toBe('1.0[31m2J\n');
+
+    const list = makeIo();
+    const task: BenchTask = { ...CORPUS[0]!, expectedRuleIds: ['rule\u001b[31m\u009b2J'] };
+    expect(runBenchCli(['--list'], list.io, VERSION, [task])).toBe(0);
+    expect(list.captured.out).toContain('rule[31m2J');
+    expect(list.captured.out).not.toMatch(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/);
+  });
+
   it('--json without --dir is a usage error', () => {
     const { code, captured } = run(['--json']);
     expect(code).toBe(1);

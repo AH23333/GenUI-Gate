@@ -49,6 +49,11 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
+/** Sanitizes terminal output at the IO choke point, preserving newlines and tabs (PIT-008). */
+function safeTerminalOutput(value: string): string {
+  return value.replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, '');
+}
+
 function idsEqual(actual: readonly string[], expected: readonly string[]): boolean {
   if (actual.length !== expected.length) return false;
   const sortedActual = [...actual].sort();
@@ -330,10 +335,10 @@ function snapshotBenchIo(io: CliIo): CliIo {
   return {
     read: (path: string) => read.call(io, path) as string,
     stdout: (text: string) => {
-      stdout.call(io, text);
+      stdout.call(io, safeTerminalOutput(text));
     },
     stderr: (text: string) => {
-      stderr.call(io, text);
+      stderr.call(io, safeTerminalOutput(text));
     },
   };
 }

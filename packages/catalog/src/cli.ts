@@ -31,6 +31,11 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
+/** Sanitizes terminal output at the IO choke point, preserving newlines and tabs (PIT-008). */
+function safeTerminalOutput(value: string): string {
+  return value.replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, '');
+}
+
 function lintCatalogFile(path: string, io: CatalogCliIo): number {
   let text: string;
   try {
@@ -147,10 +152,10 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
   const write = readMethod('write');
   return {
     stdout: (text: string) => {
-      stdout.call(io, text);
+      stdout.call(io, safeTerminalOutput(text));
     },
     stderr: (text: string) => {
-      stderr.call(io, text);
+      stderr.call(io, safeTerminalOutput(text));
     },
     read: (path: string) => read.call(io, path) as string,
     write: (path: string, text: string) => {
