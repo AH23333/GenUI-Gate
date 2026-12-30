@@ -115,10 +115,11 @@ describe('runCli (pure core)', () => {
 
   it('strips C0/C1 control characters from all CLI output while keeping layout newlines (PIT-008)', () => {
     const io = new RecordingIo();
-    expect(runCli(['--evil\u001b[2J\u001b[31mPWN\u009bX'], io, 'v-test')).toBe(1);
+    expect(runCli(['--evil\t\u001b[2J\u001b[31mPWN\u009bX'], io, 'v-test')).toBe(1);
     expect(io.err[0]).toContain('unknown option "--evil[2J[31mPWNX"');
     expect(io.err.join('')).not.toContain('\u001b');
     expect(io.err.join('')).not.toContain('\u009b');
+    expect(io.err.join('')).not.toContain('\t');
     expect(io.err.join('')).toContain('\n');
 
     const fileIo = new RecordingIo();

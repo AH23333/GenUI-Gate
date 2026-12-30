@@ -645,11 +645,11 @@ function safeText(value: string): string {
 }
 
 /**
- * PIT-008 choke point for whole terminal messages: strip C0/C1/DEL but keep
- * layout tabs and line feeds (individual interpolated fields may be untrusted).
+ * PIT-008 choke point for whole terminal messages: strip all C0/C1/DEL but
+ * keep only line feeds for layout (individual interpolated fields may be untrusted).
  */
 function safeTerminalOutput(value: string): string {
-  return value.replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, '');
+  return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
 }
 
 /** Map a failed bundle check to the verify exit code: policy-required is a caller fix (1), the rest are verification failures (2). */

@@ -31,9 +31,9 @@ function safeText(value: string): string {
   return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 }
 
-/** Sanitizes terminal output at the IO choke point, preserving newlines and tabs (PIT-008). */
+/** Sanitizes terminal output at the IO choke point, preserving only newlines (PIT-008). */
 function safeTerminalOutput(value: string): string {
-  return value.replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, '');
+  return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
 }
 
 function lintCatalogFile(path: string, io: CatalogCliIo): number {
