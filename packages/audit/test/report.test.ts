@@ -625,4 +625,29 @@ describe('audit report key validation', () => {
       } as unknown as AuditReport),
     ).toThrow(/must not carry extra properties/);
   });
+
+  it('rejects sparse report arrays before scanning index descriptors', () => {
+    const base = passingReport();
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: base.surfaces[0] };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() =>
+      renderJson({ ...base, surfaceCount: length, liveSurfaceCount: length, surfaces: forged } as unknown as AuditReport),
+    ).toThrow(/audit report\.surfaces must not be sparse/);
+    expect(reads).toBe(0);
+  });
 });

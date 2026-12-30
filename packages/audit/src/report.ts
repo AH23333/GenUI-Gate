@@ -163,6 +163,7 @@ function asArray(value: unknown, label: string): unknown[] {
   } catch {
     throw new RangeError(`${label} keys are not readable`);
   }
+  let indexCount = 0;
   for (const key of ownKeys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
@@ -173,10 +174,15 @@ function asArray(value: unknown, label: string): unknown[] {
         index < lengthDescriptor.value &&
         String(index) === key
       ) {
+        indexCount += 1;
         continue;
       }
     }
     throw new RangeError(`${label} must not carry extra properties`);
+  }
+  // Sparse arrays/proxies must be rejected before scanning length descriptors.
+  if (indexCount !== lengthDescriptor.value) {
+    throw new RangeError(`${label} must not be sparse`);
   }
   const items: unknown[] = [];
   for (let i = 0; i < lengthDescriptor.value; i += 1) {
