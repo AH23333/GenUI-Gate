@@ -78,6 +78,16 @@ const SURFACE_KEYS = [
 ] as const;
 const ISSUE_GROUP_KEYS = ['code', 'count', 'samples'] as const;
 
+// Ordered verdict actions used to reject a surface whose ruleHits claim a
+// stronger outcome than the surface verdict. Unknown forged strings (covered
+// by renderer sanitizer tests) are left to the renderers' escaping logic.
+const ACTION_RANK = new Map<string, number>([
+  ['pass', 0],
+  ['transform', 1],
+  ['requireApproval', 2],
+  ['block', 3],
+]);
+
 function ownData(value: unknown, key: string, label: string): unknown {
   const target = asObject(value, label);
   let descriptor: PropertyDescriptor | undefined;
@@ -320,10 +330,17 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
   const ruleHits = arrayField(value, 'ruleHits', label).map((hit, index) =>
     snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
   );
-  if (verdict !== 'block' && ruleHits.some((hit) => hit.action === 'block')) {
-    throw new RangeError(
-      `${label}.ruleHits contains action "block" but surface verdict is "${verdict}"`,
-    );
+  const verdictRank = ACTION_RANK.get(verdict);
+  if (verdictRank !== undefined) {
+    const stronger = ruleHits.find((hit) => {
+      const hitRank = ACTION_RANK.get(hit.action);
+      return hitRank !== undefined && hitRank > verdictRank;
+    });
+    if (stronger !== undefined) {
+      throw new RangeError(
+        `${label}.ruleHits contains action "${stronger.action}" stronger than surface verdict "${verdict}"`,
+      );
+    }
   }
   return {
     surfaceId,

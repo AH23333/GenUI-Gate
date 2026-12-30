@@ -404,6 +404,20 @@ describe('audit report numeric validation', () => {
     expect(() => auditExitCode(forged)).toThrow(/ruleHits/);
   });
 
+  it('rejects a passing surface whose ruleHits contain a stronger non-block action', () => {
+    for (const action of ['transform', 'requireApproval'] as const) {
+      const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+      forged.surfaces[0]!.ruleHits = [
+        { ruleId: 'policy.review', severity: 'warn', action, count: 1, samples: [] },
+      ];
+      expect(() => renderJson(forged)).toThrow(/ruleHits/);
+      expect(() => renderText(forged)).toThrow(/ruleHits/);
+      expect(() => renderHtml(forged)).toThrow(/ruleHits/);
+      expect(() => renderGithub(forged, 'spec.json')).toThrow(/ruleHits/);
+      expect(() => auditExitCode(forged)).toThrow(/ruleHits/);
+    }
+  });
+
   it('rejects rule hits with zero count or more samples than count', () => {
     const base = passingReport();
     const mutateHits = (hits: AuditReport['surfaces'][number]['ruleHits']): AuditReport => {
