@@ -144,15 +144,19 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   } catch {
     return false;
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
     }
     return false;
   }
-  return true;
+  return indexCount === length;
 }
 
 function copyDataArray(value: object, length: number): unknown[] | null {
@@ -375,16 +379,19 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
   } catch {
     return null;
   }
+  let indexCount = 0;
   for (const key of arrayKeys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     return null;
   }
+  if (indexCount !== lengthRead.value) return null;
   const requests: FixRequest[] = [];
   for (let i = 0; i < lengthRead.value; i++) {
     const itemRead = readOwnField(raw as object, String(i));

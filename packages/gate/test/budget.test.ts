@@ -615,3 +615,18 @@ describe('gate pipeline with budget stage', () => {
     ).toBe(true);
   });
 });
+
+describe('checkBudget sparse slot children guard', () => {
+  it('rejects sparse slot children without materializing per-index violations', () => {
+    const slots: Record<string, IRNode[]> = { default: new Array(100_000) };
+    const rootNode = node('root', {}, slots);
+    const violations = checkBudget(rootNode, DEFAULT_BUDGETS);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+      nodePath: '<root>/slots.default',
+    });
+    expect(violations[0]!.message).toMatch(/sparse/);
+  });
+});

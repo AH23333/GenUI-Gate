@@ -878,3 +878,34 @@ describe('gate idempotency (v2 §15.0)', () => {
     fc.assert(property, { numRuns: 100 });
   }, 20000);
 });
+
+describe('applyFixes sparse request array guard', () => {
+  it('rejects a sparse fix request proxy without scanning indices', () => {
+    const target = new Array(20_000);
+    let descriptorCalls = 0;
+    const validRequest = request({ nodePath: '<root>' });
+    const fakeRequests = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: validRequest, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const result = applyFixes(root, fakeRequests as never, FIXERS);
+    expect(descriptorCalls).toBe(0);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(root);
+    expect(result.trace).toEqual([
+      expect.objectContaining({
+        ruleId: 'fix.unreadable-request',
+        action: 'block',
+      }),
+    ]);
+  });
+});

@@ -218,15 +218,20 @@ function snapshotOwnArray(raw: unknown, label: string): SnapshotResult<unknown[]
   } catch {
     return { ok: false, detail: `${label} is not readable` };
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     return { ok: false, detail: `${label} must not carry extra properties` };
+  }
+  if (indexCount !== lengthRead.value) {
+    return { ok: false, detail: `${label} must not be sparse` };
   }
   const values: unknown[] = [];
   for (let i = 0; i < lengthRead.value; i += 1) {

@@ -1052,3 +1052,42 @@ describe('hostile policy evaluation results', () => {
     expect(gate(tree(), { policy: () => ({ entries: [], fixRequests: [] }) }).verdict).toBe('pass');
   });
 });
+
+describe('gate evaluation snapshot sparse array guard', () => {
+  it('rejects a sparse evaluation entries proxy without scanning indices', () => {
+    const target = new Array(20_000);
+    let descriptorCalls = 0;
+    const entry = {
+      ruleId: 'policy.test',
+      severity: 'warn',
+      action: 'pass',
+      nodePath: '<root>',
+      message: 'x',
+    };
+    const fakeEntries = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: entry, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const result = gate(tree(), {
+      policy: () => ({ entries: fakeEntries as never, fixRequests: [] }),
+    });
+    expect(result.verdict).toBe('block');
+    expect(descriptorCalls).toBe(0);
+    expect(result.trace).toEqual([
+      expect.objectContaining({
+        ruleId: 'policy.unreadable-result',
+        action: 'block',
+      }),
+    ]);
+    expect(result.trace[0]!.message).toMatch(/sparse|unreadable/);
+  });
+});
