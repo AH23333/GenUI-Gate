@@ -115,7 +115,7 @@ The whole official A2UI fixture corpus (53 examples, v0.9.1 + v1.0) is embedded 
 
 ## Determinism is the product
 
-Core packages are zero-dependency, pure, synchronous — no `Date.now()`, no `Math.random()`, no locale-sensitive comparisons. Bench p99: 0.81 ms on a 500-node tree against a 5 ms budget.
+Core packages are zero-dependency, pure, synchronous — no `Date.now()`, no `Math.random()`, no locale-sensitive comparisons. Bench p99: 0.81 ms on the reference host on a 500-node tree against a 5 ms budget (host-dependent).
 
 Full source, runtime gate (session + pending-inert React layer), and roadmap: [GenUI-Gate](https://github.com/AH23333/GenUI-Gate)
 

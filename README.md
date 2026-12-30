@@ -194,7 +194,7 @@ Runtime packages currently run from the repo; they ship to npm once the API stab
 - Canonical JSON is a strict JCS (RFC 8785) subset; sha256 is a pure-TS implementation cross-checked against NIST vectors and `node:crypto`.
 - All tree traversal uses explicit stacks — a 10k-deep tree cannot overflow the call stack.
 - The full pipeline (parse → adapt → hash → gate) over the whole official corpus is digest-pinned; CI re-verifies identical hashes on ubuntu/windows.
-- Bench (A6 budget, 500 nodes / depth 12): `gate()` p99 **0.81 ms** against a **5 ms** budget, no memoization needed.
+- Bench (A6 budget, 500 nodes / depth 12): `gate()` p99 **0.81 ms** on the reference host (Windows / Node 24) against a **5 ms** budget, no memoization needed; p99 is host-dependent (CI runs with a calibrated `--max-p99-ms 50` tolerance).
 - Failure behavior is goldens-tested: a five-package failure matrix (gate / session / policy / proposer / demo) pins exact outcomes for every failure row — fail-closed, never fail-dead.
 
 ## The GQF standard
@@ -277,7 +277,7 @@ pnpm genui-bench # GenUI-Bench repair-track benchmark (--list / --self-test / --
 pnpm corpus     # open corpus CLI (list / validate / build: 53 official + community specimens, manifest + report pages)
 pnpm typecheck   # tsc --noEmit (six segments)
 pnpm coverage    # coverage thresholds 90/90/85/90
-pnpm bench       # gate p99 vs 5ms budget (exit 0/2); override tolerance in CI: `-- --max-p99-ms <n>`
+pnpm bench       # gate p99 vs 5ms budget (exit 0/2; host-dependent); override tolerance: `-- --max-p99-ms <n>`
 pnpm bench:session # session ingest p99 vs 10ms budget (exit 0/2); also accepts `-- --max-p99-ms <n>`
 pnpm survey      # reproducible a11y field survey over the pinned official A2UI fixtures
 pnpm demo        # closed-loop demo app at http://localhost:4173

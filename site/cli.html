@@ -213,8 +213,8 @@
     <h2 class="reveal" style="--d:.05s">GenUI-Bench — deterministic, seeded, reproducible</h2>
     <p class="lead reveal" style="--d:.1s"><code>@genui/bench</code> runs a seeded repair-track benchmark over a
     pinned corpus: expected verdicts and rule IDs are part of the fixture, so a passing run means the same
-    scores on every machine, every time. The gate itself holds a <b>0.81 ms p99</b> on a 500-node tree
-    against a 5 ms budget.</p>
+    scores on every machine, every time. The gate itself measured <b>0.81 ms p99</b> on the reference
+    host (500-node tree, 5 ms budget) — a host-dependent performance budget, not a cross-machine guarantee.</p>
     <div class="cta-row reveal" style="--d:.15s">
       <a class="btn primary big" href="https://github.com/AH23333/GenUI-Gate">Read the source&nbsp;&nbsp;→</a>
       <a class="btn big" href="playground/">Try it in the playground</a>
