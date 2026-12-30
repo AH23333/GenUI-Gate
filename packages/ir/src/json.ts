@@ -39,17 +39,21 @@ function hasOnlyArrayIndexKeys(value: object, length: number): boolean {
   } catch {
     return false;
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     return false;
   }
-  return true;
+  // A sparse array (or Proxy advertising a huge length with no index keys)
+  // must be rejected before callers scan length index descriptors.
+  return indexCount === length;
 }
 
 function hasOnlyStringKeys(value: object): boolean {

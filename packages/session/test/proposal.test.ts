@@ -550,6 +550,59 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(session.stage('z', mkGate(T1, 'pass', [entry]), { agentRequest: 'auto' }).status).toBe('staged');
   });
 
+  it('rejects sparse trace and nested snapshot arrays without scanning indices', () => {
+    const entry = {
+      ruleId: 'r',
+      severity: 'info' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'x',
+    };
+    const makeFakeArray = (length: number): { fake: unknown[]; descriptorCalls: () => number } => {
+      let calls = 0;
+      const target = new Array(length);
+      const fake = new Proxy(target, {
+        ownKeys() {
+          return ['length'];
+        },
+        getOwnPropertyDescriptor(t, prop) {
+          if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+            calls += 1;
+            return {
+              value: entry,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            };
+          }
+          return undefined;
+        },
+      });
+      return { fake, descriptorCalls: () => calls };
+    };
+    const traceProbe = makeFakeArray(20_000);
+    const { session, events } = newSession();
+    const gateResult = { ir: T1, verdict: 'pass', trace: traceProbe.fake } as unknown as GateResult;
+    expect(() => session.stage('z', gateResult, { agentRequest: 'auto' })).toThrow(/must not be sparse/);
+    expect(traceProbe.descriptorCalls()).toBe(0);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+
+    const nestedProbe = makeFakeArray(20_000);
+    const nestedEntry = { ...entry, before: nestedProbe.fake };
+    const { session: nestedSession } = newSession();
+    expect(() =>
+      nestedSession.stage('z', mkGate(T1, 'pass', [nestedEntry as never]), { agentRequest: 'auto' }),
+    ).toThrow(/must be a JSON value|must not be sparse/);
+    expect(nestedProbe.descriptorCalls()).toBe(0);
+    const { session: plainSession } = newSession();
+    expect(() =>
+      plainSession.stage('z', mkGate(T1, 'pass', new Array(2) as never), { agentRequest: 'auto' }),
+    ).toThrow(/must not be sparse/);
+    expect(plainSession.getStaged('z')).toBeNull();
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);

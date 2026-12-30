@@ -247,6 +247,26 @@ describe('isJsonValue', () => {
     expect(isJsonValue([1, undefined])).toBe(false);
   });
 
+  it('rejects sparse array proxies without scanning index descriptors', () => {
+    const target = new Array(200_000);
+    let descriptorCalls = 0;
+    const fake = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: 'x', writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    expect(isJsonValue(fake)).toBe(false);
+    expect(descriptorCalls).toBe(0);
+  });
+
   it('rejects cyclic references', () => {
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);

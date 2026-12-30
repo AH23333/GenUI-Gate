@@ -143,6 +143,33 @@ const TRACE_OPTIONAL_KEYS = ['before', 'after', 'shadowAction'] as const;
 const SEVERITY_VALUES: readonly Severity[] = ['info', 'warn', 'error', 'critical'];
 const ACTION_VALUES: readonly VerdictAction[] = ['pass', 'transform', 'requireApproval', 'block'];
 
+function assertDenseArrayIndexes(value: object, length: number, label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  let indexCount = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
+  // Sparse arrays would make the indexed snapshot loop scan length entries,
+  // letting a Proxy fake descriptors for a huge advertised length.
+  if (indexCount !== length) {
+    throw new RangeError(`${label} must not be sparse`);
+  }
+}
+
+
 function snapshotTraceJson(
   value: unknown,
   label: string,
@@ -170,6 +197,7 @@ function snapshotTraceJson(
       ) {
         throw new RangeError(`${label} must be a readable array`);
       }
+      assertDenseArrayIndexes(value as object, lengthRead.value, label);
       const out: JsonValue[] = [];
       for (let i = 0; i < lengthRead.value; i++) {
         const read = readOwnField(value as object, String(i));
@@ -319,22 +347,7 @@ function snapshotTraceEntries(raw: unknown): TraceEntry[] {
   ) {
     throw new RangeError('gateResult.trace must have a valid array length');
   }
-  let keys: (string | symbol)[];
-  try {
-    keys = Reflect.ownKeys(raw as object);
-  } catch {
-    throw new RangeError('gateResult.trace is not readable');
-  }
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'string') {
-      const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
-        continue;
-      }
-    }
-    throw new RangeError('gateResult.trace must not carry extra properties');
-  }
+  assertDenseArrayIndexes(raw as object, lengthRead.value, 'gateResult.trace');
   const trace: TraceEntry[] = [];
   for (let i = 0; i < lengthRead.value; i++) {
     const read = readOwnField(raw as object, String(i));
