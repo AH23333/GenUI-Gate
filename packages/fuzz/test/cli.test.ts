@@ -1,0 +1,42 @@
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const tsxCli = join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const entry = join(repoRoot, 'packages', 'fuzz', 'src', 'main.ts');
+
+function runFuzz(args: readonly string[]) {
+  const result = spawnSync(process.execPath, [tsxCli, entry, ...args], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+describe('fuzz CLI terminal sanitization (PIT-008)', () => {
+  it('strips C0/C1 control characters from unknown arguments', () => {
+    const result = runFuzz(['--evil\u001b[2J\u001b[31mPWN\u009bX']);
+    expect(result.status).toBe(1);
+    expect(result.stderr.startsWith('unknown argument: --evil[2J[31mPWNX\n')).toBe(true);
+    expect(result.stderr).not.toContain('\u001b');
+    expect(result.stderr).not.toContain('\u009b');
+  });
+
+  it('strips control characters from unknown target names', () => {
+    const result = runFuzz(['--target', 'bad\u001b[2J\u001b[31mX\u009bY']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe('unknown target: bad[2J[31mXY (see --list)\n');
+  });
+
+  it('strips control characters and newlines from the seed banner', () => {
+    const result = runFuzz(['--seed', 's\u001b[31m\nX', '--iterations', '0', '--no-artifacts']);
+    expect(result.status).toBe(0);
+    const firstLine = result.stdout.split('\n')[0];
+    expect(firstLine).toBe('fuzzing 9 target(s) | seed s[31mX | 0 iterations / 30s budget per target');
+    expect(result.stdout).not.toContain('\u001b');
+  });
+});

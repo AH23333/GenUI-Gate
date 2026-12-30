@@ -34,6 +34,11 @@ const USAGE = `usage: pnpm fuzz [--target <name>] [--iterations N] [--seconds S]
   --list              list targets and exit
 `;
 
+/** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+}
+
 function parseArgs(argv: readonly string[]): CliOptions {
   const options: CliOptions = {
     iterations: 2000,
@@ -58,7 +63,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
       else if (arg === '--seconds') options.seconds = Number(value);
       else options.seed = value;
     } else {
-      process.stderr.write(`unknown argument: ${arg}\n${USAGE}`);
+      process.stderr.write(`unknown argument: ${safeText(arg)}\n${USAGE}`);
       process.exit(1);
     }
   }
@@ -91,7 +96,7 @@ function main(): void {
   if (cli.targetName !== undefined) {
     const match = FUZZ_TARGETS.find((target) => target.name === cli.targetName);
     if (match === undefined) {
-      process.stderr.write(`unknown target: ${cli.targetName} (see --list)\n`);
+      process.stderr.write(`unknown target: ${safeText(cli.targetName)} (see --list)\n`);
       process.exit(1);
     }
     targets = [match];
@@ -102,7 +107,7 @@ function main(): void {
     : fileURLToPath(new URL('../artifacts', import.meta.url));
 
   process.stdout.write(
-    `fuzzing ${targets.length} target(s) | seed ${seed} | ${cli.iterations} iterations / ${cli.seconds}s budget per target\n`,
+    `fuzzing ${targets.length} target(s) | seed ${safeText(seed)} | ${cli.iterations} iterations / ${cli.seconds}s budget per target\n`,
   );
 
   const results = runAllTargets(
@@ -123,11 +128,11 @@ function main(): void {
 
   const totalFindings = results.reduce((sum, result) => sum + result.findings.length, 0);
   if (totalFindings > 0) {
-    process.stdout.write(`\n${totalFindings} finding(s) (repro: --seed ${seed} --target <name>, index below):\n`);
+    process.stdout.write(`\n${totalFindings} finding(s) (repro: --seed ${safeText(seed)} --target <name>, index below):\n`);
     for (const result of results) {
       for (const finding of result.findings.slice(0, 5)) {
         process.stdout.write(
-          `  [${finding.kind}] ${finding.target} #${finding.index} ${finding.errorName}: ${finding.message}\n`,
+          `  [${finding.kind}] ${safeText(finding.target)} #${finding.index} ${safeText(finding.errorName)}: ${safeText(finding.message)}\n`,
         );
       }
       if (result.findings.length > 5) {
