@@ -391,6 +391,31 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(call({ snapshot: snap })).toBeDefined();
   });
 
+  it('snapshotData rejects sparse arrays before scanning index descriptors', () => {
+    const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: {} };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => call({ snapshot: { ...snap, zones: forged } })).toThrow(/must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('rejects malformed eventLog entries instead of crashing or rendering untrusted fields', () => {
     const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot() as unknown as Record<string, unknown>;
     const call = (props: Record<string, unknown>): unknown =>

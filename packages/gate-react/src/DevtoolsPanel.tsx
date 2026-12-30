@@ -356,15 +356,20 @@ function snapshotData(value: unknown, label: string, seen: Set<object>): unknown
       } catch {
         throw new RangeError(`${label} must be plain data`);
       }
+      let indexCount = 0;
       for (const key of keys) {
         if (key === 'length') continue;
         if (typeof key === 'string') {
           const index = Number(key);
           if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+            indexCount += 1;
             continue;
           }
         }
         throw new RangeError(`${label} must not carry extra properties`);
+      }
+      if (indexCount !== length) {
+        throw new RangeError(`${label} must not be sparse`);
       }
       const copy: unknown[] = [];
       for (let index = 0; index < length; index += 1) {
