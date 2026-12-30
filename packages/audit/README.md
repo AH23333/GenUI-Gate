@@ -87,7 +87,7 @@ genui-audit verify proof.json --key genui-verifying.pem --spec spec.json --polic
 
 `verify` exits `0` when every signature checks out (and, with `--spec`, the input binding, per-surface coverage and verdict reproducibility hold), `2` on an artifact verification failure, and `1` when caller configuration is incomplete (for example, a policy-signed bundle verified without its `--policy`). A broken artifact is examination material, not an exception. Deleted surfaces carry no proof (protocol outcome, not rendered UI); the trace is deliberately not signed (the verdict is the commitment, the trace is diagnostic material).
 
-### Forensic ledgers (`0.2.1+`)
+### Forensic ledgers (`0.2.0+`)
 
 `ledger` inspects the tamper-evident event ledger a runtime session exports (`@genui/session` `ProposalSession` with `forensic: true`, then `session.forensicLedger()`): every state transition (staged / committed / reverted / denied / locked …) is hash-chained — each entry carries the previous entry's sha256, so editing any history entry breaks the chain at an exact, nameable index. Incident review stops depending on the agent's self-report.
 
