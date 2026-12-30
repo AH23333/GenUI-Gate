@@ -62,15 +62,23 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
       } catch {
         throw new RangeError(`${label} keys must be readable`);
       }
+      let indexCount = 0;
       for (const key of keys) {
         if (key === 'length') continue;
         if (typeof key === 'string') {
           const index = Number(key);
           if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+            indexCount += 1;
             continue;
           }
         }
         throw new RangeError(`${label} must not carry extra properties`);
+      }
+      // Reject sparse arrays before the indexed loop: a Proxy can advertise a
+      // huge length with no index keys and fake every descriptor on demand,
+      // turning snapshotting into length-times descriptor reads and output.
+      if (indexCount !== length) {
+        throw new RangeError(`${label} must not be sparse`);
       }
       const out: unknown[] = [];
       for (let index = 0; index < length; index += 1) {

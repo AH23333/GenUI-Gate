@@ -140,6 +140,34 @@ describe('catalog rendering', () => {
     expect(renderCatalogJson(makeCatalog())).toContain('"enum": [');
   });
 
+  it('rejects sparse snapshot arrays without scanning indices', () => {
+    const sparse = new Array(3);
+    sparse[1] = 'x';
+    expect(() =>
+      renderCatalogJson({ Text: { propsSchema: { enum: sparse } } } as unknown as Catalog),
+    ).toThrow(RangeError);
+
+    const target = new Array(200_000);
+    let descriptorCalls = 0;
+    const fakeArray = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: 'x', writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    expect(() =>
+      renderCatalogJson({ Text: { propsSchema: { enum: fakeArray } } } as unknown as Catalog),
+    ).toThrow(RangeError);
+    expect(descriptorCalls).toBe(0);
+  });
+
   it('rejects snapshot object values carrying extra symbol properties', () => {
     const top = { Text: { propsSchema: { type: 'object' } } } as unknown as Record<string | symbol, unknown>;
     top[Symbol('extra')] = 'hidden';
