@@ -10,6 +10,8 @@ Agents increasingly emit UI declarations (A2UI and friends) that hosts render di
 npm i -g genui-audit
 ```
 
+Requires Node.js >= 22.13 (declared in `package.json` `engines`).
+
 ## Use
 
 ```console

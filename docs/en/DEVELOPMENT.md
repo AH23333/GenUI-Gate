@@ -11,7 +11,7 @@ For the *why* behind the architecture, see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | Item | Choice | Notes |
 |---|---|---|
 | Language | TypeScript (`strict: true`) | ESM-only |
-| Runtime | Node ≥ 22.13 for development and CI; the published CLI runs on Node ≥ 20 | Core packages use no Node/DOM APIs |
+| Runtime | Node ≥ 22.13 for development, CI, and the published CLI (`engines` in package.json) | Core packages use no Node/DOM APIs |
 | Package manager | pnpm 11 workspace | `pnpm install --frozen-lockfile` in CI |
 | Tests | vitest + fast-check (property tests), v8 coverage | `pnpm test`, `pnpm coverage` |
 | Browser e2e | Playwright / Chromium | `pnpm e2e` — separate runner, also a CI job |

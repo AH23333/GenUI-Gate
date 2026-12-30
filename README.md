@@ -265,7 +265,7 @@ docs/               product design, execution log, pitfalls (Chinese); docs/en/ 
 
 ## Development
 
-Requires Node >= 22.13 and pnpm 11 (the CLI itself runs on any Node >= 20).
+Requires Node >= 22.13 and pnpm 11 (the published CLI declares the same Node >= 22.13 engine requirement).
 
 ```bash
 pnpm install     # install
