@@ -2,7 +2,7 @@ import { gate } from '@genui/gate';
 import type { TraceEntry } from '@genui/gate';
 import type { IRNode, JsonObject } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
-import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '../src/index';
+import { BASELINE_A11Y, BUILTIN_CHECKS, compilePolicy, evaluatePolicy } from '../src/index';
 import type { PolicyDocument } from '../src/index';
 
 function makeNode(id: string, type: string, props: JsonObject, slots: Record<string, IRNode[]>): IRNode {
@@ -121,6 +121,23 @@ describe('interactive-name (a11y depth)', () => {
       makeNode('d', 'Button', { action: { event: { name: 'deep' } } }, { child: [deep] }),
     ]);
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
+  });
+
+  it('treats oversized sparse slot arrays as budget exhaustion (fail-open, no false violation)', () => {
+    const sparse = new Array<IRNode>(4097);
+    const button = makeNode('b', 'Button', { action: { event: { name: 'go' } } }, { child: sparse });
+    const ctx = { landmarks: 0, headingPrev: new Map<string, number | null>(), hasLang: false, mains: 0 };
+    expect(BUILTIN_CHECKS['interactive-name']!(button, '<root>', ctx)).toBe(false);
+  });
+
+  it('treats too many slot names as budget exhaustion (fail-open, no false violation)', () => {
+    const slots: Record<string, IRNode[]> = {};
+    for (let i = 0; i < 4097; i += 1) {
+      Object.defineProperty(slots, `s${i}`, { value: [], enumerable: true, writable: true, configurable: true });
+    }
+    const button = makeNode('b', 'Button', { action: { event: { name: 'go' } } }, slots);
+    const ctx = { landmarks: 0, headingPrev: new Map<string, number | null>(), hasLang: false, mains: 0 };
+    expect(BUILTIN_CHECKS['interactive-name']!(button, '<root>', ctx)).toBe(false);
   });
 
   it('finds slot text below the budget (100-deep chain) and is deterministic', () => {

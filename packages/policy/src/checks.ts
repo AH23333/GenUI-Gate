@@ -223,11 +223,15 @@ function slotSubtreeHasText(node: IRNode): boolean {
     } catch {
       return true;
     }
+    if (names.length > NAME_SCAN_BUDGET - visited - stack.length) return true;
     for (const slotName of names) {
       const slotNodes = ownDataValue(slots, slotName);
       if (!isArrayValue(slotNodes)) continue;
       const length = arrayLength(slotNodes);
       if (length === null) return true;
+      // Mirror actionContainsInjection's sparse-array bound: never iterate a
+      // hostile length, and treat an unscanned subtree as named (fail-open).
+      if (length > NAME_SCAN_BUDGET - visited - stack.length) return true;
       for (let i = length - 1; i >= 0; i--) {
         const child = ownDataValue(slotNodes as object, String(i));
         if (child !== undefined) stack.push(child as IRNode);
@@ -428,11 +432,10 @@ function actionContainsInjection(action: unknown): boolean {
       const length = arrayLength(value);
       if (length === null) continue;
       // 视图与动作载荷只按自有数据描述符读取：不触发下标访问器，也不对
-      // revoked Proxy 抛 TypeError；单次推入按预算截断，避免超长稀疏数组占内存。
-      // 只推入前 ACTION_SCAN_BUDGET 项并逆序压栈，使低下标（预算内）先被扫描，
-      // 避免超长数组把开头条目挤出预算窗口。
-      const end = Math.min(length, ACTION_SCAN_BUDGET);
-      for (let i = end - 1; i >= 0; i -= 1) {
+      // revoked Proxy 抛 TypeError；超预算数组直接按命中处理（fail-closed），
+      // 避免把未扫描（包括稀疏高下标）的条目当成安全。
+      if (length > ACTION_SCAN_BUDGET) return true;
+      for (let i = length - 1; i >= 0; i -= 1) {
         const item = ownDataValue(value as object, String(i));
         if (item !== undefined) stack.push(item);
       }
