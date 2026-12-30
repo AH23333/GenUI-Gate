@@ -317,6 +317,14 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
       `${label}.blocked (${blocked}) must match live/IR/verdict state (deleted=${deleted}, irHash=${irHash === undefined ? 'absent' : 'present'}, verdict=${verdict})`,
     );
   }
+  const ruleHits = arrayField(value, 'ruleHits', label).map((hit, index) =>
+    snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
+  );
+  if (verdict !== 'block' && ruleHits.some((hit) => hit.action === 'block')) {
+    throw new RangeError(
+      `${label}.ruleHits contains action "block" but surface verdict is "${verdict}"`,
+    );
+  }
   return {
     surfaceId,
     ...(catalogId !== undefined ? { catalogId } : {}),
@@ -327,9 +335,7 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
     maxDepth,
     verdict,
     blocked,
-    ruleHits: arrayField(value, 'ruleHits', label).map((hit, index) =>
-      snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
-    ),
+    ruleHits,
     a11y,
   };
 }

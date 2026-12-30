@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { audit } from '../src/analyze';
+import { audit, auditExitCode } from '../src/analyze';
 import { renderGithub } from '../src/github';
 import { renderHtml } from '../src/html';
 import { renderJson, renderText } from '../src/report';
@@ -390,6 +390,18 @@ describe('audit report numeric validation', () => {
     deletedFlagged.liveSurfaceCount = 0;
     deletedFlagged.blockedSurfaceCount = 0;
     expect(() => renderJson(deletedFlagged)).toThrow(/blocked/);
+  });
+
+  it('rejects a passing surface whose ruleHits contain a block action', () => {
+    const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    forged.surfaces[0]!.ruleHits = [
+      { ruleId: 'limits.prop-size', severity: 'critical', action: 'block', count: 1, samples: [] },
+    ];
+    expect(() => renderJson(forged)).toThrow(/ruleHits/);
+    expect(() => renderText(forged)).toThrow(/ruleHits/);
+    expect(() => renderHtml(forged)).toThrow(/ruleHits/);
+    expect(() => renderGithub(forged, 'spec.json')).toThrow(/ruleHits/);
+    expect(() => auditExitCode(forged)).toThrow(/ruleHits/);
   });
 
   it('rejects rule hits with zero count or more samples than count', () => {
