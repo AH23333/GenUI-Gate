@@ -1170,3 +1170,55 @@ describe('deep-test properties (fast-check, >=100 runs)', () => {
     expect(violations[0]!.message).toContain('sparse');
   });
 });
+
+describe('schema sparse array snapshot guard', () => {
+  function fakeArray(length: number, value: string): { fake: unknown[]; calls: () => number } {
+    let descriptorCalls = 0;
+    const target = new Array(length);
+    const fake = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    return { fake, calls: () => descriptorCalls };
+  }
+
+  it('rejects sparse enum/required/const arrays without scanning indices', () => {
+    const enumProbe = fakeArray(20_000, 'v');
+    const enumErrors = schemaShapeErrors({ type: 'string', enum: enumProbe.fake } as unknown as JsonSchemaSubset);
+    expect(enumErrors).toEqual([expect.stringMatching(/enum: entries must be JSON values/)]);
+    expect(enumProbe.calls()).toBe(0);
+
+    const requiredProbe = fakeArray(20_000, 'x');
+    const requiredIssues = validateProps({ type: 'object', required: requiredProbe.fake } as unknown as JsonSchemaSubset, {});
+    expect(requiredIssues).toHaveLength(1);
+    expect(requiredIssues[0]!.message).toMatch(/schema\.required must not be sparse/);
+    expect(requiredProbe.calls()).toBe(0);
+
+    const constProbe = fakeArray(20_000, 'v');
+    const constIssues = validateProps(
+      { type: 'object', properties: { v: { type: 'string', const: constProbe.fake } } } as unknown as JsonSchemaSubset,
+      { v: 'v' },
+    );
+    expect(constIssues).toHaveLength(1);
+    expect(constIssues[0]!.message).toMatch(/schema\.const must not be sparse/);
+    expect(constProbe.calls()).toBe(0);
+
+    const eqEnumProbe = fakeArray(20_000, 'v');
+    const eqEnumIssues = validateProps(
+      { type: 'object', properties: { v: { type: 'string', enum: eqEnumProbe.fake } } } as unknown as JsonSchemaSubset,
+      { v: 'other' },
+    );
+    expect(eqEnumIssues).toHaveLength(1);
+    expect(eqEnumIssues[0]!.message).toMatch(/schema\.enum must not be sparse/);
+    expect(eqEnumProbe.calls()).toBe(0);
+  });
+});

@@ -183,6 +183,7 @@ function snapshotDataArray(value: unknown): unknown[] | null {
     return null;
   }
   if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) return null;
+  if (!hasDenseArrayIndexes(value as object, lengthRead.value)) return [undefined];
   const items: unknown[] = [];
   for (let index = 0; index < lengthRead.value; index++) {
     const read = readOwnDataField(value as object, String(index));
@@ -441,6 +442,9 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
     if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) {
       throw new Error(`${label} must not carry extra properties`);
     }
+    if (!hasDenseArrayIndexes(value as object, lengthRead.value)) {
+      throw new Error(`${label} must not be sparse`);
+    }
     const items: JsonValue[] = [];
     for (let i = 0; i < lengthRead.value; i++) {
       const read = readOwnDataField(value as object, String(i));
@@ -518,6 +522,9 @@ function schemaRequired(schema: unknown): string[] {
   if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) {
     throw new Error('schema.required must not carry extra properties');
   }
+  if (!hasDenseArrayIndexes(value as object, lengthRead.value)) {
+    throw new Error('schema.required must not be sparse');
+  }
   const required: string[] = [];
   for (let i = 0; i < lengthRead.value; i++) {
     const read = readOwnDataField(value as object, String(i));
@@ -575,6 +582,9 @@ function validateEqualityKeywords(schema: JsonSchemaSubset, value: JsonValue, pa
     }
     if (!hasOnlyArrayIndexes(enumRead.value as object, lengthRead.value)) {
       throw new Error('schema.enum must not carry extra properties');
+    }
+    if (!hasDenseArrayIndexes(enumRead.value as object, lengthRead.value)) {
+      throw new Error('schema.enum must not be sparse');
     }
     let matched = false;
     for (let i = 0; i < lengthRead.value && !matched; i++) {
