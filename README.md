@@ -140,7 +140,7 @@ Want to see it without installing anything? The repository ships a static in-bro
 pnpm playground   # http://localhost:4175
 ```
 
-Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. One click exports it as a single self-contained HTML file — byte-identical to `genui-audit --html`. The page is also CI-built and (once GitHub Pages is enabled) auto-deployed from `packages/playground`, behind a project landing page (`site/`).
+Four built-in examples (a passing spec, a depth-limit block, a dark-pattern shadow hit, a prompt-injection shadow hit) load with one click; the audit runs in your browser with zero network after page load — no fetch, no XHR, no telemetry. The same input always produces the same report, on any machine. One click exports it as a single self-contained HTML file — byte-identical to `genui-audit --html`. The page is also CI-built and auto-deployed via GitHub Pages from `packages/playground` (https://ah23333.github.io/GenUI-Gate/playground/), behind a project landing page (`site/`, https://ah23333.github.io/GenUI-Gate/).
 
 ![GenUI Gate playground: a fake-urgency dark pattern hit recorded in shadow mode, verdict stays PASS](site/assets/playground-dark-pattern.png)
 
