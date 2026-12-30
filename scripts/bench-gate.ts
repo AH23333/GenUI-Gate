@@ -20,6 +20,11 @@ const BUDGET_MS = 5;
 const WARMUP = 100;
 const ITERATIONS = 2000;
 
+/** Strips all C0/C1 control characters and DEL from terminal output (PIT-008 discipline). */
+function safeText(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F-\x9F]/g, '');
+}
+
 /** Optional `--max-p99-ms <n>` override so CI can use a platform-calibrated tolerance. */
 function parseBudgetMs(argv: readonly string[]): number {
   let budget = BUDGET_MS;
@@ -39,7 +44,7 @@ function parseBudgetMs(argv: readonly string[]): number {
       budget = parsed;
       i += 1;
     } else {
-      process.stderr.write(`genui-bench: unknown argument "${String(arg)}"\n`);
+      process.stderr.write(`genui-bench: unknown argument "${safeText(String(arg))}"\n`);
       process.exit(1);
     }
   }

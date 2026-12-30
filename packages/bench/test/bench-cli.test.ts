@@ -33,4 +33,12 @@ describe.each([
     expect(result.status).toBe(1);
     expect(result.stderr).toBe(`${prefix}: unknown argument "--bogus"\n`);
   });
+
+  it('strips C0/C1 terminal control characters from unknown arguments (PIT-008)', () => {
+    const result = runScript(script, ['--evil\u001b[2J\u001b[31mPWN\u009bX']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(`${prefix}: unknown argument "--evil[2J[31mPWNX"\n`);
+    expect(result.stderr).not.toContain('\u001b');
+    expect(result.stderr).not.toContain('\u009b');
+  });
 });
