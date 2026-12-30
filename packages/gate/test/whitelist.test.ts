@@ -316,6 +316,28 @@ describe('checkWhitelist', () => {
   });
 });
 
+describe('sparse slot children DoS guard', () => {
+  it('rejects huge sparse child arrays with one violation instead of per-index allocation', () => {
+    const ir = {
+      id: 'root',
+      type: 'Text',
+      props: {},
+      slots: { default: new Array(100_000) },
+    } as unknown as IRNode;
+    const started = performance.now();
+    const violations = checkWhitelist(ir, catalog);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      severity: 'critical',
+      action: 'block',
+      nodePath: '<root>/slots.default',
+    });
+    expect(violations[0]!.message).toContain('sparse');
+  });
+});
+
 describe('gate integration (whitelist stage)', () => {
   it('blocks unknown component types end-to-end', () => {
     const result = gate(

@@ -1148,4 +1148,25 @@ describe('deep-test properties (fast-check, >=100 runs)', () => {
     expect(enumIssues.length).toBeGreaterThan(0);
     expect(enumIssues[0]!.message).toContain('schema.enum[0]');
   });
+
+  it('rejects huge sparse slot child arrays with one violation in checkSchema', () => {
+    const ir = {
+      id: 'root',
+      type: 'Text',
+      props: {},
+      slots: { default: new Array(100_000) },
+    } as unknown as IRNode;
+    const catalog: Catalog = { Text: { propsSchema: { type: 'object' } } };
+    const started = performance.now();
+    const violations = checkSchema(ir, catalog);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      severity: 'critical',
+      action: 'block',
+      nodePath: '<root>/slots.default',
+    });
+    expect(violations[0]!.message).toContain('sparse');
+  });
 });

@@ -68,6 +68,28 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   return true;
 }
 
+function hasDenseArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  let count = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        count += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return count === length;
+}
+
 /**
  * JSON-serialized size of a prop subtree. Counts escaped string bytes (UTF-8) *and*
  * object keys and non-string scalars: keys and digit strings are attacker-
@@ -449,6 +471,14 @@ export function checkLimits(
         );
         continue;
       }
+      if (!hasDenseArrayIndexes(children as object, lengthRead.value)) {
+        pushUnreadable(
+          violations,
+          `${path}/slots.${slotName}`,
+          `slot children must not be sparse at ${path}/slots.${slotName}`,
+        );
+        continue;
+      }
       resolvedSlots.push({ name: slotName, children, length: lengthRead.value });
     }
 
@@ -459,7 +489,7 @@ export function checkLimits(
         const childPath = `${path}/slots.${slot.name}[${j}]`;
         if (childRead.kind !== 'data') {
           pushUnreadable(violations, childPath, `slot entry at ${childPath} is not an own data property`);
-          continue;
+          break;
         }
         stack.push({
           kind: 'enter',

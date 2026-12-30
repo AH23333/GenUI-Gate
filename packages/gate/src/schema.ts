@@ -149,6 +149,28 @@ function hasOnlyArrayIndexes(value: object, length: number): boolean {
   return true;
 }
 
+function hasDenseArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  let count = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        count += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return count === length;
+}
+
 function snapshotDataArray(value: unknown): unknown[] | null {
   if (!isArrayValue(value)) return null;
   const lengthRead = readOwnDataField(value as object, 'length');
@@ -936,12 +958,16 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children carry extra properties'));
         continue;
       }
+      if (!hasDenseArrayIndexes(children as object, lengthRead.value)) {
+        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children must not be sparse'));
+        continue;
+      }
       for (let i = lengthRead.value - 1; i >= 0; i--) {
         const childPath = `${path}/slots.${slotName}[${i}]`;
         const childRead = readOwnField(children as object, String(i));
         if (!childRead.ok || !childRead.present) {
           violations.push(unreadableNodeTrace(childPath, 'unreadable child descriptor'));
-          continue;
+          break;
         }
         stack.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
       }
