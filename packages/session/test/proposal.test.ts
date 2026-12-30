@@ -437,6 +437,56 @@ describe('stage (v2 §9.1/§9.2)', () => {
     });
   });
 
+  it('freezes staged and committed trace evidence against post-stage mutation', () => {
+    const { session } = newSession();
+    const gateResult: GateResult = {
+      ir: T1,
+      verdict: 'pass',
+      trace: [
+        {
+          ruleId: 'r1',
+          severity: 'warn',
+          action: 'pass',
+          nodePath: '<root>',
+          message: 'ok',
+          before: { nested: { label: 'original' } },
+        },
+      ],
+    };
+    expect(session.stage('z', gateResult, { agentRequest: 'auto' }).status).toBe('staged');
+    const current = session.getStaged('z')!;
+    expect(Object.isFrozen(current.trace)).toBe(true);
+    expect(Object.isFrozen(current.trace[0])).toBe(true);
+    expect(Object.isFrozen(current.trace[0]!.before)).toBe(true);
+    expect(() => {
+      (current.trace[0] as unknown as { ruleId: string }).ruleId = 'forged';
+    }).toThrow(TypeError);
+    expect(() => {
+      ((current.trace[0] as unknown as { before: { nested: { label: string } } }).before.nested).label =
+        'mutated';
+    }).toThrow(TypeError);
+    expect(() => {
+      (current.trace as unknown as TraceEntry[]).push({
+        ruleId: 'forged.block',
+        severity: 'critical',
+        action: 'block',
+        nodePath: '<root>',
+        message: 'injected evidence',
+      });
+    }).toThrow(TypeError);
+    const committed = session.commit('z', { confirmed: true });
+    expect(committed.status).toBe('committed');
+    const applied = session.getApplied('z')!;
+    expect(Object.isFrozen(applied.trace)).toBe(true);
+    expect(applied.trace[0]).toMatchObject({
+      ruleId: 'r1',
+      action: 'pass',
+      before: { nested: { label: 'original' } },
+    });
+    expect(applied.trace.some((entry) => entry.ruleId === 'forged.block')).toBe(false);
+    expect(Object.isFrozen(session.getHistory('z')[0]!.trace[0])).toBe(true);
+  });
+
   it('rejects gateResult.trace arrays carrying extra own named or symbol properties', () => {
     const entry = {
       ruleId: 'r',

@@ -201,6 +201,21 @@ function snapshotTraceJson(
   }
 }
 
+function freezeTraceJson<T extends JsonValue>(value: T): T {
+  if (value !== null && typeof value === 'object') {
+    const record = value as unknown as Record<string, JsonValue>;
+    for (const key of Object.keys(record)) freezeTraceJson(record[key]!);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function freezeTraceEntry(entry: TraceEntry): TraceEntry {
+  if (entry.before !== undefined) freezeTraceJson(entry.before);
+  if (entry.after !== undefined) freezeTraceJson(entry.after);
+  return Object.freeze(entry);
+}
+
 function validateTraceEntry(raw: unknown, label: string): TraceEntry {
   if (raw === null || typeof raw !== 'object') {
     throw new RangeError(`${label} must be an object`);
@@ -271,7 +286,7 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
       copy[key] = snapshotTraceJson(copy[key], `${label}.${key}`);
     }
   }
-  return {
+  return freezeTraceEntry({
     ruleId: copy.ruleId as string,
     severity: copy.severity as Severity,
     action: copy.action as VerdictAction,
@@ -282,7 +297,7 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
       : {}),
     ...(Object.hasOwn(copy, 'before') ? { before: copy.before as JsonValue } : {}),
     ...(Object.hasOwn(copy, 'after') ? { after: copy.after as JsonValue } : {}),
-  };
+  });
 }
 
 function snapshotTraceEntries(raw: unknown): TraceEntry[] {
@@ -525,7 +540,9 @@ export class ProposalSession {
     const baseline = this.currentApplied(state)?.irPrime ?? null;
     const irPrimeHash = specHash(irPrime);
     const diff = diffTrees(baseline, irPrime);
-    const trace = [...baseTrace, ...arbitrationTraceEntries(zone, arbitration)];
+    const trace = Object.freeze(
+      [...baseTrace, ...arbitrationTraceEntries(zone, arbitration)].map(freezeTraceEntry),
+    );
     const seq = this.nextSeq;
     // 顶层冻结：确认把门与快照字段是安全边界，调用方拿到 stage/commit 返回值
     // 或 getStaged/getApplied 引用后不得篡改 verdict/confirmation/committedSeq
