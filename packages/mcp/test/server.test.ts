@@ -339,6 +339,40 @@ describe('handleMcpLine: other methods', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects forged sparse protocolVersions proxies before scanning index descriptors', () => {
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value: Number(prop) === 0 ? '0.1' : '1.0',
+          };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    const error = expectError(
+      handleMcpMessage(
+        { jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name: 'genui_hello', arguments: { protocolVersions: forged } } },
+        stubDeps,
+      ),
+    );
+    expect(error.error.code).toBe(-32602);
+    expect(error.error.message).toContain('protocolVersions');
+    expect(reads).toBe(0);
+  });
+
   it('returns JSON-RPC errors instead of throwing on hostile proxies and accessors', () => {
     let reads = 0;
     const accessorMethod: Record<string, unknown> = { jsonrpc: '2.0', id: 21 };

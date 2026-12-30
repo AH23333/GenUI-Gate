@@ -288,6 +288,7 @@ function snapshotStringArray(value: unknown): string[] | null {
   } catch {
     return null;
   }
+  let indexCount = 0;
   for (const key of ownKeys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
@@ -298,11 +299,14 @@ function snapshotStringArray(value: unknown): string[] | null {
         index < lengthDescriptor.value &&
         String(index) === key
       ) {
+        indexCount += 1;
         continue;
       }
     }
     return null;
   }
+  // Sparse arrays/proxies must be rejected before scanning length descriptors.
+  if (indexCount !== lengthDescriptor.value) return null;
   for (let i = 0; i < lengthDescriptor.value; i++) {
     let descriptor: PropertyDescriptor | undefined;
     try {
