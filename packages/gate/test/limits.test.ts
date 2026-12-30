@@ -600,3 +600,28 @@ describe('checkLimits', () => {
     ).toBe(true);
   });
 });
+
+describe('checkLimits sparse prop array guard', () => {
+  it('rejects a sparse prop array proxy without scanning indices', () => {
+    const target = new Array(100_000);
+    let descriptorCalls = 0;
+    const fakeArray = new Proxy(target, {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, prop);
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          descriptorCalls += 1;
+          return { value: 'a', writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const root: IRNode = { id: 'r', type: 'Row', props: { data: fakeArray } as never, slots: {} };
+    const violations = checkLimits(root, DEFAULT_LIMITS);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ ruleId: 'limits.prop-size', action: 'block' });
+    expect(descriptorCalls).toBe(0);
+  });
+});

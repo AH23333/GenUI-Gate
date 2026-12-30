@@ -133,7 +133,7 @@ function scanProps(
         budget.exhausted = true;
         return;
       }
-      if (!hasOnlyArrayIndexes(item as object, length)) {
+      if (!hasOnlyArrayIndexes(item as object, length) || !hasDenseArrayIndexes(item as object, length)) {
         budget.exhausted = true;
         return;
       }
