@@ -65,4 +65,4 @@ API（`generateCatalog` / `renderCatalogModule` / `renderCatalogJson` / `runCata
 
 ## 测试
 
-80 个用例覆盖推导各形态、错误路径、CLI（含 `--lint` manifest 校验与 PIT-008 终端控制符消毒）、渲染、文件系统模式（跨文件 import、tsconfig paths 别名）、`__proto__` 敌意键、深度边界与确定性。测试按 derive/errors/render/cli/fs 拆分为 5 个文件并行执行（单文件 82s 的重负载会触发 vitest worker RPC 超时，见根 vitest.config.ts 的 `maxForks`）。
+81 个用例覆盖推导各形态、错误路径、CLI（含 `--lint` manifest 校验与 PIT-008 终端控制符消毒）、渲染、文件系统模式（跨文件 import、tsconfig paths 别名）、`__proto__` 敌意键、深度边界与确定性。测试按 derive/errors/render/cli/fs 拆分为 5 个文件并行执行（单文件 82s 的重负载会触发 vitest worker RPC 超时，见根 vitest.config.ts 的 `maxForks`）。
