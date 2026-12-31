@@ -220,18 +220,25 @@ function snapshotTraceJson(
     for (const key of ownKeys) {
       if (typeof key !== 'string') throw new RangeError(`${label} must be a JSON value`);
     }
-    let keys: string[];
-    try {
-      keys = Object.keys(value as object);
-    } catch {
-      throw new RangeError(`${label} keys are not readable`);
+    const entries: { key: string; value: unknown }[] = [];
+    for (const key of ownKeys as string[]) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value as object, key);
+      } catch {
+        throw new RangeError(`${label} keys are not readable`);
+      }
+      if (descriptor === undefined || !descriptor.enumerable) continue;
+      if (!('value' in descriptor)) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+      entries.push({ key, value: descriptor.value });
     }
     const out: Record<string, JsonValue> = {};
-    for (const key of keys) {
-      const read = readOwnField(value as object, key);
-      if (read.kind !== 'data') throw new RangeError(`${label}.${key} must be an own data property`);
+    for (const entry of entries) {
+      const { key } = entry;
       Object.defineProperty(out, key, {
-        value: snapshotTraceJson(read.value, `${label}.${key}`, depth + 1, active),
+        value: snapshotTraceJson(entry.value, `${label}.${key}`, depth + 1, active),
         writable: true,
         enumerable: true,
         configurable: true,

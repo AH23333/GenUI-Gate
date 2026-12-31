@@ -610,10 +610,10 @@ describe('stage (v2 §9.1/§9.2)', () => {
     const stateful = new Proxy(first, {
       ownKeys() {
         ownKeysCalls += 1;
-        return Reflect.ownKeys(ownKeysCalls <= 2 ? first : second);
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? first : second);
       },
       getOwnPropertyDescriptor(target, key) {
-        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : second, key);
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : second, key);
       },
     });
     const entry = {
@@ -630,7 +630,7 @@ describe('stage (v2 §9.1/§9.2)', () => {
     const before = session.getStaged('z')!.trace[0]!.before;
     expect(before).toEqual({ ok: 1 });
     expect(Object.keys(before as object)).toEqual(['ok']);
-    expect(ownKeysCalls).toBe(2);
+    expect(ownKeysCalls).toBe(1);
 
     const { session: direct } = newSession();
     expect(() =>
