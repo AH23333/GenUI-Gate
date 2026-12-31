@@ -336,6 +336,29 @@ describe('sparse slot children DoS guard', () => {
     });
     expect(violations[0]!.message).toContain('sparse');
   });
+
+  it('scans slot child keys once so a stateful ownKeys proxy is not misclassified as sparse', () => {
+    let ownKeysCalls = 0;
+    const child = { id: 'child', type: 'Text', props: {}, slots: {} } as unknown as IRNode;
+    const children = new Proxy([child], {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        if (ownKeysCalls > 1) throw new Error('stateful ownKeys trap');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const ir = {
+      id: 'root',
+      type: 'Text',
+      props: {},
+      slots: { default: children },
+    } as unknown as IRNode;
+    expect(checkWhitelist(ir, catalog)).toEqual([]);
+    expect(ownKeysCalls).toBe(1);
+  });
 });
 
 describe('gate integration (whitelist stage)', () => {
