@@ -107,17 +107,24 @@ function assertKnownKeys(
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
   let keys: (string | symbol)[];
-  let enumerableKeys: string[];
   try {
     keys = Reflect.ownKeys(value);
-    enumerableKeys = Object.keys(value);
   } catch {
     throw new RangeError(`${label} must be a readable object`);
   }
   for (const key of keys) {
     // A hidden non-enumerable toJSON helper is allowed on the manifest itself
-    // and must never be invoked; it is not part of the JSON shape.
-    if (allowHiddenToJSON && key === 'toJSON' && !enumerableKeys.includes(key)) continue;
+    // and must never be invoked; it is not part of the JSON shape. Check its
+    // descriptor from the same ownKeys view instead of enumerating twice.
+    if (allowHiddenToJSON && key === 'toJSON') {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value as object, key);
+      } catch {
+        throw new RangeError(`${label} must be a readable object`);
+      }
+      if (descriptor !== undefined && !descriptor.enumerable) continue;
+    }
     // A misspelled key (licence vs license, capturedat vs capturedAt) must not
     // silently drop provenance from the published manifest. Symbol-keyed fields
     // are not JSON object keys either and must fail closed the same way.

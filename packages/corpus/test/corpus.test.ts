@@ -326,6 +326,26 @@ describe('corpus manifest', () => {
     );
   });
 
+  it('reads manifest keys from a single ownKeys view', () => {
+    const manifest = buildManifest(specimens);
+    let ownKeysCalls = 0;
+    const proxied = new Proxy(manifest, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        if (ownKeysCalls > 1) throw new Error('stateful ownKeys trap');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    expect(renderManifestJson(proxied)).toBe(renderManifestJson(manifest));
+    expect(ownKeysCalls).toBe(1);
+  });
+
   it('rejects unknown manifest and entry keys and array entries instead of dropping them', () => {
     const manifest = buildManifest(specimens);
     expect(() => renderManifestJson({ ...manifest, extra: true } as unknown as CorpusManifest)).toThrow(
