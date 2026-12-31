@@ -518,6 +518,43 @@ describe('GANP verify (genui_verify)', () => {
     expect(descriptorCalls).toBe(0);
   });
 
+  it('verifies the byte-checked JSON snapshot of an object bundle, not a stateful Proxy re-read', () => {
+    const small = { formatVersion: 1 };
+    const large = { formatVersion: 1, pad: 'x'.repeat(10_000) };
+    let phase = 0;
+    const stateful = new Proxy(small, {
+      ownKeys(target) {
+        phase += 1;
+        return Reflect.ownKeys(phase === 1 ? target : large);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(phase === 1 ? target : large, key);
+      },
+    });
+    let observedKeys: string[] = [];
+    const res = handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: VERIFY_TOOL_NAME,
+          arguments: { bundle: stateful, publicKey: keyPair.publicKeyPem },
+        },
+      },
+      {
+        ...deps,
+        maxSpecBytes: 500,
+        verifyBundle: (bundle) => {
+          observedKeys = Reflect.ownKeys(bundle as object) as string[];
+          return { ok: true, verifiedCount: 0, gateVersion: GATE_VERSION, inputSha256: null, verdictChecked: false };
+        },
+      },
+    );
+    expectOk(res);
+    expect(observedKeys).toEqual(['formatVersion']);
+  });
+
   it('ignores hidden non-enumerable toJSON getters on object bundles', () => {
     const invoke = (bundleArg: Record<string, unknown>): Record<string, unknown> => {
       const response = handleMcpMessage(

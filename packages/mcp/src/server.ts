@@ -893,7 +893,7 @@ function handleVerifyCall(
       return errorResponse(id, INVALID_PARAMS, `Invalid params: spec is ${specBytes} bytes, over the ${deps.maxSpecBytes} byte limit`, 'oversize');
     }
   }
-  let bundleValue: unknown = rawBundle;
+  let bundleValue: unknown;
   if (typeof rawBundle === 'string') {
     try {
       bundleValue = JSON.parse(stripBom(rawBundle));
@@ -903,6 +903,11 @@ function handleVerifyCall(
       };
       return okResponse(id, result);
     }
+  } else {
+    // Verify the exact JSON snapshot whose byte length was checked above: reusing
+    // the caller's object lets a stateful Proxy change between the size check and
+    // verification (bypassing maxSpecBytes / TOCTOU).
+    bundleValue = JSON.parse(bundleText);
   }
   let check: AuditBundleCheck;
   try {
