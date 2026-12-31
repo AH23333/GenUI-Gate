@@ -195,6 +195,36 @@ describe('constructor', () => {
     expect(() => new GateSurfaceController(arrayOptions as unknown as GateSurfaceOptions)).toThrow(TypeError);
   });
 
+  it('rejects option keys listed in ownKeys whose descriptors vanish instead of dropping autoCommit or arbitration', () => {
+    const session = new ProposalSession();
+    const target = { zone: 'main', session, evaluate: specEvaluate };
+    const vanishingAutoCommit = new Proxy(target, {
+      ownKeys: (value) => [...Reflect.ownKeys(value), 'autoCommit'],
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'autoCommit' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() => new GateSurfaceController(vanishingAutoCommit as never)).toThrow(
+      /options\.autoCommit must be an own data property/,
+    );
+    const vanishingArbitration = new Proxy(
+      {},
+      {
+        ownKeys: () => ['platformPolicy'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(
+      () =>
+        new GateSurfaceController({
+          ...target,
+          arbitration: vanishingArbitration as never,
+        }),
+    ).toThrow(/arbitration\.platformPolicy must be an own data property/);
+    expect(
+      new GateSurfaceController({ ...target, arbitration: { platformPolicy: 'auto' } }).getSnapshot().zone,
+    ).toBe('main');
+  });
+
   it('reads options and session methods via descriptors without running getters', () => {
     let reads = 0;
     const session = new ProposalSession();

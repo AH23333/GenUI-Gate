@@ -154,8 +154,27 @@ function readOwnData(target: object, key: string, label: string): unknown {
   return descriptor.value;
 }
 
-function readOwnOption(options: object, key: string): unknown {
-  return readOwnData(options, key, 'options');
+function readListedData(
+  target: object,
+  key: string,
+  label: string,
+  listedKeys: ReadonlySet<string> | undefined,
+): unknown {
+  if (listedKeys === undefined || !listedKeys.has(key)) return readOwnData(target, key, label);
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError(`${label}.${key} is not readable`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function readOwnOption(options: object, key: string, listedKeys?: ReadonlySet<string>): unknown {
+  return readListedData(options, key, 'options', listedKeys);
 }
 
 const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as const;
@@ -178,6 +197,7 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   } catch {
     throw new RangeError('arbitration keys are not readable');
   }
+  const listedArbitrationKeys = new Set<string>();
   for (const key of ownKeys) {
     // A misspelled arbitration key ("userPrefernce") used to be dropped, so the
     // platform policy applied while the host believed user preference won.
@@ -186,10 +206,13 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
         `arbitration has unknown key "${String(key)}" (known: ${ARBITRATION_KEYS.join(', ')})`,
       );
     }
+    listedArbitrationKeys.add(key);
   }
   const copy: Record<string, unknown> = {};
   for (const key of ARBITRATION_KEYS) {
-    const field = readOwnData(value, key, 'arbitration');
+    // A stateful Proxy that lists an arbitration key in ownKeys and then hides
+    // its descriptor must fail loud instead of dropping the chosen policy.
+    const field = readListedData(value, key, 'arbitration', listedArbitrationKeys);
     if (field !== undefined) {
       // Invalid policy values would otherwise sit in the snapshot until
       // session.stage() rejects every frame as gate-error instead of failing
@@ -364,19 +387,21 @@ export class GateSurfaceController implements SurfaceController {
       throw new RangeError('options keys are not readable');
     }
     const knownOptionKeys = ['zone', 'session', 'queue', 'evaluate', 'autoCommit', 'arbitration'];
+    const listedOptionKeys = new Set<string>();
     for (const key of optionKeys) {
       // A misspelled option key ("autoComit", "zoneName") used to be ignored:
       // the controller stayed in manual-confirm mode on the default zone.
       if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
         throw new RangeError(`options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
       }
+      listedOptionKeys.add(key);
     }
-    const zone = readOwnOption(options, 'zone');
-    const session = readOwnOption(options, 'session');
-    const queue = readOwnOption(options, 'queue');
-    const evaluate = readOwnOption(options, 'evaluate');
-    const autoCommit = readOwnOption(options, 'autoCommit');
-    const arbitration = readOwnOption(options, 'arbitration');
+    const zone = readOwnOption(options, 'zone', listedOptionKeys);
+    const session = readOwnOption(options, 'session', listedOptionKeys);
+    const queue = readOwnOption(options, 'queue', listedOptionKeys);
+    const evaluate = readOwnOption(options, 'evaluate', listedOptionKeys);
+    const autoCommit = readOwnOption(options, 'autoCommit', listedOptionKeys);
+    const arbitration = readOwnOption(options, 'arbitration', listedOptionKeys);
     if (typeof zone !== 'string' || zone === '') {
       throw new RangeError('zone must be a non-empty string');
     }
