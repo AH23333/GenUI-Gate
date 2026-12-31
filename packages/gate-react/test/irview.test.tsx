@@ -234,6 +234,58 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip).toHaveBeenCalledWith('invalid-node', tree);
   });
 
+  it('renderer 行（v2 §14）：slot/node 数组携带隐藏额外自有键（字符串/symbol）→ fail-closed', () => {
+    for (const kind of ['string', 'symbol'] as const) {
+      const group: IRNode[] = [n('l1', 'Label', { text: 'kept' })];
+      const hiddenNode = n('evil', 'Label', { text: 'hidden' });
+      if (kind === 'string') {
+        Object.defineProperty(group, 'hidden', {
+          value: hiddenNode,
+          enumerable: false,
+          configurable: true,
+        });
+      } else {
+        (group as unknown as Record<PropertyKey, unknown>)[Symbol('hidden')] = hiddenNode;
+      }
+      const tree = n('p1', 'Panel', {}, { default: group });
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const view = render(<IrView node={tree} catalog={catalog} onSkip={onSkip} />);
+      expect(view.container.textContent).toBe('');
+      expect(onSkip).toHaveBeenCalledTimes(1);
+      expect(onSkip).toHaveBeenCalledWith('invalid-node', tree);
+      cleanup();
+
+      const nodesView = render(<IrNodesView nodes={group as unknown as IRNode[]} />);
+      expect(nodesView.container.textContent).toBe('');
+      cleanup();
+    }
+  });
+
+  it('renderer 行（v2 §14）：校验后索引描述符消失的状态型数组 → 整体 fail-closed 不渲染半棵树', () => {
+    const disappearing = new Proxy([n('l1', 'Label', { text: 'kept' })], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === '0') return undefined;
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    const tree = n('p1', 'Panel', {}, { default: disappearing as unknown as IRNode[] });
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const slotView = render(<IrView node={tree} catalog={catalog} onSkip={onSkip} />);
+    expect(slotView.container.textContent).toBe('');
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onSkip).toHaveBeenCalledWith('invalid-node', tree);
+    cleanup();
+
+    const rows = new Proxy([n('l1', 'Label', { text: 'first' }), n('l2', 'Label', { text: 'second' })], {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === '0') return undefined;
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    const nodesView = render(<IrNodesView nodes={rows as unknown as IRNode[]} />);
+    expect(nodesView.container.textContent).toBe('');
+  });
+
   it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
     const cyclic = n('loop', 'Panel', {}, {});
     cyclic.slots['default'] = [cyclic];

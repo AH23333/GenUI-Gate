@@ -124,12 +124,12 @@ function readArrayDescriptor(value: unknown): { readonly ok: boolean; readonly l
     let indexCount = 0;
     for (const key of keys) {
       if (key === 'length') continue;
-      if (typeof key === 'string') {
-        const index = Number(key);
-        if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
-          indexCount += 1;
-        }
+      if (typeof key !== 'string') return { ok: false, length: 0 };
+      const index = Number(key);
+      if (!(Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key)) {
+        return { ok: false, length: 0 };
       }
+      indexCount += 1;
     }
     // Reject sparse arrays / proxies advertising a huge length with few index
     // keys before scanning one descriptor per index.
@@ -172,10 +172,7 @@ function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
       } catch {
         return null;
       }
-      if (descriptor === undefined) {
-        out.push(undefined as unknown as IRNode);
-        continue;
-      }
+      if (descriptor === undefined) return null;
       if (!('value' in descriptor)) return null;
       out.push(descriptor.value as IRNode);
     }
@@ -243,7 +240,7 @@ export function IrNodesView(rawProps: IrNodesViewProps): ReactElement {
     } catch {
       return <></>;
     }
-    if (descriptor === undefined) continue;
+    if (descriptor === undefined) return <></>;
     if (!('value' in descriptor)) return <></>;
     list.push(descriptor.value as IRNode);
   }
