@@ -97,6 +97,11 @@ function arrayLength(container: object): number {
   ) {
     throw new PointerError('array length is not readable');
   }
+  // A forged Proxy can advertise an unbounded length that drives deleteArrayEntry's
+  // splice loop (and padding) far past the pointer array limit.
+  if (length.value > POINTER_MAX_ARRAY_LENGTH) {
+    throw new PointerError(`array length exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
+  }
   return length.value;
 }
 

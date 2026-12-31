@@ -227,6 +227,37 @@ describe('pointerSet', () => {
     expect((root['items'] as unknown[]).length).toBe(2);
   });
 
+  it('rejects a forged array length above the pointer array limit before splicing', () => {
+    const makeForged = () => {
+      let reads = 0;
+      const forged = new Proxy([] as unknown[], {
+        getOwnPropertyDescriptor(_target, prop) {
+          if (prop === 'length') {
+            return { value: 200_000, writable: true, enumerable: false, configurable: false };
+          }
+          reads += 1;
+          return undefined;
+        },
+        ownKeys() {
+          return ['length'];
+        },
+      });
+      return { forged, reads: () => reads };
+    };
+
+    const root = makeForged();
+    expect(() =>
+      pointerSet(root.forged as unknown as Record<string, unknown>, '/0', null),
+    ).toThrow(/array length exceeds the pointer array limit/);
+    expect(root.reads()).toBe(0);
+
+    const nested = makeForged();
+    expect(() => pointerSet({ items: nested.forged }, '/items/0', null)).toThrow(
+      /array length exceeds the pointer array limit/,
+    );
+    expect(nested.reads()).toBe(0);
+  });
+
   it('never pollutes Object.prototype through a "__proto__" pointer (PIT-009 regression)', () => {
     const doc: Record<string, unknown> = {};
     pointerSet(doc, '/__proto__/polluted', 'x');
