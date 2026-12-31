@@ -42,8 +42,8 @@ function clonePayload(payload: JsonValue): JsonValue {
  * 帧字节度量：canonical JSON（审计基准，v2 §5.3）的 UTF-8 字节数。
  * 确定性：同一 payload 字节数恒定，无隐藏状态。
  */
-function measureFrameBytes(payload: JsonValue): number {
-  return utf8.encode(canonicalize(payload)).length;
+function measureCanonicalBytes(canonical: string): number {
+  return utf8.encode(canonical).length;
 }
 
 function describeLimitValue(value: unknown): string {
@@ -159,7 +159,24 @@ export class PendingFrameQueue {
       };
     }
     const value = payload as JsonValue;
-    const frameBytes = measureFrameBytes(value);
+    // Canonicalize exactly once and derive both the measured byte count and the
+    // stored payload from that single text. Re-canonicalizing the caller's object
+    // lets a stateful Proxy present a small frame at measurement time and a
+    // different (larger) frame at clone time, breaking maxFrameBytes and byteTotal.
+    let canonical: string;
+    try {
+      canonical = canonicalize(value);
+    } catch {
+      return {
+        status: 'dropped-invalid',
+        frameBytes: 0,
+        queueFrames: this.frames.length,
+        queueBytes: this.queuedBytes,
+        dropped: 0,
+        resync: false,
+      };
+    }
+    const frameBytes = measureCanonicalBytes(canonical);
     if (frameBytes > this.limits.maxFrameBytes) {
       return {
         status: 'dropped-oversized',
@@ -170,7 +187,7 @@ export class PendingFrameQueue {
         resync: false,
       };
     }
-    this.frames.push({ payload: clonePayload(value), frameBytes });
+    this.frames.push({ payload: JSON.parse(canonical) as JsonValue, frameBytes });
     this.queuedBytes += frameBytes;
     let dropped = 0;
     while (
