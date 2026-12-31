@@ -67,30 +67,17 @@ function isArraySafe(value: unknown, where: string): value is unknown[] {
   return false;
 }
 
-function hasOnlyArrayIndexes(value: object, length: number): boolean {
-  let keys: (string | symbol)[];
-  try {
-    keys = Reflect.ownKeys(value);
-  } catch {
-    return false;
-  }
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'string') {
-      const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
-    }
-    return false;
-  }
-  return true;
+interface ArrayIndexScan {
+  hasExtra: boolean;
+  isDense: boolean;
 }
 
-function hasDenseArrayIndexes(value: object, length: number): boolean {
+function scanArrayIndexes(value: object, length: number): ArrayIndexScan | null {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
-    return false;
+    return null;
   }
   let count = 0;
   for (const key of keys) {
@@ -102,9 +89,9 @@ function hasDenseArrayIndexes(value: object, length: number): boolean {
         continue;
       }
     }
-    return false;
+    return { hasExtra: true, isDense: false };
   }
-  return count === length;
+  return { hasExtra: false, isDense: count === length };
 }
 
 function collect(root: IRNode, out: Map<string, NodeInfo>): void {
@@ -168,10 +155,11 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
       if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
         throw new RangeError(`diffTrees: invalid slot array length at ${where}`);
       }
-      if (!hasOnlyArrayIndexes(children as object, length)) {
+      const childrenScan = scanArrayIndexes(children as object, length);
+      if (childrenScan === null || childrenScan.hasExtra) {
         throw new RangeError(`diffTrees: ${where} must not carry extra properties`);
       }
-      if (!hasDenseArrayIndexes(children as object, length)) {
+      if (!childrenScan.isDense) {
         throw new RangeError(`diffTrees: ${where} must not be sparse`);
       }
       for (let i = length - 1; i >= 0; i--) {

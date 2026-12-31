@@ -261,4 +261,22 @@ describe('diffTrees sparse slot array guard', () => {
     expect(() => diffTrees(null, root)).toThrow(/must not be sparse/);
     expect(descriptorCalls).toBe(0);
   });
+
+  it('scans slot child keys once so a stateful ownKeys proxy is not misclassified as sparse', () => {
+    let ownKeysCalls = 0;
+    const child = node('c', 'Text');
+    const children = new Proxy([child], {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        if (ownKeysCalls > 1) throw new Error('stateful ownKeys trap');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const root = node('r', 'Row', {}, { default: children });
+    expect(diffTrees(null, root).added).toEqual(['<root>', '<root>/slots.default[0]']);
+    expect(ownKeysCalls).toBe(1);
+  });
 });
