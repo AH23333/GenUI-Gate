@@ -1424,6 +1424,53 @@ describe('deep-test properties (fast-check, >=100 runs)', () => {
     expect(enumIssues[0]!.message).toContain('schema.enum[0]');
   });
 
+  it('caches each component catalog entry and frozen schema once in checkSchema', () => {
+    const strictEntry = {
+      propsSchema: {
+        type: 'object',
+        required: ['content'],
+        properties: { content: { type: 'string' } },
+        additionalProperties: false,
+      },
+    };
+    const looseEntry = { propsSchema: { type: 'object' } };
+    let textReads = 0;
+    const catalog = new Proxy(
+      { Text: strictEntry },
+      {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'Text') {
+            textReads += 1;
+            return {
+              value: textReads <= 1 ? strictEntry : looseEntry,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    const child = (id: string, content: string | number): IRNode => ({ id, type: 'Text', props: { content }, slots: {} });
+    const root = {
+      id: 'root',
+      type: 'Row',
+      props: {},
+      slots: { default: [child('a', 'ok'), child('b', 123)] },
+    };
+    const violations = checkSchema(root as unknown as IRNode, catalog as unknown as Catalog);
+    expect(textReads).toBe(1);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'schema.type',
+      nodePath: '<root>/slots.default[1].props.content',
+    });
+  });
+
   it('rejects huge sparse slot child arrays with one violation in checkSchema', () => {
     const ir = {
       id: 'root',

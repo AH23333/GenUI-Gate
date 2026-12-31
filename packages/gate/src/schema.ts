@@ -1006,6 +1006,8 @@ function unreadableNodeTrace(path: string, detail: string): TraceEntry {
 export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
   const violations: TraceEntry[] = [];
   const onPath = new Set<IRNode>();
+  const frozenSchemas = new Map<string, JsonSchemaSubset>();
+  const catalogEntryCache = new Map<string, OwnField>();
   const stack: Frame[] = [{ kind: 'enter', node: root, path: '<root>' }];
 
   while (stack.length > 0) {
@@ -1047,7 +1049,11 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
     onPath.add(node);
     stack.push({ kind: 'exit', node, path });
     const componentType = typeRead.value;
-    const entryRead = readOwnField(catalog as object, componentType);
+    let entryRead = catalogEntryCache.get(componentType);
+    if (entryRead === undefined) {
+      entryRead = readOwnField(catalog as object, componentType);
+      catalogEntryCache.set(componentType, entryRead);
+    }
     if (!entryRead.ok) {
       violations.push({
         ruleId: 'schema.unreadable-catalog',
@@ -1077,15 +1083,35 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
             message: `catalog entry "${componentType}" has an unreadable propsSchema descriptor`,
           });
         } else {
-          const issues = validateProps(schemaRead.value as JsonSchemaSubset, propsRead.value as JsonObject);
-          for (const issue of issues) {
+          let frozenSchema = frozenSchemas.get(componentType);
+          let schemaFailure: string | null = null;
+          if (frozenSchema === undefined) {
+            try {
+              frozenSchema = snapshotSchemaNode(schemaRead.value, 'schema') as JsonSchemaSubset;
+              frozenSchemas.set(componentType, frozenSchema);
+            } catch (error) {
+              schemaFailure = error instanceof Error ? error.message : String(error);
+            }
+          }
+          if (schemaFailure !== null) {
             violations.push({
-              ruleId: `schema.${issue.keyword}`,
+              ruleId: 'schema.type',
               severity: 'error',
               action: 'block',
-              nodePath: `${path}.props.${issue.path}`,
-              message: issue.message,
+              nodePath: `${path}.props.`,
+              message: `schema is not readable (${schemaFailure})`,
             });
+          } else {
+            const issues = validateProps(frozenSchema!, propsRead.value as JsonObject);
+            for (const issue of issues) {
+              violations.push({
+                ruleId: `schema.${issue.keyword}`,
+                severity: 'error',
+                action: 'block',
+                nodePath: `${path}.props.${issue.path}`,
+                message: issue.message,
+              });
+            }
           }
         }
       }
