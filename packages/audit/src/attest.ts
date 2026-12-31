@@ -138,40 +138,54 @@ const ATTESTATION_KEYS = ['formatVersion', 'gateVersion', 'irHash', 'verdict', '
 const ENTRY_KEYS = ['surfaceId', 'irHash', 'attestation'] as const;
 const BUNDLE_KEYS = ['formatVersion', 'gateVersion', 'inputSha256', 'policyHash', 'attestations'] as const;
 
-function hasOnlyOwnKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+function snapshotClosedRecord(value: unknown, allowed: readonly string[]): Record<string, unknown> | null {
+  if (!isPlainRecord(value)) return null;
   let names: (string | symbol)[];
   try {
     names = Reflect.ownKeys(value);
   } catch {
-    return false;
+    return null;
   }
+  const copy: Record<string, unknown> = {};
   for (const name of names) {
     // Symbol-keyed fields never come from JSON and cannot be part of the closed
     // bundle shape: reject them instead of silently dropping them in the snapshot.
-    if (typeof name === 'symbol') return false;
+    if (typeof name === 'symbol') return null;
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(value, name);
     } catch {
-      return false;
+      return null;
     }
-    if (descriptor === undefined) return false;
+    if (descriptor === undefined) return null;
     // Enumerable keys only: hidden non-enumerable helpers (toJSON) are allowed
     // and must never be invoked; they are not part of the JSON shape.
     if (!descriptor.enumerable) continue;
     // An unexpected key (typo or injected field) must fail the closed bundle
     // shape instead of being silently dropped by the snapshot.
-    if (!allowed.includes(name)) return false;
+    if (!allowed.includes(name)) return null;
+    if (!('value' in descriptor)) return null;
+    Object.defineProperty(copy, name, {
+      value: descriptor.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
-  return true;
+  return copy;
+}
+
+function snapshotField(record: Record<string, unknown>, key: string): { present: true; value: unknown } | { present: false } {
+  return Object.hasOwn(record, key) ? { present: true, value: record[key] } : { present: false };
 }
 
 function snapshotAttestation(value: unknown): VerdictAttestation | null {
-  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, ATTESTATION_KEYS)) return null;
+  const record = snapshotClosedRecord(value, ATTESTATION_KEYS);
+  if (record === null) return null;
   const keys = ATTESTATION_KEYS;
   const copy: Record<string, unknown> = {};
   for (const key of keys) {
-    const field = ownDataProperty(value, key);
+    const field = snapshotField(record, key);
     if (!field.present) return null;
     copy[key] = field.value;
   }
@@ -179,12 +193,13 @@ function snapshotAttestation(value: unknown): VerdictAttestation | null {
 }
 
 function snapshotEntry(value: unknown): SurfaceAttestationEntry | null {
-  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, ENTRY_KEYS)) return null;
-  const surfaceId = ownDataProperty(value, 'surfaceId');
+  const record = snapshotClosedRecord(value, ENTRY_KEYS);
+  if (record === null) return null;
+  const surfaceId = snapshotField(record, 'surfaceId');
   if (!surfaceId.present || typeof surfaceId.value !== 'string' || surfaceId.value.length === 0) return null;
-  const irHash = ownDataProperty(value, 'irHash');
+  const irHash = snapshotField(record, 'irHash');
   if (!irHash.present || typeof irHash.value !== 'string' || !SHA256_HEX_PATTERN.test(irHash.value)) return null;
-  const attestationField = ownDataProperty(value, 'attestation');
+  const attestationField = snapshotField(record, 'attestation');
   if (!attestationField.present) return null;
   const attestation = snapshotAttestation(attestationField.value);
   if (attestation === null) return null;
@@ -192,16 +207,17 @@ function snapshotEntry(value: unknown): SurfaceAttestationEntry | null {
 }
 
 function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
-  if (!isPlainRecord(value) || !hasOnlyOwnKeys(value, BUNDLE_KEYS)) return null;
-  const formatVersion = ownDataProperty(value, 'formatVersion');
+  const record = snapshotClosedRecord(value, BUNDLE_KEYS);
+  if (record === null) return null;
+  const formatVersion = snapshotField(record, 'formatVersion');
   if (!formatVersion.present || formatVersion.value !== AUDIT_BUNDLE_FORMAT_VERSION) return null;
-  const gateVersion = ownDataProperty(value, 'gateVersion');
+  const gateVersion = snapshotField(record, 'gateVersion');
   if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
-  const inputSha256 = ownDataProperty(value, 'inputSha256');
+  const inputSha256 = snapshotField(record, 'inputSha256');
   if (!inputSha256.present || typeof inputSha256.value !== 'string' || !SHA256_HEX_PATTERN.test(inputSha256.value)) {
     return null;
   }
-  const policyHash = ownDataProperty(value, 'policyHash');
+  const policyHash = snapshotField(record, 'policyHash');
   if (
     !policyHash.present ||
     (policyHash.value !== null &&
@@ -209,7 +225,7 @@ function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
   ) {
     return null;
   }
-  const attestationsField = ownDataProperty(value, 'attestations');
+  const attestationsField = snapshotField(record, 'attestations');
   if (!attestationsField.present || !isArrayValue(attestationsField.value)) return null;
   const items = attestationsField.value as unknown[];
   const lengthField = ownDataProperty(items, 'length');

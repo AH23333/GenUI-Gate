@@ -406,6 +406,36 @@ describe('audit attestation bundles', () => {
     });
   });
 
+  it('snapshots closed bundle records from one descriptor read per key', () => {
+    let descriptorReads = 0;
+    const once = <T extends object>(target: T): T => {
+      const reads = new Map<PropertyKey, number>();
+      return new Proxy(target, {
+        ownKeys(t) {
+          return Reflect.ownKeys(t);
+        },
+        getOwnPropertyDescriptor(t, key) {
+          const count = reads.get(key) ?? 0;
+          reads.set(key, count + 1);
+          descriptorReads += 1;
+          if (count >= 1) return undefined;
+          return Reflect.getOwnPropertyDescriptor(t, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      });
+    };
+    const signed = signRun(runAudit(PASSING_SPEC));
+    const entries = signed.attestations.map((entry) => {
+      const attestation = once(entry.attestation);
+      return once({ ...entry, attestation });
+    });
+    const wrapped = once({ ...signed, attestations: entries });
+    expect(isAuditBundle(wrapped)).toBe(true);
+    expect(descriptorReads).toBe(5 + signed.attestations.length * 9);
+  });
+
   it('rejects bundle attestations arrays carrying extra own named or symbol properties', () => {
     const signed = signRun(runAudit(PASSING_SPEC));
     for (const enumerable of [true, false]) {
