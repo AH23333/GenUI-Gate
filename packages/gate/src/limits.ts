@@ -251,7 +251,7 @@ function pushUnreadable(violations: TraceEntry[], path: string, message: string)
 
 const LIMIT_KEYS: readonly (keyof Limits)[] = ['maxDepth', 'maxNodes', 'maxChildrenPerNode', 'maxPropBytes'];
 
-function snapshotLimits(limits: Limits): Limits {
+export function snapshotLimits(limits: Limits): Limits {
   if (limits === null || typeof limits !== 'object') {
     throw new RangeError('limits must be an object');
   }

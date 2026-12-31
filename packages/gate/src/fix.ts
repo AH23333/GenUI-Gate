@@ -1,6 +1,6 @@
 import type { IRNode, JsonValue } from '@genui/ir';
 import { cloneJsonValueSnapshot } from './json-clone';
-import { checkLimits, DEFAULT_LIMITS, type Limits } from './limits';
+import { checkLimits, DEFAULT_LIMITS, snapshotLimits, type Limits } from './limits';
 import type { Severity, TraceEntry } from './types';
 
 /** 单帧 fix 链应用次数上限（v2 §6.6），超次降级 block */
@@ -99,12 +99,41 @@ function readSlotsRecord(node: object): Record<string, unknown> | null {
   return read.value as Record<string, unknown>;
 }
 
-function cloneFixerInput(value: unknown, active = new Set<object>()): unknown {
-  if (value === null || typeof value !== 'object') return value;
+const MAX_FIXER_INPUT_DEPTH = 256;
+const MAX_FIXER_INPUT_VALUES = 200_000;
+
+interface FixerCloneState {
+  remaining: number;
+}
+
+function cloneFixerInput(
+  value: unknown,
+  state: FixerCloneState = { remaining: MAX_FIXER_INPUT_VALUES },
+  depth = 0,
+  active = new Set<object>(),
+): unknown {
+  if (state.remaining <= 0) throw new Error('fixer input exceeds value budget');
+  state.remaining -= 1;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('fixer input contains a non-finite number');
+    return value;
+  }
+  if (typeof value !== 'object') throw new Error('fixer input contains a non-JSON value');
+  if (depth >= MAX_FIXER_INPUT_DEPTH) throw new Error('fixer input exceeds depth budget');
   if (active.has(value)) throw new Error('fixer input contains a cycle');
   active.add(value);
   try {
     const isArray = Array.isArray(value);
+    if (!isArray) {
+      let proto: object | null;
+      try {
+        proto = Object.getPrototypeOf(value);
+      } catch {
+        throw new Error('fixer input has an unreadable prototype');
+      }
+      if (proto !== Object.prototype && proto !== null) throw new Error('fixer input contains a non-plain object');
+    }
     if (isArray) {
       const length = readOwnField(value, 'length');
       if (!length.ok || !length.present || typeof length.value !== 'number' || !Number.isSafeInteger(length.value) || length.value < 0) {
@@ -117,18 +146,23 @@ function cloneFixerInput(value: unknown, active = new Set<object>()): unknown {
       for (let i = 0; i < length.value; i += 1) {
         const item = readOwnField(value, String(i));
         if (!item.ok || !item.present) throw new Error('fixer input has an unreadable array item');
-        copy.push(cloneFixerInput(item.value, active));
+        copy.push(cloneFixerInput(item.value, state, depth + 1, active));
       }
       return copy;
     }
-    const keys = Reflect.ownKeys(value);
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new Error('fixer input has unreadable keys');
+    }
     if (keys.some((key) => typeof key !== 'string')) throw new Error('fixer input has a symbol key');
     const copy: Record<string, unknown> = {};
     for (const key of keys as string[]) {
       const field = readOwnField(value, key);
       if (!field.ok || !field.present) throw new Error('fixer input has an unreadable field');
       Object.defineProperty(copy, key, {
-        value: cloneFixerInput(field.value, active),
+        value: cloneFixerInput(field.value, state, depth + 1, active),
         writable: true,
         enumerable: true,
         configurable: true,
@@ -278,12 +312,21 @@ function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): 
   return out as unknown as IRNode;
 }
 
-function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Applied | null {
+function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer, limits: Limits): Applied | null {
   if (segments.length === 0) {
     let rawResult: unknown;
     try {
       const fixerInput = cloneFixerInput(node);
       if (fixerInput === null || typeof fixerInput !== 'object' || Array.isArray(fixerInput)) return null;
+      // The clone is a single isolated snapshot of the target node. Re-check it
+      // against the same limits so a stateful Proxy cannot pass the global
+      // preflight with one view and hand a different oversized/invalid view to
+      // the fixer. The subtree sits `segments.length` levels below the root.
+      const subtreeLimits: Limits = {
+        ...limits,
+        maxDepth: Math.max(0, limits.maxDepth - segments.length),
+      };
+      if (checkLimits(fixerInput as IRNode, subtreeLimits).length > 0) return null;
       rawResult = fixer(fixerInput as IRNode);
     } catch {
       return null;
@@ -320,17 +363,17 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer): Appli
   if (seg.index >= lengthRead.value) return null;
   const childRead = readOwnField(children as object, String(seg.index));
   if (!childRead.ok || !childRead.present) return null;
-  const applied = applyAtPath(childRead.value as IRNode, segments.slice(1), fixer);
-  if (applied === null) return null;
+  const appliedNode = applyAtPath(childRead.value as IRNode, segments.slice(1), fixer, limits);
+  if (appliedNode === null) return null;
   const copied = copyDataArray(children as object, lengthRead.value);
   if (copied === null) return null;
   const newChildren = copied as IRNode[];
-  newChildren[seg.index] = applied.node;
+  newChildren[seg.index] = appliedNode.node;
   const nextSlots = cloneSlotsWithUpdate(slots, seg.slot, newChildren);
   if (nextSlots === null) return null;
   const clonedNode = cloneNodeWithSlots(node, nextSlots);
   if (clonedNode === null) return null;
-  return { node: clonedNode, before: applied.before, after: applied.after };
+  return { node: clonedNode, before: appliedNode.before, after: appliedNode.after };
 }
 
 function degrade(request: FixRequest, reason: string): TraceEntry {
@@ -478,7 +521,8 @@ export function applyFixes(
   // Fixers receive a deep isolated copy. Validate the input with the same
   // structural and prop-size limits before cloning so a policy mutation or a
   // direct applyFixes call cannot make a sparse hostile array an unbounded walk.
-  const inputLimitTrace = checkLimits(root, limits).filter((entry) => FIXER_INPUT_STOP_RULES.has(entry.ruleId));
+  const resolvedLimits = snapshotLimits(limits);
+  const inputLimitTrace = checkLimits(root, resolvedLimits).filter((entry) => FIXER_INPUT_STOP_RULES.has(entry.ruleId));
   if (inputLimitTrace.length > 0) return { ir: root, trace: inputLimitTrace, applied: 0 };
   let ir = root;
   let applied = 0;
@@ -494,7 +538,7 @@ export function applyFixes(
       trace.push(degrade(request, `unusable fix path "${request.nodePath}"`));
       continue;
     }
-    const result = applyAtPath(ir, segments, fixer);
+    const result = applyAtPath(ir, segments, fixer, resolvedLimits);
     if (result === null) {
       trace.push(degrade(request, `fixer "${request.fixer}" not applicable`));
       continue;

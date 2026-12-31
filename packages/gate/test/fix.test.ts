@@ -256,6 +256,69 @@ describe('applyFixes', () => {
     expect(result.trace[0]?.message).toContain('fixer "ensureLabel" not applicable');
   });
 
+  it('rejects a stateful props proxy whose second view injects a function and never calls the fixer', () => {
+    const small = { text: 'safe' };
+    const bad = { text: 'safe', fn: () => 1 };
+    let ownKeysCalls = 0;
+    const props = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const input = makeNode('r', 'Row', props as never, {});
+    let fixerCalls = 0;
+    let fixerSawFn: unknown = 'not-called';
+    const result = applyFixes(input, [request({ nodePath: '<root>' })], {
+      ensureLabel: (node) => {
+        fixerCalls += 1;
+        fixerSawFn = node.props['fn'];
+        return ensureLabel(node);
+      },
+    });
+    expect(fixerCalls).toBe(0);
+    expect(fixerSawFn).toBe('not-called');
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(input);
+    expect(result.trace[0]?.message).toContain('fixer "ensureLabel" not applicable');
+  });
+
+  it('re-checks the fixer input snapshot against maxPropBytes after a stateful props proxy switches views', () => {
+    const small = { text: 'safe' };
+    const bad = { text: 'x'.repeat(20_000) };
+    let ownKeysCalls = 0;
+    const props = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const input = makeNode('r', 'Row', props as never, {});
+    let fixerCalls = 0;
+    const result = applyFixes(input, [request({ nodePath: '<root>' })], {
+      ensureLabel: (node) => {
+        fixerCalls += 1;
+        return ensureLabel(node);
+      },
+    });
+    expect(fixerCalls).toBe(0);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(input);
+    expect(result.trace[0]?.message).toContain('fixer "ensureLabel" not applicable');
+  });
+
   it('degrades to error+block for an unknown fixer without touching the tree', () => {
     const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'nope' })], FIXERS);
     expect(result.applied).toBe(0);
