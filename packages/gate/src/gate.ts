@@ -3,7 +3,7 @@ import { checkBudget, createBudgetPropVisitor, DEFAULT_BUDGETS, type Budgets } f
 import { applyFixes, type Fixer, type FixRequest } from './fix';
 import { cloneJsonValueSnapshot } from './json-clone';
 import { DEFAULT_LIMITS, checkLimits, type Limits } from './limits';
-import { checkSchema, validateCatalog, type Catalog } from './schema';
+import { checkSchema, snapshotCatalog, type Catalog } from './schema';
 import type { GateResult, Severity, TraceEntry, VerdictAction } from './types';
 import { checkWhitelist } from './whitelist';
 
@@ -571,10 +571,10 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   if (trace.some((entry) => entry.ruleId.startsWith('limits.'))) {
     return { ir, verdict: 'block', trace };
   }
-  if (catalogOption !== undefined) {
-    validateCatalog(catalogOption as Catalog);
-    trace.push(...checkSchema(ir, catalogOption as Catalog));
-    trace.push(...checkWhitelist(ir, catalogOption as Catalog));
+  const catalogSnapshot = catalogOption === undefined ? undefined : snapshotCatalog(catalogOption as Catalog);
+  if (catalogSnapshot !== undefined) {
+    trace.push(...checkSchema(ir, catalogSnapshot));
+    trace.push(...checkWhitelist(ir, catalogSnapshot));
   }
   let workingIr = ir;
   if (policyOption !== undefined) {
@@ -607,10 +607,10 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       return { ir: workingIr, verdict: 'block', trace };
     }
     let postPolicyCatalogTrace: TraceEntry[] = [];
-    if (catalogOption !== undefined) {
+    if (catalogSnapshot !== undefined) {
       postPolicyCatalogTrace = [
-        ...checkSchema(ir, catalogOption as Catalog),
-        ...checkWhitelist(ir, catalogOption as Catalog),
+        ...checkSchema(ir, catalogSnapshot),
+        ...checkWhitelist(ir, catalogSnapshot),
       ];
       const newPostPolicyCatalogEntries = appendDistinctTrace(trace, postPolicyCatalogTrace);
       if (newPostPolicyCatalogEntries > 0) {
@@ -638,13 +638,13 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         return { ir: workingIr, verdict: 'block', trace };
       }
       let postFixCatalogTrace: TraceEntry[] = [];
-      if (catalogOption !== undefined) {
+      if (catalogSnapshot !== undefined) {
         postFixCatalogTrace = [
-          ...checkSchema(fixResult.ir, catalogOption as Catalog),
-          ...checkWhitelist(fixResult.ir, catalogOption as Catalog),
+          ...checkSchema(fixResult.ir, catalogSnapshot),
+          ...checkWhitelist(fixResult.ir, catalogSnapshot),
         ];
       }
-      const newPostFixCatalogEntries = catalogOption === undefined ? 0 : appendDistinctTrace(trace, postFixCatalogTrace);
+      const newPostFixCatalogEntries = catalogSnapshot === undefined ? 0 : appendDistinctTrace(trace, postFixCatalogTrace);
       if (newPostFixLimitEntries > 0 || newPostFixBudgetEntries > 0 || newPostFixCatalogEntries > 0) {
         return { ir: workingIr, verdict: 'block', trace };
       }
@@ -659,7 +659,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         return { ir: workingIr, verdict: 'block', trace };
       }
       const recheck = recheckSnapshot.value;
-      const recheckBoundaries = recheckBoundariesForGate(fixResult.ir, limits, budgets, catalogOption as Catalog | undefined);
+      const recheckBoundaries = recheckBoundariesForGate(fixResult.ir, limits, budgets, catalogSnapshot);
       const newRecheckBoundaryEntries = appendDistinctTrace(trace, recheckBoundaries.trace);
       if (newRecheckBoundaryEntries > 0) {
         return { ir: workingIr, verdict: 'block', trace };
@@ -720,10 +720,10 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           return { ir: workingIr, verdict: 'block', trace };
         }
         let newRerunCatalogEntries = 0;
-        if (catalogOption !== undefined) {
+        if (catalogSnapshot !== undefined) {
           newRerunCatalogEntries = appendDistinctTrace(trace, [
-            ...checkSchema(rerun.ir, catalogOption as Catalog),
-            ...checkWhitelist(rerun.ir, catalogOption as Catalog),
+            ...checkSchema(rerun.ir, catalogSnapshot),
+            ...checkWhitelist(rerun.ir, catalogSnapshot),
           ]);
         }
         if (newRerunLimitEntries > 0 || newRerunBudgetEntries > 0 || newRerunCatalogEntries > 0) {
@@ -734,7 +734,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           trace.push(unreadablePolicyTrace('rerun: ' + rerunPolicySnapshot.detail));
           return { ir: workingIr, verdict: 'block', trace };
         }
-        const rerunBoundaries = recheckBoundariesForGate(rerun.ir, limits, budgets, catalogOption as Catalog | undefined);
+        const rerunBoundaries = recheckBoundariesForGate(rerun.ir, limits, budgets, catalogSnapshot);
         const newRerunBoundaryEntries = appendDistinctTrace(trace, rerunBoundaries.trace);
         if (newRerunBoundaryEntries > 0) {
           return { ir: workingIr, verdict: 'block', trace };

@@ -6,6 +6,7 @@ import { compilePolicy, evaluatePolicy } from '@genui/policy';
 import type { PolicyDocument, PolicyRuleData } from '@genui/policy';
 import { gate, projectVerdict, type PolicyEvaluation } from '../src/index';
 import type { Fixer } from '../src/index';
+import type { CatalogEntry } from '../src/schema';
 
 // ---------------------------------------------------------------------------
 // M1 task 1.4 (part 2) — gate wiring: policy stage + fix stage end-to-end
@@ -484,7 +485,45 @@ describe('gate with policy + fix wiring', () => {
     expect(result.verdict).toBe('block');
     expect(result.ir).toBe(ir);
     expect(result.trace.some((entry) => entry.ruleId === 'limits.children-count')).toBe(true);
-    expect(catalogReads).toBe(5);
+    // The catalog is snapshotted once up front; post-fix traversal is skipped.
+    expect(catalogReads).toBe(1);
+  });
+
+  it('snapshots a stateful catalog once so propsSchema cannot loosen after validation', () => {
+    const strictEntry: CatalogEntry = {
+      propsSchema: {
+        type: 'object',
+        required: ['content'],
+        properties: { content: { type: 'string' } },
+        additionalProperties: false,
+      },
+    };
+    const looseEntry = { propsSchema: { type: 'object' as const } };
+    let entryReads = 0;
+    const catalog = new Proxy(
+      { Text: strictEntry },
+      {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'Text') {
+            entryReads += 1;
+            return {
+              value: entryReads <= 1 ? strictEntry : looseEntry,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    const result = gate(makeNode('r', 'Text', { content: 123 }, {}), { catalog });
+    expect(entryReads).toBe(1);
+    expect(result.verdict).toBe('block');
+    expect(result.trace.some((entry) => entry.ruleId === 'schema.type')).toBe(true);
   });
 
   it('degrades an unknown fixer to error+block (fail-closed)', () => {

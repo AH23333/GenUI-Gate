@@ -321,7 +321,7 @@ export function schemaShapeErrors(schema: JsonSchemaSubset): string[] {
   return errors;
 }
 
-export function validateCatalog(catalog: Catalog): void {
+export function snapshotCatalog(catalog: Catalog): Catalog {
   const errors: string[] = [];
   if (!isPlainObject(catalog)) {
     throw new SchemaManifestError('invalid catalog manifest: catalog must be a plain object');
@@ -332,6 +332,7 @@ export function validateCatalog(catalog: Catalog): void {
   } catch {
     throw new SchemaManifestError('invalid catalog manifest: catalog keys are not readable');
   }
+  const snapshot: Record<string, { propsSchema: JsonSchemaSubset }> = {};
   for (const componentId of componentIds) {
     if (typeof componentId !== 'string') {
       errors.push(`catalog has unknown key "${String(componentId)}"`);
@@ -372,11 +373,34 @@ export function validateCatalog(catalog: Catalog): void {
       errors.push(`component "${componentId}": propsSchema must be an own data property`);
       continue;
     }
-    checkSchemaShape(schemaRead.value as JsonSchemaSubset, `${componentId}.propsSchema`, 1, errors);
+    let frozenSchema: JsonSchemaSubset;
+    try {
+      frozenSchema = snapshotSchemaNode(schemaRead.value, 'schema') as JsonSchemaSubset;
+    } catch (error) {
+      const fallbackErrors: string[] = [];
+      checkSchemaShape(schemaRead.value as JsonSchemaSubset, `${componentId}.propsSchema`, 1, fallbackErrors);
+      errors.push(...fallbackErrors);
+      errors.push(
+        `component "${componentId}": propsSchema is not readable (${error instanceof Error ? error.message : String(error)})`,
+      );
+      continue;
+    }
+    checkSchemaShape(frozenSchema, `${componentId}.propsSchema`, 1, errors);
+    Object.defineProperty(snapshot, componentId, {
+      value: { propsSchema: frozenSchema },
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
   if (errors.length > 0) {
     throw new SchemaManifestError(`invalid catalog manifest: ${errors.join('; ')}`);
   }
+  return snapshot as Catalog;
+}
+
+export function validateCatalog(catalog: Catalog): void {
+  snapshotCatalog(catalog);
 }
 
 function codePointLength(value: string): number {

@@ -279,6 +279,46 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     ).toThrow(SchemaManifestError);
   });
 
+  it('rejects unreadable catalog entry and propsSchema descriptors during one-pass snapshot', () => {
+    let getterReads = 0;
+    const catalogWithAccessorEntry: Record<string, unknown> = {};
+    Object.defineProperty(catalogWithAccessorEntry, 'Text', {
+      enumerable: true,
+      get() {
+        getterReads += 1;
+        return { propsSchema: { type: 'object' } };
+      },
+    });
+    expect(() => validateCatalog(catalogWithAccessorEntry as unknown as Catalog)).toThrow(
+      /entry must be an own data property/,
+    );
+
+    const entryWithUnkeysAccessor = new Proxy(
+      { propsSchema: { type: 'object' } },
+      {
+        ownKeys() {
+          throw new Error('entry ownKeys trap');
+        },
+      },
+    );
+    expect(() => validateCatalog({ Text: entryWithUnkeysAccessor } as unknown as Catalog)).toThrow(
+      /entry keys are not readable/,
+    );
+
+    const getterSchema: Record<string, unknown> = {};
+    Object.defineProperty(getterSchema, 'propsSchema', {
+      enumerable: true,
+      get() {
+        getterReads += 1;
+        return { type: 'object' };
+      },
+    });
+    expect(() => validateCatalog({ Text: getterSchema } as unknown as Catalog)).toThrow(
+      /propsSchema must be an own data property/,
+    );
+    expect(getterReads).toBe(0);
+  });
+
   it('fails closed on hostile manifests and props without invoking getters or leaking raw errors', () => {
     let schemaReads = 0;
     const getterSchema: Record<string, unknown> = {};
