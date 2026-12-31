@@ -150,10 +150,13 @@ function mergeDefined<T extends object>(defaults: T, overrides: Partial<T> | und
         );
       }
       const read = readOwnField(overrides as object, key);
-      if (!read.ok) {
+      // A stateful Proxy can list an allowed override key in ownKeys and then
+      // hide its descriptor: treating that as "unset" silently kept the looser
+      // default limit instead of failing the tightening.
+      if (!read.ok || !read.present) {
         throw new RangeError(`gate options.${label}.${key} must be an own data property`);
       }
-      if (read.present && read.value !== undefined) merged[key] = read.value;
+      if (read.value !== undefined) merged[key] = read.value;
     }
   }
   return merged as T;

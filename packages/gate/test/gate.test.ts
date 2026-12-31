@@ -162,6 +162,32 @@ describe('gate', () => {
     expect(gate(sampleTree()).verdict).toBe('pass');
   });
 
+  it('rejects nested limit/budget override keys listed in ownKeys whose descriptors vanish', () => {
+    const ir = chain(5);
+    const vanishingLimits = new Proxy(
+      {},
+      {
+        ownKeys: () => ['maxDepth'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(() => gate(ir, { limits: vanishingLimits as never })).toThrow(
+      /gate options\.limits\.maxDepth must be an own data property/,
+    );
+    const vanishingBudget = new Proxy(
+      {},
+      {
+        ownKeys: () => ['maxTextLength'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(() => gate(ir, { budget: vanishingBudget as never })).toThrow(
+      /gate options\.budget\.maxTextLength must be an own data property/,
+    );
+    expect(gate(ir, { limits: { maxDepth: 1 } }).verdict).toBe('block');
+    expect(gate(ir, { limits: { maxDepth: undefined } as never }).verdict).toBe('pass');
+  });
+
   it('rejects non-enumerable unknown gate option, limit, and budget keys', () => {
     const ir = chain(5);
     const hiddenOptions: Record<string, unknown> = {};
