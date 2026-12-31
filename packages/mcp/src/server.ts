@@ -780,26 +780,35 @@ function encodeBundleJson(
       }
       return `[${parts.join(',')}]`;
     }
-    let keys: string[];
+    let ownKeys: (string | symbol)[];
     try {
-      keys = Object.keys(value);
+      ownKeys = Reflect.ownKeys(value);
     } catch {
       return null;
     }
-    const parts: string[] = [];
-    let outLength = 2;
-    for (const key of keys) {
+    // Read each enumerable string key's descriptor once so a stateful Proxy
+    // cannot change enumerability or hide a value between Object.keys and the
+    // serialization read.
+    const entries: { key: string; value: unknown }[] = [];
+    for (const key of ownKeys) {
+      if (typeof key !== 'string') continue;
       let descriptor: PropertyDescriptor | undefined;
       try {
         descriptor = Object.getOwnPropertyDescriptor(value, key);
       } catch {
         return null;
       }
-      if (descriptor === undefined) continue;
+      if (descriptor === undefined || !descriptor.enumerable) continue;
       if (!('value' in descriptor)) return null;
-      const encoded = encodeBundleJson(descriptor.value, stack, depth + 1, maxChars);
+      entries.push({ key, value: descriptor.value });
+    }
+    const parts: string[] = [];
+    let outLength = 2;
+    for (const entry of entries) {
+      const encoded = encodeBundleJson(entry.value, stack, depth + 1, maxChars);
       if (encoded === null) return null;
       if (encoded === undefined) continue;
+      const key = entry.key;
       if (key.length > maxChars) throw new BundleBudgetExceeded();
       const encodedKey = JSON.stringify(key);
       if (encodedKey.length > maxChars) throw new BundleBudgetExceeded();

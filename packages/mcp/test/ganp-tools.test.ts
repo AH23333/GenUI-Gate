@@ -581,6 +581,43 @@ describe('GANP verify (genui_verify)', () => {
     expect(observedKeys).toEqual(['formatVersion']);
   });
 
+  it('reads each bundle object descriptor once instead of dropping keys on a second view', () => {
+    const target = { formatVersion: 1, secret: 'keep-me' };
+    let descriptorReads = 0;
+    const stateful = new Proxy(target, {
+      ownKeys(t) {
+        return Reflect.ownKeys(t);
+      },
+      getOwnPropertyDescriptor(t, key) {
+        descriptorReads += 1;
+        if (descriptorReads > 2) return undefined;
+        return Reflect.getOwnPropertyDescriptor(t, key);
+      },
+    });
+    let observed: unknown = null;
+    const res = handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: VERIFY_TOOL_NAME,
+          arguments: { bundle: stateful, publicKey: keyPair.publicKeyPem },
+        },
+      },
+      {
+        ...deps,
+        verifyBundle: (bundle) => {
+          observed = bundle;
+          return { ok: true, verifiedCount: 0, gateVersion: GATE_VERSION, inputSha256: null, verdictChecked: false };
+        },
+      },
+    );
+    expectOk(res);
+    expect(descriptorReads).toBe(2);
+    expect(observed).toEqual(target);
+  });
+
   it('ignores hidden non-enumerable toJSON getters on object bundles', () => {
     const invoke = (bundleArg: Record<string, unknown>): Record<string, unknown> => {
       const response = handleMcpMessage(
