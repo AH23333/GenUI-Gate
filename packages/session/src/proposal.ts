@@ -825,13 +825,12 @@ export class ProposalSession {
   }
 
   getStaged(zone: string): StagedProposal | null {
-    assertZone(zone);
-    return this.zoneState(zone).staged;
+    return this.readZone(zone)?.staged ?? null;
   }
 
   getApplied(zone: string): CommittedProposal | null {
-    assertZone(zone);
-    return this.currentApplied(this.zoneState(zone));
+    const state = this.readZone(zone);
+    return state === undefined ? null : this.currentApplied(state);
   }
 
   /**
@@ -841,25 +840,30 @@ export class ProposalSession {
    * - 无 commit 的 zone 返回空数组；applied 下标 = getRevertDepth()（cursor 即 applied 下标）。
    */
   getHistory(zone: string): readonly CommittedProposal[] {
-    assertZone(zone);
-    return [...this.zoneState(zone).ring];
+    const state = this.readZone(zone);
+    return state === undefined ? [] : [...state.ring];
   }
 
   /** 可回滚深度（cursor）：再深即 no-snapshot */
   getRevertDepth(zone: string): number {
-    assertZone(zone);
-    const cursor = this.zoneState(zone).cursor;
-    return cursor < 0 ? 0 : cursor;
+    const state = this.readZone(zone);
+    if (state === undefined || state.cursor < 0) return 0;
+    return state.cursor;
   }
 
   isZoneLocked(zone: string): boolean {
-    assertZone(zone);
-    return this.zoneState(zone).locked;
+    return this.readZone(zone)?.locked ?? false;
   }
 
   /** 全部 zone 名，按字典序（确定性） */
   getZones(): string[] {
     return [...this.zones.keys()].sort();
+  }
+
+  /** 只读查询：校验 zone 名但不注册未知 zone，避免读操作污染 getZones。 */
+  private readZone(zone: string): ZoneState | undefined {
+    assertZone(zone);
+    return this.zones.get(zone);
   }
 
   private zoneState(zone: string): ZoneState {
