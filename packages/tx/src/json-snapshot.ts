@@ -86,21 +86,23 @@ function cloneValue(value: unknown, depth: number, active: Set<object>): JsonVal
     } catch {
       throw new RangeError('value must be a JSON value');
     }
+    const entries: { key: string; value: unknown }[] = [];
     for (const key of ownKeys) {
       if (typeof key !== 'string') throw new RangeError('value must be a JSON value');
-    }
-    let keys: string[];
-    try {
-      keys = Object.keys(record);
-    } catch {
-      throw new RangeError('value must be a JSON value');
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(record, key);
+      } catch {
+        throw new RangeError('value must be a JSON value');
+      }
+      if (descriptor === undefined || !descriptor.enumerable) continue;
+      if (!('value' in descriptor)) throw new RangeError('value must be a JSON value');
+      entries.push({ key, value: descriptor.value });
     }
     const copy: Record<string, JsonValue> = {};
-    for (const key of keys) {
-      const field = readOwnData(record, key);
-      if (!field.present) throw new RangeError('value must be a JSON value');
-      Object.defineProperty(copy, key, {
-        value: cloneValue(field.value, depth + 1, active),
+    for (const entry of entries) {
+      Object.defineProperty(copy, entry.key, {
+        value: cloneValue(entry.value, depth + 1, active),
         writable: true,
         enumerable: true,
         configurable: true,

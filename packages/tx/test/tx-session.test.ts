@@ -1670,7 +1670,8 @@ describe('TxSession JSON snapshots', () => {
     const session = new TxSession();
     const staged = session.stage(action);
     expect(staged.status).toBe('staged');
-    expect(ownKeysCalls).toBe(2);
+    // cloneJsonValue now enumerates object ownKeys in a single view.
+    expect(ownKeysCalls).toBe(1);
     const stagedUnit = session.getStaged() as unknown as { describe: Record<string, unknown> };
     expect(stagedUnit.describe).toEqual(small);
   });
@@ -1700,7 +1701,8 @@ describe('TxSession JSON snapshots', () => {
     } as never);
     const result = await session.commit();
     expect(result.status).toBe('committed');
-    expect(ownKeysCalls).toBe(2);
+    // cloneJsonValue now enumerates object ownKeys in a single view.
+    expect(ownKeysCalls).toBe(1);
     expect(result.tx!.evidence).toEqual(small);
   });
 

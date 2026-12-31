@@ -174,7 +174,8 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
       tipHash: valid.hash,
       kindCounts: { stage: 1 },
     });
-    expect(payloadOwnKeys).toBe(2);
+    // cloneJsonValue now enumerates object ownKeys in a single view.
+    expect(payloadOwnKeys).toBe(1);
   });
 
   it('rejects huge sparse entries arrays without scanning or materializing indices', () => {

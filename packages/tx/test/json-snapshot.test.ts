@@ -95,4 +95,51 @@ describe('cloneJsonValue', () => {
     expect(() => cloneJsonValue(forged as never)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('reads object ownKeys and descriptors once for stateful Proxies', () => {
+    let ownKeysCalls = 0;
+    const statefulValue = new Proxy(
+      { a: 1 },
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return ownKeysCalls <= 1 ? ['a'] : [];
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    expect(cloneJsonValue(statefulValue as never)).toEqual({ a: 1 });
+    expect(ownKeysCalls).toBe(1);
+
+    let getterCalls = 0;
+    const accessorTarget: Record<string, unknown> = {};
+    Object.defineProperty(accessorTarget, 'a', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        return 1;
+      },
+    });
+    let accessorOwnKeysCalls = 0;
+    const statefulAccessor = new Proxy(accessorTarget, {
+      ownKeys(target) {
+        accessorOwnKeysCalls += 1;
+        return accessorOwnKeysCalls <= 1 ? Reflect.ownKeys(target) : [];
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    expect(() => cloneJsonValue(statefulAccessor as never)).toThrow(RangeError);
+    expect(getterCalls).toBe(0);
+  });
 });

@@ -517,12 +517,13 @@ describe('KAN-210 hostile restoration', () => {
     const ledger = new TxLedger();
     const appended = makeProxy();
     const entry = ledger.append('op', appended.proxy as never);
-    expect(appended.calls()).toBe(2);
+    // cloneJsonValue now enumerates object ownKeys in a single view.
+    expect(appended.calls()).toBe(1);
     expect(entry.payload).toEqual(small);
     expect(ledger.length).toBe(1);
     const checked = makeProxy();
     expect(() => ledger.assertCanAppend('op', checked.proxy as never)).not.toThrow();
-    expect(checked.calls()).toBe(2);
+    expect(checked.calls()).toBe(1);
     expect(ledger.length).toBe(1);
   });
 
