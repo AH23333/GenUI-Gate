@@ -296,12 +296,32 @@ function fieldValue(read: OwnFieldRead): unknown {
   return read.ok && read.present ? read.value : undefined;
 }
 
+function isPlainJsonRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A canonical, JSON-parsed value is only a usable timeline tree when it has IRNode shape. */
+function isIrNodeTree(value: unknown): value is IRNode {
+  if (!isPlainJsonRecord(value)) return false;
+  if (typeof value['id'] !== 'string' || typeof value['type'] !== 'string') return false;
+  if (!isPlainJsonRecord(value['props']) || !isPlainJsonRecord(value['slots'])) return false;
+  for (const slotName of Object.keys(value['slots'])) {
+    const children = value['slots'][slotName];
+    if (!Array.isArray(children)) return false;
+    for (const child of children) {
+      if (!isIrNodeTree(child)) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Read each snapshot field once and canonicalize irPrime once into a detached
  * plain tree. The same canonical view is used for the integrity hash, the
  * reported tree diff and the next entry's previous tree, so a stateful Proxy
  * cannot present a verified tree to integrity checking and a different tree or
- * forged hash to display/diff.
+ * forged hash to display/diff. A hash-consistent primitive, array, or
+ * non-IRNode object is still malformed history and must not report verified.
  */
 function prepareSnapshot(snap: unknown): PreparedSnapshot {
   const fields = snapshotFields(snap);
@@ -312,15 +332,17 @@ function prepareSnapshot(snap: unknown): PreparedSnapshot {
       const canonical = canonicalize(fields.irPrime.value as JsonValue);
       const computedHash = sha256Hex(canonical);
       const parsed = JSON.parse(canonical) as unknown;
-      irPrime = parsed !== null && typeof parsed === 'object' ? (parsed as IRNode) : null;
-      const expected = fields.irPrimeHash;
-      if (
-        expected.ok &&
-        expected.present &&
-        typeof expected.value === 'string' &&
-        expected.value === computedHash
-      ) {
-        integrity = 'verified';
+      if (isIrNodeTree(parsed)) {
+        irPrime = parsed;
+        const expected = fields.irPrimeHash;
+        if (
+          expected.ok &&
+          expected.present &&
+          typeof expected.value === 'string' &&
+          expected.value === computedHash
+        ) {
+          integrity = 'verified';
+        }
       }
     } catch {
       irPrime = null;

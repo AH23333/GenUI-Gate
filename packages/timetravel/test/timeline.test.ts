@@ -415,6 +415,31 @@ describe('buildTimeline', () => {
     expect(timeline.entries[1]!.diffCounts).toEqual(zeros);
   });
 
+  it('防投毒：hash 自洽的非 IRNode 形状（primitive/array/object）仍标 tampered', () => {
+    const base = commitAll([T1])[0]!;
+    const zeros = { added: 0, removed: 0, changed: 0, unchanged: 0 };
+    const forgedTrees: unknown[] = [
+      'not-an-ir-node',
+      null,
+      [],
+      { id: 'only-id' },
+      { id: 'x', type: 'Column', props: 'not-object', slots: {} },
+      { id: 'x', type: 'Column', props: {}, slots: { default: 'not-array' } },
+      { id: 'x', type: 'Column', props: {}, slots: { default: [{ id: 'child', type: 1, props: {}, slots: {} }] } },
+    ];
+    for (const forged of forgedTrees) {
+      const snapshot = {
+        ...base,
+        irPrime: forged as IRNode,
+        irPrimeHash: specHash(forged as unknown as IRNode),
+      } as CommittedProposal;
+      const timeline = buildTimeline([snapshot]);
+      expect(timeline.tampered).toBe(true);
+      expect(timeline.entries[0]!.integrity).toBe('tampered');
+      expect(timeline.entries[0]!.diffCounts).toEqual(zeros);
+    }
+  });
+
   it('防投毒：null 快照、非数组 trace 与非对象 trace 条目也不抛', () => {
     const history = commitAll([T1, T2]);
     const badTrace = { ...history[1]!, trace: null as unknown as GateResult['trace'] };
