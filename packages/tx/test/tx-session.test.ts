@@ -1650,6 +1650,31 @@ describe('TxSession JSON snapshots', () => {
     expect(committed.tx!.evidence).toEqual({ ok: true });
   });
 
+  it('snapshots a stateful action describe once instead of validating then cloning a second view', () => {
+    const small = { op: 'ok' };
+    const bad = { op: () => 1 };
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 2 ? target : bad);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : bad, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const action = { ...makeAction({ kind: 'op' }).action, describe: stateful as never };
+    const session = new TxSession();
+    const staged = session.stage(action);
+    expect(staged.status).toBe('staged');
+    expect(ownKeysCalls).toBe(2);
+    const stagedUnit = session.getStaged() as unknown as { describe: Record<string, unknown> };
+    expect(stagedUnit.describe).toEqual(small);
+  });
+
   it('stage reads action fields via own data descriptors without running accessors', () => {
     let reads = 0;
     const action = makeAction({ kind: 'deploy' }).action as unknown as Record<string, unknown>;

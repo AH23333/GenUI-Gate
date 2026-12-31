@@ -314,7 +314,13 @@ function snapshotAction(action: unknown): TxAction {
     throw new RangeError('action.kind must be a non-empty string');
   }
   const describeField = readActionField(action, 'describe', 'action.describe must be a JSON value');
-  if (!describeField.present || !isJsonValue(describeField.value)) {
+  if (!describeField.present) {
+    throw new RangeError('action.describe must be a JSON value');
+  }
+  let describeSnapshot: JsonValue;
+  try {
+    describeSnapshot = cloneJson(describeField.value as JsonValue);
+  } catch {
     throw new RangeError('action.describe must be a JSON value');
   }
   const requiresConfirmationField = readActionField(
@@ -347,7 +353,7 @@ function snapshotAction(action: unknown): TxAction {
   }
   const snapshot: Record<string, unknown> = {
     kind: kindField.value,
-    describe: cloneJson(describeField.value as JsonValue),
+    describe: describeSnapshot,
     requiresConfirmation:
       requiresConfirmationField.present && requiresConfirmationField.value === true,
   };
