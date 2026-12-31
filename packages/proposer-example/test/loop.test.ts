@@ -313,6 +313,51 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects option and gateOptions keys listed in ownKeys whose descriptors vanish', () => {
+    const vanishingGateOptions = new Proxy(
+      {},
+      {
+        ownKeys: () => ['policy'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(
+      () => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: vanishingGateOptions as never }),
+    ).toThrow(/options\.gateOptions\.policy must be an own data property/);
+    const vanishingLimits = new Proxy(
+      {},
+      {
+        ownKeys: () => ['maxDepth'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(
+      () => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: { limits: vanishingLimits as never } }),
+    ).toThrow(/options\.gateOptions\.limits\.maxDepth must be an own data property/);
+    const vanishingZone = new Proxy(
+      { rules: [], surfaceId: 'x' },
+      {
+        ownKeys: (target) => [...Reflect.ownKeys(target), 'zone'],
+        getOwnPropertyDescriptor: (target, key) =>
+          key === 'zone' ? undefined : Reflect.getOwnPropertyDescriptor(target, key),
+      },
+    );
+    expect(() => new ClosedLoop(vanishingZone as never)).toThrow(/options\.zone must be an own data property/);
+    const vanishingArbitration = new Proxy(
+      {},
+      {
+        ownKeys: () => ['platformPolicy'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(
+      () => new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: vanishingArbitration as never }),
+    ).toThrow(/options\.arbitration\.platformPolicy must be an own data property/);
+    expect(
+      new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: { limits: { maxDepth: 8 } } }),
+    ).toBeInstanceOf(ClosedLoop);
+  });
+
   it('rejects an array passed as constructor options', () => {
     const arrayOptions = Object.assign([], { surfaceId: 'x', rules: [] });
     expect(() => new ClosedLoop(arrayOptions as never)).toThrow(TypeError);

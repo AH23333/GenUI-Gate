@@ -165,17 +165,15 @@ function copyOwnDataRecord(value: Record<string, unknown>, label: string): Recor
       throw new RangeError(`${label} has unknown key "${String(key)}"`);
     }
     const read = readOwnField(value, key);
-    if (read.kind === 'unreadable') {
+    if (read.kind !== 'data') {
       throw new RangeError(`${label}.${key} must be an own data property`);
     }
-    if (read.kind === 'data') {
-      Object.defineProperty(copy, key, {
-        value: read.value,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    }
+    Object.defineProperty(copy, key, {
+      value: read.value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return copy;
 }
@@ -284,6 +282,7 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
   } catch {
     throw new RangeError('options.arbitration keys are not readable');
   }
+  const listedArbitrationKeys = new Set<string>();
   for (const key of arbitrationKeys) {
     // A misspelled arbitration key ("userPrefernce") used to be dropped, so the
     // platform policy applied while the host believed user preference won.
@@ -292,11 +291,12 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
         `options.arbitration has unknown key "${String(key)}" (known: ${ARBITRATION_KEYS.join(', ')})`,
       );
     }
+    listedArbitrationKeys.add(key);
   }
   const copy: Record<string, unknown> = {};
   for (const key of ARBITRATION_KEYS) {
     const read = readOwnField(value, key);
-    if (read.kind === 'unreadable') {
+    if (read.kind === 'unreadable' || (read.kind === 'missing' && listedArbitrationKeys.has(key))) {
       throw new RangeError(`options.arbitration.${key} must be an own data property`);
     }
     if (read.kind === 'data' && read.value !== undefined) {
@@ -380,6 +380,7 @@ export class ClosedLoop {
       'metricsOptions',
       'ringSize',
     ];
+    const listedOptionKeys = new Set<string>();
     for (const key of optionKeys) {
       // A typo in an option key (gateOption vs gateOptions, zoneName vs zone)
       // must not silently drop the host's intent: the loop would otherwise run
@@ -387,6 +388,7 @@ export class ClosedLoop {
       if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
         throw new RangeError(`options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
       }
+      listedOptionKeys.add(key);
     }
     const surfaceRead = readOwnField(options, 'surfaceId');
     if (surfaceRead.kind === 'unreadable') {
@@ -397,7 +399,7 @@ export class ClosedLoop {
       throw new RangeError('options.surfaceId must be a non-empty string');
     }
     const zoneRead = readOwnField(options, 'zone');
-    if (zoneRead.kind === 'unreadable') {
+    if (zoneRead.kind === 'unreadable' || (zoneRead.kind === 'missing' && listedOptionKeys.has('zone'))) {
       throw new RangeError('options.zone must be an own data property');
     }
     const rawZone = zoneRead.kind === 'data' ? zoneRead.value : undefined;
@@ -425,7 +427,7 @@ export class ClosedLoop {
     const rules = rulesValue as readonly ProposerRule[];
     const readOptional = (key: string): unknown => {
       const read = readOwnField(options, key);
-      if (read.kind === 'unreadable') {
+      if (read.kind === 'unreadable' || (read.kind === 'missing' && listedOptionKeys.has(key))) {
         throw new RangeError(`options.${key} must be an own data property`);
       }
       return read.kind === 'data' ? read.value : undefined;
