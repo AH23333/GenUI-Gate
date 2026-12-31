@@ -431,6 +431,52 @@ describe('compilePolicy', () => {
     expect(compileError.message).not.toContain('accessor');
   });
 
+  it('rejects sparse arrays before scanning index descriptors', () => {
+    const length = 20_000;
+    let reads = 0;
+    const forged = new Proxy([] as unknown[], {
+      getOwnPropertyDescriptor(_target, prop) {
+        if (prop === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        reads += 1;
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    const error = expectIssue({ baseline: forged } as unknown as PolicyDocument, 'layer must not be sparse');
+    expect(error.issues).toEqual([
+      { layer: 'baseline', ruleId: null, message: 'layer must not be sparse' },
+    ]);
+    expect(reads).toBe(0);
+
+    let presentReads = 0;
+    const forgedPresent = new Proxy(['label'], {
+      getOwnPropertyDescriptor(_target, prop) {
+        if (prop === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        presentReads += 1;
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    const presentError = expectIssue(
+      {
+        baseline: [{ id: 'r', match: { props: { present: forgedPresent } }, severity: 'info', action: 'pass', message: 'm' }],
+      } as unknown as PolicyDocument,
+      'match.props.present must not be sparse',
+    );
+    expect(presentError.issues).toEqual([
+      { layer: 'baseline', ruleId: 'r', message: 'match.props.present must not be sparse' },
+    ]);
+    expect(presentReads).toBe(0);
+  });
+
   it('rejects policy arrays carrying extra own properties', () => {
     const baseline = [{ id: 'r', severity: 'info', action: 'pass', message: 'm' }];
     Object.defineProperty(baseline, 'extra', { value: 'hidden', enumerable: false });

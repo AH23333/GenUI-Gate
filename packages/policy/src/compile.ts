@@ -89,13 +89,14 @@ function makeCollector(): Collector {
   };
 }
 
-type SnapshotFailure = 'not-object' | 'accessor' | 'hostile' | 'extra-properties';
+type SnapshotFailure = 'not-object' | 'accessor' | 'hostile' | 'extra-properties' | 'sparse';
 
 type SnapshotResult<T> = { ok: true; value: T } | { ok: false; reason: SnapshotFailure };
 
 function snapshotFailureMessage(label: string, reason: SnapshotFailure, expected: string): string {
   if (reason === 'accessor') return `${label} must not contain accessor properties`;
   if (reason === 'extra-properties') return `${label} must not carry extra properties`;
+  if (reason === 'sparse') return `${label} must not be sparse`;
   if (reason === 'hostile') return `${label} could not be read safely`;
   return `${label} ${expected}`;
 }
@@ -179,14 +180,21 @@ function snapshotArray(value: unknown): SnapshotResult<unknown[]> {
   } catch {
     return { ok: false, reason: 'hostile' };
   }
+  let indexCount = 0;
   for (const key of ownKeys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
     }
     return { ok: false, reason: 'extra-properties' };
   }
+  // Sparse arrays/proxies must be rejected before scanning length descriptors or
+  // materializing one placeholder per hole.
+  if (indexCount !== length) return { ok: false, reason: 'sparse' };
   const items: unknown[] = [];
   for (let i = 0; i < length; i++) {
     let descriptor: PropertyDescriptor | undefined;
@@ -195,10 +203,7 @@ function snapshotArray(value: unknown): SnapshotResult<unknown[]> {
     } catch {
       return { ok: false, reason: 'hostile' };
     }
-    if (descriptor === undefined) {
-      items.push(undefined);
-      continue;
-    }
+    if (descriptor === undefined) return { ok: false, reason: 'hostile' };
     if (!('value' in descriptor)) return { ok: false, reason: 'accessor' };
     items.push(descriptor.value);
   }
