@@ -91,35 +91,6 @@ function readOwnDataProperty(record: Record<string, unknown>, key: string): { pr
   return { present: true, value: descriptor.value };
 }
 
-function isWellFormedEntry(entry: unknown): boolean {
-  try {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
-    const proto = Object.getPrototypeOf(entry);
-    if (proto !== Object.prototype && proto !== null) return false;
-    const record = entry as Record<string, unknown>;
-    const seq = readOwnDataProperty(record, 'seq');
-    const kind = readOwnDataProperty(record, 'kind');
-    const prevHash = readOwnDataProperty(record, 'prevHash');
-    const hash = readOwnDataProperty(record, 'hash');
-    const payload = readOwnDataProperty(record, 'payload');
-    if (!seq.present || !kind.present || !prevHash.present || !hash.present || !payload.present) {
-      return false;
-    }
-    return (
-      typeof seq.value === 'number' &&
-      Number.isSafeInteger(seq.value) &&
-      seq.value >= 1 &&
-      typeof kind.value === 'string' &&
-      kind.value !== '' &&
-      typeof prevHash.value === 'string' &&
-      typeof hash.value === 'string' &&
-      isJsonValue(payload.value)
-    );
-  } catch {
-    return false;
-  }
-}
-
 /** Read a restorable chain entry once into plain data. Caller-controlled proxy
  * descriptors must not be re-read between shape validation and adoption. */
 function snapshotRestorableEntry(entry: unknown): TxLedgerEntry | null {
@@ -150,18 +121,6 @@ function snapshotRestorableEntry(entry: unknown): TxLedgerEntry | null {
   } catch {
     return null;
   }
-}
-
-/** Copy only the five canonical own data fields (extra props/accessors are ignored, never read). */
-function adoptEntry(entry: TxLedgerEntry): TxLedgerEntry {
-  const record = entry as unknown as Record<string, unknown>;
-  return {
-    seq: readOwnDataProperty(record, 'seq').value as number,
-    kind: readOwnDataProperty(record, 'kind').value as string,
-    payload: readOwnDataProperty(record, 'payload').value as JsonValue,
-    prevHash: readOwnDataProperty(record, 'prevHash').value as string,
-    hash: readOwnDataProperty(record, 'hash').value as string,
-  };
 }
 
 function entryHash(entry: Omit<TxLedgerEntry, 'hash'>): string {
@@ -330,10 +289,14 @@ export function inspectLedger(input: unknown): LedgerInspection {
       } catch {
         return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
       }
-      if (descriptor === undefined || !('value' in descriptor) || !isWellFormedEntry(descriptor.value)) {
+      if (descriptor === undefined || !('value' in descriptor)) {
         return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
       }
-      entries.push(adoptEntry(descriptor.value));
+      const adoptedEntry = snapshotRestorableEntry(descriptor.value);
+      if (adoptedEntry === null) {
+        return { status: 'shape-error', message: `entry ${i} is not a well-formed chain entry`, entryIndex: i };
+      }
+      entries.push(adoptedEntry);
     }
     const verification = verifyChain(entries);
     if (!verification.ok) {

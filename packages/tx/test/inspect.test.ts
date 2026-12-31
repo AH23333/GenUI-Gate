@@ -132,6 +132,28 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     expect(indexReads).toBe(0);
   });
 
+  it('snapshots each chain entry once instead of re-reading it between shape check and hashing', () => {
+    const valid = buildLedger().getEntries()[0]!;
+    let kindReads = 0;
+    const stateful = new Proxy(valid, {
+      getOwnPropertyDescriptor(target, key) {
+        const desc = Reflect.getOwnPropertyDescriptor(target, key);
+        if (key === 'kind' && desc !== undefined && 'value' in desc) {
+          kindReads += 1;
+          if (kindReads >= 2) return { ...desc, value: 'changed' };
+        }
+        return desc;
+      },
+    });
+    expect(inspectLedger([stateful])).toEqual({
+      status: 'ok',
+      entryCount: 1,
+      tipHash: valid.hash,
+      kindCounts: { stage: 1 },
+    });
+    expect(kindReads).toBe(1);
+  });
+
   it('rejects huge sparse entries arrays without scanning or materializing indices', () => {
     const valid = buildLedger().getEntries()[0]!;
     const target = new Array(50_000);
