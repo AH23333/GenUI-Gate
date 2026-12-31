@@ -832,6 +832,26 @@ describe('applyFixes', () => {
     expect(result.ir).toEqual({ id: 'n', type: 'Text', props: { text: 'safe' }, slots: {} });
   });
 
+  it('degrades fixer-returned nodes with accessor fields without running getters', () => {
+    let reads = 0;
+    const node: Record<string, unknown> = { id: 'n', type: 'Text', slots: {} };
+    Object.defineProperty(node, 'props', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        reads += 1;
+        return { text: 'accessor' };
+      },
+    });
+    const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'accessor' })], {
+      accessor: () => ({ node: node as unknown as IRNode, before: null, after: null }),
+    });
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(root);
+    expect(result.trace[0]).toMatchObject({ action: 'block' });
+    expect(reads).toBe(0);
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};

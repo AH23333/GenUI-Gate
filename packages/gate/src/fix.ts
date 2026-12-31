@@ -106,22 +106,35 @@ interface FixerCloneState {
   remaining: number;
 }
 
+class FixerInputCloneError extends Error {
+  readonly structural: boolean;
+  constructor(message: string, structural: boolean) {
+    super(message);
+    this.name = 'FixerInputCloneError';
+    this.structural = structural;
+  }
+}
+
+function failFixerInputClone(message: string, structural = true): never {
+  throw new FixerInputCloneError(message, structural);
+}
+
 function cloneFixerInput(
   value: unknown,
   state: FixerCloneState = { remaining: MAX_FIXER_INPUT_VALUES },
   depth = 0,
   active = new Set<object>(),
 ): unknown {
-  if (state.remaining <= 0) throw new Error('fixer input exceeds value budget');
+  if (state.remaining <= 0) failFixerInputClone('fixer input exceeds value budget');
   state.remaining -= 1;
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Error('fixer input contains a non-finite number');
+    if (!Number.isFinite(value)) failFixerInputClone('fixer input contains a non-finite number', false);
     return value;
   }
-  if (typeof value !== 'object') throw new Error('fixer input contains a non-JSON value');
-  if (depth >= MAX_FIXER_INPUT_DEPTH) throw new Error('fixer input exceeds depth budget');
-  if (active.has(value)) throw new Error('fixer input contains a cycle');
+  if (typeof value !== 'object') failFixerInputClone('fixer input contains a non-JSON value', false);
+  if (depth >= MAX_FIXER_INPUT_DEPTH) failFixerInputClone('fixer input exceeds depth budget');
+  if (active.has(value)) failFixerInputClone('fixer input contains a cycle');
   active.add(value);
   try {
     const isArray = Array.isArray(value);
@@ -130,22 +143,28 @@ function cloneFixerInput(
       try {
         proto = Object.getPrototypeOf(value);
       } catch {
-        throw new Error('fixer input has an unreadable prototype');
+        failFixerInputClone('fixer input has an unreadable prototype');
       }
-      if (proto !== Object.prototype && proto !== null) throw new Error('fixer input contains a non-plain object');
+      if (proto !== Object.prototype && proto !== null) failFixerInputClone('fixer input contains a non-plain object', false);
     }
     if (isArray) {
       const length = readOwnField(value, 'length');
-      if (!length.ok || !length.present || typeof length.value !== 'number' || !Number.isSafeInteger(length.value) || length.value < 0) {
-        throw new Error('fixer input has an unreadable array');
+      if (
+        !length.ok ||
+        !length.present ||
+        typeof length.value !== 'number' ||
+        !Number.isSafeInteger(length.value) ||
+        length.value < 0
+      ) {
+        failFixerInputClone('fixer input has an unreadable array');
       }
       if (!hasOnlyArrayIndexes(value, length.value)) {
-        throw new Error('fixer input has a sparse array');
+        failFixerInputClone('fixer input has a sparse array');
       }
       const copy: unknown[] = [];
       for (let i = 0; i < length.value; i += 1) {
         const item = readOwnField(value, String(i));
-        if (!item.ok || !item.present) throw new Error('fixer input has an unreadable array item');
+        if (!item.ok || !item.present) failFixerInputClone('fixer input has an unreadable array item');
         copy.push(cloneFixerInput(item.value, state, depth + 1, active));
       }
       return copy;
@@ -154,13 +173,13 @@ function cloneFixerInput(
     try {
       keys = Reflect.ownKeys(value);
     } catch {
-      throw new Error('fixer input has unreadable keys');
+      failFixerInputClone('fixer input has unreadable keys');
     }
-    if (keys.some((key) => typeof key !== 'string')) throw new Error('fixer input has a symbol key');
+    if (keys.some((key) => typeof key !== 'string')) failFixerInputClone('fixer input has a symbol key');
     const copy: Record<string, unknown> = {};
     for (const key of keys as string[]) {
       const field = readOwnField(value, key);
-      if (!field.ok || !field.present) throw new Error('fixer input has an unreadable field');
+      if (!field.ok || !field.present) failFixerInputClone('fixer input has an unreadable field');
       Object.defineProperty(copy, key, {
         value: cloneFixerInput(field.value, state, depth + 1, active),
         writable: true,
@@ -279,15 +298,17 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   let clonedNode: unknown;
   try {
     clonedNode = cloneFixerInput(node);
-  } catch {
-    // Preserve non-JSON/accessor node cases for the existing post-fix limits
-    // checks (e.g. limits.prop-size on a Date prop) instead of silently
-    // accepting them; valid JSON nodes are detached from fixer references.
-    return { node: node as IRNode, before: before.value, after: after.value };
+  } catch (error) {
+    if (error instanceof FixerInputCloneError && !error.structural) {
+      // Preserve non-JSON leaf value cases for the existing post-fix limits
+      // checks (e.g. limits.prop-size on a Date prop) instead of silently
+      // accepting them; valid JSON nodes are detached from fixer references.
+      // Unreadable/accessor/sparse/symbol-key/cycle nodes fail closed above.
+      return { node: node as IRNode, before: before.value, after: after.value };
+    }
+    return null;
   }
-  if (clonedNode === null || typeof clonedNode !== 'object' || Array.isArray(clonedNode)) {
-    return { node: node as IRNode, before: before.value, after: after.value };
-  }
+  if (clonedNode === null || typeof clonedNode !== 'object' || Array.isArray(clonedNode)) return null;
   return { node: clonedNode as IRNode, before: before.value, after: after.value };
 }
 
