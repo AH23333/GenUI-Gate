@@ -266,10 +266,10 @@ describe('A2UISession', () => {
       const proxy = new Proxy(small, {
         ownKeys(target) {
           ownKeysCalls += 1;
-          return Reflect.ownKeys(ownKeysCalls <= 2 ? target : bad);
+          return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
         },
         getOwnPropertyDescriptor(target, key) {
-          return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : bad, key);
+          return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
         },
         getPrototypeOf() {
           return Object.prototype;
@@ -290,7 +290,7 @@ describe('A2UISession', () => {
       },
     } as never);
     const created = createSession.snapshot();
-    expect(createProbe.calls()).toBe(2);
+    expect(createProbe.calls()).toBe(1);
     expect(created.issues).toEqual([]);
     expect(created.surfaces[0]!.dataModel).toEqual(small);
 
@@ -309,7 +309,7 @@ describe('A2UISession', () => {
       payload: { surfaceId: 'main', value: updateProbe.proxy },
     } as never);
     const updated = updateSession.snapshot();
-    expect(updateProbe.calls()).toBe(2);
+    expect(updateProbe.calls()).toBe(1);
     expect(updated.issues).toEqual([]);
     expect(updated.surfaces[0]!.dataModel).toEqual(small);
   });
@@ -321,10 +321,10 @@ describe('A2UISession', () => {
     const stateful = new Proxy(small, {
       ownKeys(target) {
         ownKeysCalls += 1;
-        return Reflect.ownKeys(ownKeysCalls <= 2 ? target : bad);
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
       },
       getOwnPropertyDescriptor(target, key) {
-        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : bad, key);
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
       },
       getPrototypeOf() {
         return Object.prototype;
@@ -336,12 +336,40 @@ describe('A2UISession', () => {
       payload: { surfaceId: 'main', catalogId: 'https://example.test/catalog.json', components: [stateful] },
     } as never);
     const snapshot = session.snapshot();
-    expect(ownKeysCalls).toBe(2);
+    expect(ownKeysCalls).toBe(1);
     expect(snapshot.issues).toEqual([]);
     const ir = snapshot.surfaces[0]!.ir as { id: string; props: Record<string, unknown> };
     expect(ir.id).toBe('root');
     expect(ir.props['text']).toBe('safe');
     expect(Object.hasOwn(ir.props, 'fn')).toBe(false);
+  });
+
+  it('keeps data model keys from the single validated ownKeys view', () => {
+    let ownKeysCalls = 0;
+    const dataModel = new Proxy(
+      { secret: 'keep-me' },
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return ownKeysCalls <= 1 ? Reflect.ownKeys(target) : [];
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: { surfaceId: 's', dataModel },
+    } as never);
+    const snapshot = session.snapshot();
+    expect(ownKeysCalls).toBe(1);
+    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ secret: 'keep-me' });
   });
 
   it('flags invalid components entries without dropping the valid ones', () => {
@@ -972,7 +1000,7 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
       },
       getOwnPropertyDescriptor(value, key) {
         reads += 1;
-        if (reads >= 2) throw new Error('stateful proxy trap');
+        if (reads >= 1) throw new Error('stateful proxy trap');
         return Reflect.getOwnPropertyDescriptor(value, key);
       },
     });
@@ -1002,8 +1030,11 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
       {
         ownKeys(target) {
           ownKeysCalls += 1;
-          if (ownKeysCalls >= 2) throw new Error('stateful proxy trap');
           return Reflect.ownKeys(target);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'text') throw new Error('stateful proxy trap');
+          return Reflect.getOwnPropertyDescriptor(target, key);
         },
       },
     );
