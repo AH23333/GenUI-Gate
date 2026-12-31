@@ -624,4 +624,31 @@ describe('checkLimits sparse prop array guard', () => {
     expect(violations[0]).toMatchObject({ ruleId: 'limits.prop-size', action: 'block' });
     expect(descriptorCalls).toBe(0);
   });
+
+  it('scans prop and slot array keys once so a stateful ownKeys proxy is not misclassified', () => {
+    let totalOwnKeysCalls = 0;
+    const factory = <T extends unknown[]>(target: T): T => {
+      let calls = 0;
+      return new Proxy(target, {
+        ownKeys(t) {
+          calls += 1;
+          totalOwnKeysCalls += 1;
+          if (calls > 1) throw new Error('stateful ownKeys trap');
+          return Reflect.ownKeys(t);
+        },
+        getOwnPropertyDescriptor(t, key) {
+          return Reflect.getOwnPropertyDescriptor(t, key);
+        },
+      });
+    };
+    const child = { id: 'child', type: 'Text', props: {}, slots: {} } as IRNode;
+    const root = {
+      id: 'root',
+      type: 'Row',
+      props: { data: factory(['a']) },
+      slots: { default: factory([child]) },
+    } as unknown as IRNode;
+    expect(checkLimits(root, DEFAULT_LIMITS)).toEqual([]);
+    expect(totalOwnKeysCalls).toBe(2);
+  });
 });

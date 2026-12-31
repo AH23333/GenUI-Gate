@@ -50,30 +50,17 @@ function jsonStringByteSize(value: string): number {
   return total;
 }
 
-function hasOnlyArrayIndexes(value: object, length: number): boolean {
-  let keys: (string | symbol)[];
-  try {
-    keys = Reflect.ownKeys(value);
-  } catch {
-    return false;
-  }
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'string') {
-      const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
-    }
-    return false;
-  }
-  return true;
+interface ArrayIndexScan {
+  hasExtra: boolean;
+  isDense: boolean;
 }
 
-function hasDenseArrayIndexes(value: object, length: number): boolean {
+function scanArrayIndexes(value: object, length: number): ArrayIndexScan | null {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
-    return false;
+    return null;
   }
   let count = 0;
   for (const key of keys) {
@@ -85,9 +72,9 @@ function hasDenseArrayIndexes(value: object, length: number): boolean {
         continue;
       }
     }
-    return false;
+    return { hasExtra: true, isDense: false };
   }
-  return count === length;
+  return { hasExtra: false, isDense: count === length };
 }
 
 /**
@@ -152,8 +139,8 @@ function propByteSize(value: JsonValue): number {
       // A single array larger than the whole scan budget cannot fit; fail closed
       // before pushing/visiting one stack entry per index (huge sparse arrays OOM).
       if (length > PROP_SCAN_BUDGET) return Number.POSITIVE_INFINITY;
-      if (!hasOnlyArrayIndexes(current as object, length)) return Number.POSITIVE_INFINITY;
-      if (!hasDenseArrayIndexes(current as object, length)) return Number.POSITIVE_INFINITY;
+      const arrayScan = scanArrayIndexes(current as object, length);
+      if (arrayScan === null || arrayScan.hasExtra || !arrayScan.isDense) return Number.POSITIVE_INFINITY;
       // Structural bytes: brackets plus one comma per element separator.
       total += 2 + Math.max(length - 1, 0);
       for (let i = length - 1; i >= 0; i--) {
@@ -464,7 +451,8 @@ export function checkLimits(
         });
         return violations;
       }
-      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+      const childrenScan = scanArrayIndexes(children as object, lengthRead.value);
+      if (childrenScan === null || childrenScan.hasExtra) {
         pushUnreadable(
           violations,
           `${path}/slots.${slotName}`,
@@ -472,7 +460,7 @@ export function checkLimits(
         );
         continue;
       }
-      if (!hasDenseArrayIndexes(children as object, lengthRead.value)) {
+      if (!childrenScan.isDense) {
         pushUnreadable(
           violations,
           `${path}/slots.${slotName}`,

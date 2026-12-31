@@ -222,9 +222,9 @@ describe('applyFixes', () => {
         return switched ? ['length'] : ['0', 'length'];
       },
       getOwnPropertyDescriptor(t, key) {
-        if (!switched && ownKeysCalls <= 2) {
+        if (!switched && ownKeysCalls <= 1) {
           const desc = Reflect.getOwnPropertyDescriptor(t, key);
-          if (ownKeysCalls === 2 && key === '0') switched = true;
+          if (ownKeysCalls === 1 && key === '0') switched = true;
           return desc;
         }
         if (key === 'length') {
