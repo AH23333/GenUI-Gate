@@ -191,6 +191,31 @@ describe('corpus manifest', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects a sparse manifest specimens proxy before scanning index descriptors', () => {
+    const entry = buildManifest([specimens[0]!]).specimens[0]!;
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: { ...entry, id: `s${prop}` } };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() =>
+      renderManifestJson({ version: 1, specimenCount: length, specimens: forged as never }),
+    ).toThrow(/corpus manifest\.specimens must not be sparse/);
+    expect(reads).toBe(0);
+  });
+
   it('reads manifest specimen fields via own data descriptors without running getters', () => {
     const base = structuredClone(specimens[0]!);
     let reads = 0;

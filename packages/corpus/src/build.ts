@@ -168,6 +168,30 @@ function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
  */
 const SPECIMEN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+function assertDenseArrayIndexes(value: object, length: number, label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new RangeError(`${label} keys are not readable`);
+  }
+  let indexCount = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
+  if (indexCount !== length) {
+    throw new RangeError(`${label} must not be sparse`);
+  }
+}
+
 function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecimen[] {
   let isArray = false;
   try {
@@ -180,27 +204,7 @@ function snapshotSpecimens(specimens: readonly CorpusSpecimen[]): SnapshotSpecim
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
     throw new RangeError('corpus specimens.length must be a non-negative integer');
   }
-  let keys: (string | symbol)[];
-  try {
-    keys = Reflect.ownKeys(specimens as object);
-  } catch {
-    throw new RangeError('corpus specimens keys are not readable');
-  }
-  let indexCount = 0;
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'string') {
-      const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
-        indexCount += 1;
-        continue;
-      }
-    }
-    throw new RangeError('corpus specimens must not carry extra properties');
-  }
-  if (indexCount !== length) {
-    throw new RangeError('corpus specimens must not be sparse');
-  }
+  assertDenseArrayIndexes(specimens as object, length, 'corpus specimens');
   const snapshots: SnapshotSpecimen[] = [];
   const seen = new Set<string>();
   for (let index = 0; index < length; index += 1) {
@@ -352,6 +356,7 @@ function snapshotManifest(manifest: CorpusManifest): CorpusManifest {
   if (specimenCount !== length) {
     throw new RangeError('corpus manifest.specimenCount must equal specimens.length');
   }
+  assertDenseArrayIndexes(rawSpecimens as object, length, 'corpus manifest.specimens');
   const specimens: CorpusManifestEntry[] = [];
   const seenIds = new Set<string>();
   for (let index = 0; index < length; index += 1) {
