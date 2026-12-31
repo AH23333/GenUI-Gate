@@ -108,15 +108,20 @@ function snapshotRestorableEntry(entry: unknown): TxLedgerEntry | null {
     if (
       typeof seq.value !== 'number' || !Number.isSafeInteger(seq.value) || seq.value < 1 ||
       typeof kind.value !== 'string' || kind.value === '' ||
-      typeof prevHash.value !== 'string' || typeof hash.value !== 'string' ||
-      !isJsonValue(payload.value)
+      typeof prevHash.value !== 'string' || typeof hash.value !== 'string'
     ) return null;
+    let payloadSnapshot: JsonValue;
+    try {
+      payloadSnapshot = cloneJsonValue(payload.value as JsonValue);
+    } catch {
+      return null;
+    }
     return {
       seq: seq.value,
       kind: kind.value,
       prevHash: prevHash.value,
       hash: hash.value,
-      payload: payload.value as JsonValue,
+      payload: payloadSnapshot,
     };
   } catch {
     return null;

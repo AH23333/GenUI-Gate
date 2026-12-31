@@ -154,6 +154,29 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     expect(kindReads).toBe(1);
   });
 
+  it('snapshots a stateful payload once instead of validating one view and hashing another', () => {
+    const valid = buildLedger().getEntries()[0]!;
+    const hidden: Record<string | symbol, unknown> = { ...(valid.payload as object) };
+    hidden[Symbol('extra')] = 'hidden';
+    let payloadOwnKeys = 0;
+    const payloadProxy = new Proxy(valid.payload as object, {
+      ownKeys(target) {
+        payloadOwnKeys += 1;
+        return payloadOwnKeys <= 2 ? Reflect.ownKeys(target) : Reflect.ownKeys(hidden);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(payloadOwnKeys <= 2 ? target : hidden, key);
+      },
+    });
+    expect(inspectLedger([{ ...valid, payload: payloadProxy }])).toEqual({
+      status: 'ok',
+      entryCount: 1,
+      tipHash: valid.hash,
+      kindCounts: { stage: 1 },
+    });
+    expect(payloadOwnKeys).toBe(2);
+  });
+
   it('rejects huge sparse entries arrays without scanning or materializing indices', () => {
     const valid = buildLedger().getEntries()[0]!;
     const target = new Array(50_000);
