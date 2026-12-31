@@ -435,8 +435,20 @@ function actionContainsInjection(action: unknown): boolean {
       // revoked Proxy 抛 TypeError；超预算数组直接按命中处理（fail-closed），
       // 避免把未扫描（包括稀疏高下标）的条目当成安全。
       if (length > ACTION_SCAN_BUDGET) return true;
-      for (let i = length - 1; i >= 0; i -= 1) {
-        const item = ownDataValue(value as object, String(i));
+      let keys: (string | symbol)[];
+      try {
+        // Arrays can carry hidden/symbol-keyed own properties beyond their
+        // indices. Scan every own key from one ownKeys view, mirroring the
+        // object branch, so an injection string cannot hide off-index.
+        keys = Reflect.ownKeys(value as object);
+      } catch {
+        continue;
+      }
+      if (keys.length > ACTION_SCAN_BUDGET + 1) return true;
+      for (let i = keys.length - 1; i >= 0; i -= 1) {
+        const key = keys[i]!;
+        if (key === 'length') continue;
+        const item = ownDataValue(value as object, key);
         if (item !== undefined) stack.push(item);
       }
     } else if (isPlainObject(value)) {
