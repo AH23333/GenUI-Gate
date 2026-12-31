@@ -314,6 +314,36 @@ describe('A2UISession', () => {
     expect(updated.surfaces[0]!.dataModel).toEqual(small);
   });
 
+  it('snapshots a stateful component entry once instead of cloning a second view', () => {
+    const small = { id: 'root', component: 'Text', text: 'safe' };
+    const bad = { id: 'evil', component: 'Text', text: 'bad', fn: () => 1 };
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 2 ? target : bad);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : bad, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: { surfaceId: 'main', catalogId: 'https://example.test/catalog.json', components: [stateful] },
+    } as never);
+    const snapshot = session.snapshot();
+    expect(ownKeysCalls).toBe(2);
+    expect(snapshot.issues).toEqual([]);
+    const ir = snapshot.surfaces[0]!.ir as { id: string; props: Record<string, unknown> };
+    expect(ir.id).toBe('root');
+    expect(ir.props['text']).toBe('safe');
+    expect(Object.hasOwn(ir.props, 'fn')).toBe(false);
+  });
+
   it('flags invalid components entries without dropping the valid ones', () => {
     const result = adaptA2UI(
       '{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
@@ -958,7 +988,7 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
 
-  it('does not partially apply component updates when a later clone throws', () => {
+  it('drops a component whose snapshot read throws without aborting valid updates', () => {
     const session = new A2UISession();
     session.apply(
       msg(
@@ -972,7 +1002,7 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
       {
         ownKeys(target) {
           ownKeysCalls += 1;
-          if (ownKeysCalls >= 4) throw new Error('stateful proxy trap');
+          if (ownKeysCalls >= 2) throw new Error('stateful proxy trap');
           return Reflect.ownKeys(target);
         },
       },
@@ -989,8 +1019,8 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
 
     const snapshot = session.snapshot();
     expect(snapshot.surfaces[0]?.componentCount).toBe(1);
-    expect(snapshot.surfaces[0]?.ir?.props['text']).toBe('before');
-    expect(snapshot.issues.map((issue) => issue.code)).toContain('invalid-message-payload');
+    expect(snapshot.surfaces[0]?.ir?.props['text']).toBe('after');
+    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['invalid-components']);
   });
 
   it('rejects message and components arrays carrying extra own named or symbol properties', () => {

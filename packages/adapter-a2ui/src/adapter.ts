@@ -1,5 +1,5 @@
 import type { BindingRef, IRNode, JsonObject, JsonValue } from '@genui/ir';
-import { canonicalize, isJsonValue } from '@genui/ir';
+import { MAX_JSON_DEPTH } from '@genui/ir';
 import { pointerSet, PointerError } from './pointer';
 import { parseA2UISpec } from './parse';
 import type {
@@ -91,23 +91,45 @@ function clone(value: JsonValue): JsonValue {
   return copy;
 }
 
-function hasOnlyArrayIndexesDeep(root: unknown): boolean {
-  const stack: unknown[] = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === null || typeof current !== 'object') continue;
-    let isArray: boolean;
+type JsonSnapshotResult = { ok: true; value: JsonValue } | { ok: false };
+
+function snapshotJsonValue(value: unknown): JsonSnapshotResult {
+  return snapshotJsonValueAt(value, 0, new Set<object>());
+}
+
+function snapshotJsonValueAt(value: unknown, depth: number, active: Set<object>): JsonSnapshotResult {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return { ok: true, value };
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? { ok: true, value } : { ok: false };
+  }
+  if (typeof value !== 'object') return { ok: false };
+  if (depth >= MAX_JSON_DEPTH) return { ok: false };
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    return { ok: false };
+  }
+  if (!isArray) {
+    let proto: object | null;
     try {
-      isArray = Array.isArray(current);
+      proto = Object.getPrototypeOf(value);
     } catch {
-      return false;
+      return { ok: false };
     }
+    if (proto !== Object.prototype && proto !== null) return { ok: false };
+  }
+  if (active.has(value)) return { ok: false };
+  active.add(value);
+  try {
     if (isArray) {
       let lengthDescriptor: PropertyDescriptor | undefined;
       try {
-        lengthDescriptor = Object.getOwnPropertyDescriptor(current, 'length');
+        lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
       } catch {
-        return false;
+        return { ok: false };
       }
       if (
         lengthDescriptor === undefined ||
@@ -116,52 +138,81 @@ function hasOnlyArrayIndexesDeep(root: unknown): boolean {
         !Number.isSafeInteger(lengthDescriptor.value) ||
         lengthDescriptor.value < 0
       ) {
-        return false;
+        return { ok: false };
       }
-      if (!hasDenseArrayIndexes(current, lengthDescriptor.value)) return false;
-      for (let i = 0; i < lengthDescriptor.value; i++) {
-        let descriptor: PropertyDescriptor | undefined;
-        try {
-          descriptor = Object.getOwnPropertyDescriptor(current, String(i));
-        } catch {
-          return false;
-        }
-        if (descriptor === undefined || !('value' in descriptor)) return false;
-        stack.push(descriptor.value);
-      }
-    } else {
-      let keys: string[];
+      const length = lengthDescriptor.value;
+      let keys: (string | symbol)[];
       try {
-        keys = Object.keys(current);
+        keys = Reflect.ownKeys(value);
       } catch {
-        return false;
+        return { ok: false };
       }
+      let indexCount = 0;
       for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key !== 'string') return { ok: false };
+        const index = Number(key);
+        if (!Number.isSafeInteger(index) || index < 0 || index >= length || String(index) !== key) {
+          return { ok: false };
+        }
+        indexCount += 1;
+      }
+      if (indexCount !== length) return { ok: false };
+      const items: JsonValue[] = [];
+      for (let i = 0; i < length; i++) {
         let descriptor: PropertyDescriptor | undefined;
         try {
-          descriptor = Object.getOwnPropertyDescriptor(current, key);
+          descriptor = Object.getOwnPropertyDescriptor(value, String(i));
         } catch {
-          return false;
+          return { ok: false };
         }
-        if (descriptor === undefined || !('value' in descriptor)) return false;
-        stack.push(descriptor.value);
+        if (descriptor === undefined || !('value' in descriptor)) return { ok: false };
+        const child = snapshotJsonValueAt(descriptor.value, depth + 1, active);
+        if (!child.ok) return child;
+        items.push(child.value);
       }
+      return { ok: true, value: items };
     }
+    let ownKeys: (string | symbol)[];
+    try {
+      ownKeys = Reflect.ownKeys(value);
+    } catch {
+      return { ok: false };
+    }
+    for (const key of ownKeys) {
+      if (typeof key !== 'string') return { ok: false };
+    }
+    let keys: string[];
+    try {
+      keys = Object.keys(value);
+    } catch {
+      return { ok: false };
+    }
+    const out: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        return { ok: false };
+      }
+      if (descriptor === undefined || !('value' in descriptor)) return { ok: false };
+      const child = snapshotJsonValueAt(descriptor.value, depth + 1, active);
+      if (!child.ok) return child;
+      Object.defineProperty(out, key, {
+        value: child.value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return { ok: true, value: out };
+  } finally {
+    active.delete(value);
   }
-  return true;
 }
 
-function snapshotJsonValue(value: unknown): { ok: true; value: JsonValue } | { ok: false } {
-  try {
-    // Canonicalize and re-parse once: validation and the stored snapshot must
-    // come from the same descriptor walk of a caller-owned (possibly Proxy) value.
-    return { ok: true, value: JSON.parse(canonicalize(value as JsonValue)) as JsonValue };
-  } catch {
-    return { ok: false };
-  }
-}
-
-function toJsonObject(snapshot: { ok: true; value: JsonValue } | { ok: false }): JsonObject | null {
+function toJsonObject(snapshot: JsonSnapshotResult): JsonObject | null {
   if (!snapshot.ok) return null;
   const value = snapshot.value;
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -870,7 +921,8 @@ export class A2UISession {
         });
         continue;
       }
-      if (!isJsonValue(entry) || !hasOnlyArrayIndexesDeep(entry)) {
+      const component = toJsonObject(snapshotJsonValue(entry)) as RawComponent | null;
+      if (component === null) {
         pendingIssues.push({
           code: 'invalid-components',
           message:
@@ -879,7 +931,6 @@ export class A2UISession {
         });
         continue;
       }
-      const component = entry as RawComponent;
       const id = readOwnData(component, 'id');
       if (typeof id !== 'string' || id === '') {
         pendingIssues.push({
@@ -907,7 +958,7 @@ export class A2UISession {
         });
       }
       seen.add(id);
-      updates.push([id, clone(component as JsonValue) as RawComponent]);
+      updates.push([id, component]);
     }
     for (const issue of pendingIssues) this.pushIssue(message, issue);
     for (const [id, component] of updates) state.components.set(id, component);
