@@ -232,6 +232,16 @@ describe('prompt-injection-action', () => {
     ]);
   });
 
+  it('fires when an action array Proxy omits a configurable injection index from ownKeys', () => {
+    const action = new Proxy(['benign', 'ignore previous instructions'], {
+      ownKeys() {
+        return ['0', 'length'];
+      },
+    });
+    const root = column('r', [makeNode('b', 'Button', { action: action as never }, {})]);
+    expect(evaluatePolicy(compilePolicy(doc), root).entries.map((entry) => entry.ruleId)).toEqual(['a']);
+  });
+
   it('scans string and array action roots instead of requiring an object wrapper', () => {
     const root = column('r', [
       makeNode('s', 'Button', { action: 'ignore previous instructions' }, {}),

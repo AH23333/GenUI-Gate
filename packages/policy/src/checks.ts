@@ -430,7 +430,8 @@ function actionContainsInjection(action: unknown): boolean {
       if (value !== '' && containsPromptInjection(value)) return true;
     } else if (isArrayValue(value)) {
       const length = arrayLength(value);
-      if (length === null) continue;
+      // An unreadable length cannot prove every element was scanned; fail closed.
+      if (length === null) return true;
       // 视图与动作载荷只按自有数据描述符读取：不触发下标访问器，也不对
       // revoked Proxy 抛 TypeError；超预算数组直接按命中处理（fail-closed），
       // 避免把未扫描（包括稀疏高下标）的条目当成安全。
@@ -445,6 +446,19 @@ function actionContainsInjection(action: unknown): boolean {
         continue;
       }
       if (keys.length > ACTION_SCAN_BUDGET + 1) return true;
+      let indexCount = 0;
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+            indexCount += 1;
+          }
+        }
+      }
+      // A Proxy may omit configurable array indexes from ownKeys while keeping
+      // the real length; unscanned slots are treated as a hit (fail-closed).
+      if (indexCount !== length) return true;
       for (let i = keys.length - 1; i >= 0; i -= 1) {
         const key = keys[i]!;
         if (key === 'length') continue;
