@@ -123,6 +123,27 @@ describe('prompt-injection-text', () => {
     expect(textReads).toBe(1);
   });
 
+  it('snapshots nested plain props records once so a stateful accessibility proxy cannot fabricate a label', () => {
+    const altDoc: PolicyDocument = {
+      baseline: [{ id: 'alt', check: 'image-alt', severity: 'error', action: 'block', message: 'missing alt' }],
+    };
+    let labelReads = 0;
+    const meta = new Proxy({} as Record<string, unknown>, {
+      getOwnPropertyDescriptor(target, key) {
+        if (key === 'label') {
+          labelReads += 1;
+          return { value: 'policy-only-label', writable: true, enumerable: true, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const node = makeNode('img', 'Image', { url: 'u', alt: '', accessibility: meta as unknown as JsonObject }, {});
+    const result = evaluatePolicy(compilePolicy(altDoc), node);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ ruleId: 'alt', nodePath: '<root>' });
+    expect(labelReads).toBe(0);
+  });
+
   it('uses one captured node descriptor view so a stateful proxy cannot swap type before image-alt check', () => {
     const altDoc: PolicyDocument = {
       baseline: [{ id: 'alt', check: 'image-alt', severity: 'error', action: 'block', message: 'missing alt' }],

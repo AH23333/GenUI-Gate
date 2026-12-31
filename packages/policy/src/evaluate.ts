@@ -91,9 +91,22 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * Freeze one ownKeys/descriptor view of node props into a plain data record.
  * Accessor keys are preserved as own data properties with value undefined so
  * ownDataValue never invokes getters while Object.hasOwn presence checks keep
- * their original semantics.
+ * their original semantics. Nested plain records (for example accessibility
+ * metadata or action payloads) are snapshotted from the same traversal view so
+ * a stateful nested Proxy cannot expose a different label/role/text to rule
+ * checks than the one a renderer or earlier traversal step would observe.
  */
+const PROPS_SNAPSHOT_MAX_DEPTH = 64;
+
 function snapshotPropsReadOnce(raw: Record<string, unknown>): Record<string, unknown> {
+  return snapshotPlainRecordReadOnce(raw, new Set<object>(), 0);
+}
+
+function snapshotPlainRecordReadOnce(
+  raw: Record<string, unknown>,
+  active: Set<object>,
+  depth: number,
+): Record<string, unknown> {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(raw);
@@ -101,20 +114,34 @@ function snapshotPropsReadOnce(raw: Record<string, unknown>): Record<string, unk
     throw new RangeError('policy traversal: node props are not readable');
   }
   const copy: Record<string, unknown> = {};
-  for (const key of keys) {
-    let descriptor: PropertyDescriptor | undefined;
-    try {
-      descriptor = Object.getOwnPropertyDescriptor(raw, key);
-    } catch {
-      throw new RangeError(`policy traversal: node props.${String(key)} is not readable`);
+  active.add(raw);
+  try {
+    for (const key of keys) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(raw, key);
+      } catch {
+        throw new RangeError(`policy traversal: node props.${String(key)} is not readable`);
+      }
+      if (descriptor === undefined) continue;
+      let value: unknown = 'value' in descriptor ? descriptor.value : undefined;
+      if (
+        'value' in descriptor &&
+        depth < PROPS_SNAPSHOT_MAX_DEPTH &&
+        isPlainRecord(value) &&
+        !active.has(value)
+      ) {
+        value = snapshotPlainRecordReadOnce(value, active, depth + 1);
+      }
+      Object.defineProperty(copy, key, {
+        value,
+        writable: true,
+        enumerable: descriptor.enumerable,
+        configurable: true,
+      });
     }
-    if (descriptor === undefined) continue;
-    Object.defineProperty(copy, key, {
-      value: 'value' in descriptor ? descriptor.value : undefined,
-      writable: true,
-      enumerable: descriptor.enumerable,
-      configurable: true,
-    });
+  } finally {
+    active.delete(raw);
   }
   return copy;
 }
