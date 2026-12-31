@@ -1,4 +1,5 @@
 import { canonicalize, isJsonValue, type IRNode, type JsonObject, type JsonValue } from '@genui/ir';
+import { cloneJsonValueSnapshot } from './json-clone';
 import type { TraceEntry } from './types';
 
 export type SchemaType = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null';
@@ -768,7 +769,17 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
         }
         continue;
       }
-      validateValue(childSchema, read.value as JsonValue, key, issues, 1);
+      const snapshot = cloneJsonValueSnapshot(read.value, key);
+      if (!snapshot.ok) {
+        const hiddenAccessor = snapshot.reason === 'hidden-accessor' && typeof snapshot.path === 'string';
+        issues.push({
+          path: hiddenAccessor ? snapshot.path! : key,
+          keyword: 'type',
+          message: hiddenAccessor ? 'value is not an own data property' : 'value is not a JSON value',
+        });
+        continue;
+      }
+      validateValue(childSchema, snapshot.value, key, issues, 1);
     }
     for (const key of schemaRequired(schema)) {
       if (!Object.hasOwn(props, key)) {

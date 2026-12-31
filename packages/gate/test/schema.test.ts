@@ -690,6 +690,38 @@ describe('validateProps (JSON Schema subset)', () => {
     ]);
   });
 
+  it('snapshots a stateful nested props object once instead of validating then traversing a second view', () => {
+    const small = { name: 'ok' };
+    const bad = { name: () => 1 };
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const schema: JsonSchemaSubset = {
+      type: 'object',
+      properties: {
+        profile: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    };
+    const issues = validateProps(schema, { profile: stateful } as unknown as JsonObject);
+    expect(ownKeysCalls).toBe(1);
+    expect(issues).toEqual([]);
+  });
+
   it('fails closed on hostile schema descriptors without running getters', () => {
     let reads = 0;
     const propertiesGetter: Record<string, unknown> = { type: 'object' };

@@ -5,20 +5,36 @@ const MAX_JSON_SNAPSHOT_DEPTH = 256;
 
 export type JsonSnapshotResult =
   | { readonly ok: true; readonly value: JsonValue }
-  | { readonly ok: false; readonly detail: string };
+  | {
+      readonly ok: false;
+      readonly detail: string;
+      readonly reason?: 'hidden-accessor' | 'invalid';
+      readonly path?: string;
+    };
 
-function invalid(label: string): JsonSnapshotResult {
-  return { ok: false, detail: `${label} must be a JSON value` };
+function invalid(
+  label: string,
+  reason: 'hidden-accessor' | 'invalid' = 'invalid',
+  path: string = label,
+): JsonSnapshotResult {
+  return { ok: false, detail: `${label} must be a JSON value`, reason, path };
 }
 
-function readDataValue(target: object, key: string): { ok: true; value: unknown } | { ok: false } {
+function readDataValue(
+  target: object,
+  key: string,
+): { ok: true; value: unknown } | { ok: false; hiddenAccessor: boolean } {
+  let descriptor: PropertyDescriptor | undefined;
   try {
-    const descriptor = Object.getOwnPropertyDescriptor(target, key);
-    if (descriptor === undefined || !('value' in descriptor)) return { ok: false };
-    return { ok: true, value: descriptor.value };
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
   } catch {
-    return { ok: false };
+    return { ok: false, hiddenAccessor: false };
   }
+  if (descriptor === undefined) return { ok: false, hiddenAccessor: false };
+  if (!('value' in descriptor)) {
+    return { ok: false, hiddenAccessor: descriptor.enumerable === false };
+  }
+  return { ok: true, value: descriptor.value };
 }
 
 /**
@@ -108,7 +124,11 @@ function cloneAt(value: unknown, label: string, depth: number, active: Set<objec
     for (const key of keys) {
       if (typeof key !== 'string') return invalid(label);
       const item = readDataValue(value, key);
-      if (!item.ok) return invalid(label);
+      if (!item.ok) {
+        return item.hiddenAccessor
+          ? invalid(label, 'hidden-accessor', `${label}.${key}`)
+          : invalid(label);
+      }
       const cloned = cloneAt(item.value, `${label}.${key}`, depth + 1, active);
       if (!cloned.ok) return cloned;
       Object.defineProperty(out, key, {
