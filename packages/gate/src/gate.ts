@@ -534,6 +534,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   } catch {
     throw new RangeError('gate options must be a readable object');
   }
+  const listedOptionKeys = new Set<string>();
   for (const key of optionKeys) {
     // A typo at this level silently dropped a whole stage (e.g. `catalg` left
     // the whitelist/schema stage off while the host believed it was enforced).
@@ -542,10 +543,11 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
         `gate options has unknown key "${String(key)}" (known: ${GATE_OPTION_KEYS.join(', ')})`,
       );
     }
+    listedOptionKeys.add(key);
   }
   const readOption = (key: keyof GateOptions): unknown => {
     const read = readOwnField(options, key);
-    if (!read.ok) {
+    if (!read.ok || (!read.present && listedOptionKeys.has(key))) {
       throw new RangeError(`gate options.${key} must be an own data property`);
     }
     return read.present ? read.value : undefined;

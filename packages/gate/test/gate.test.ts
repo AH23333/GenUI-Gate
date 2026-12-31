@@ -144,6 +144,24 @@ describe('gate', () => {
     expect(gate(ir, { catalog: {} as never }).verdict).toBe('block');
   });
 
+  it('rejects gate option keys listed in ownKeys whose descriptors vanish instead of dropping stages', () => {
+    const ir = chain(5);
+    for (const key of ['limits', 'budget', 'catalog', 'policy', 'fixers'] as const) {
+      const vanishing = new Proxy(
+        {},
+        {
+          ownKeys: () => [key],
+          getOwnPropertyDescriptor: () => undefined,
+        },
+      );
+      expect(() => gate(ir, vanishing as never), key).toThrow(
+        new RegExp(`gate options\\.${key} must be an own data property`),
+      );
+    }
+    expect(gate(ir, { catalog: {} as never }).verdict).toBe('block');
+    expect(gate(sampleTree()).verdict).toBe('pass');
+  });
+
   it('rejects non-enumerable unknown gate option, limit, and budget keys', () => {
     const ir = chain(5);
     const hiddenOptions: Record<string, unknown> = {};
