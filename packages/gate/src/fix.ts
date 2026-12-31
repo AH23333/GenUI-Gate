@@ -1,5 +1,5 @@
 import type { IRNode, JsonValue } from '@genui/ir';
-import { isJsonValue } from '@genui/ir';
+import { cloneJsonValueSnapshot } from './json-clone';
 import { checkLimits, DEFAULT_LIMITS, type Limits } from './limits';
 import type { Severity, TraceEntry } from './types';
 
@@ -225,7 +225,9 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   const afterRead = readOwnField(result, 'after');
   if (!nodeRead.ok || !nodeRead.present) return null;
   if (!beforeRead.ok || !beforeRead.present || !afterRead.ok || !afterRead.present) return null;
-  if (!isJsonValue(beforeRead.value) || !isJsonValue(afterRead.value)) return null;
+  const before = cloneJsonValueSnapshot(beforeRead.value, 'fixer result.before');
+  const after = cloneJsonValueSnapshot(afterRead.value, 'fixer result.after');
+  if (!before.ok || !after.ok) return null;
   const node = nodeRead.value;
   if (node === null || typeof node !== 'object') return null;
   try {
@@ -233,7 +235,7 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   } catch {
     return null;
   }
-  return { node: node as IRNode, before: beforeRead.value as JsonValue, after: afterRead.value as JsonValue };
+  return { node: node as IRNode, before: before.value, after: after.value };
 }
 
 function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): IRNode | null {

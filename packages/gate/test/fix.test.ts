@@ -675,6 +675,28 @@ describe('applyFixes', () => {
     });
   });
 
+  it('deep-copies fixer before/after values away from fixer and caller mutations', () => {
+    const before = { label: 'old', nested: ['a'] };
+    const after = { labels: ['auto'] };
+    const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'snapshot' })], {
+      snapshot: (node) => ({
+        node: { ...node, props: { ...node.props, label: 'auto' } },
+        before,
+        after,
+      }),
+    });
+    before.label = 'forged';
+    before.nested.push('forged');
+    after.labels.push('forged');
+    const entry = result.trace[0]!;
+    expect(entry.before).toEqual({ label: 'old', nested: ['a'] });
+    expect(entry.after).toEqual({ labels: ['auto'] });
+    if (entry.before !== null && typeof entry.before === 'object') {
+      (entry.before as { label: string }).label = 'caller-mutated';
+    }
+    expect(before.label).toBe('forged');
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};

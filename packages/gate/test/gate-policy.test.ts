@@ -1053,6 +1053,39 @@ describe('hostile policy evaluation results', () => {
   });
 });
 
+describe('gate evaluation before/after snapshot isolation', () => {
+  it('deep-copies policy before/after values away from evaluator and caller mutations', () => {
+    const before = { label: 'original', nested: ['a'] };
+    const after = { changes: [] as string[] };
+    const result = gate(tree(), {
+      policy: () => ({
+        entries: [
+          {
+            ruleId: 'policy.snapshot',
+            severity: 'info',
+            action: 'pass',
+            nodePath: '<root>',
+            message: 'ok',
+            before,
+            after,
+          },
+        ],
+        fixRequests: [],
+      }),
+    });
+    before.label = 'forged';
+    before.nested.push('forged');
+    after.changes.push('forged');
+    const entry = result.trace.find((item) => item.ruleId === 'policy.snapshot');
+    expect(entry?.before).toEqual({ label: 'original', nested: ['a'] });
+    expect(entry?.after).toEqual({ changes: [] });
+    if (entry?.before !== null && typeof entry?.before === 'object') {
+      (entry.before as { label: string }).label = 'caller-mutated';
+    }
+    expect(before.label).toBe('forged');
+  });
+});
+
 describe('gate evaluation snapshot sparse array guard', () => {
   it('rejects a sparse evaluation entries proxy without scanning indices', () => {
     const target = new Array(20_000);

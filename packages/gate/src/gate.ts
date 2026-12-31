@@ -2,6 +2,7 @@ import type { IRNode } from '@genui/ir';
 import { isJsonValue } from '@genui/ir';
 import { checkBudget, createBudgetPropVisitor, DEFAULT_BUDGETS, type Budgets } from './budget';
 import { applyFixes, type Fixer, type FixRequest } from './fix';
+import { cloneJsonValueSnapshot } from './json-clone';
 import { DEFAULT_LIMITS, checkLimits, type Limits } from './limits';
 import { checkSchema, validateCatalog, type Catalog } from './schema';
 import type { GateResult, Severity, TraceEntry, VerdictAction } from './types';
@@ -397,6 +398,13 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
       `evaluation.entries[${i}]`,
     );
     if (fieldError !== null) return { ok: false, detail: fieldError };
+    for (const key of ['before', 'after'] as const) {
+      const raw = cloned.value[key];
+      if (raw === undefined) continue;
+      const snapshot = cloneJsonValueSnapshot(raw, `evaluation.entries[${i}].${key}`);
+      if (!snapshot.ok) return snapshot;
+      cloned.value[key] = snapshot.value;
+    }
     entries.push(cloned.value as unknown as TraceEntry);
   }
   const fixRequests: FixRequest[] = [];
