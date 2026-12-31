@@ -58,7 +58,7 @@ export function attestationSigningPayload(attestation: Omit<VerdictAttestation, 
  * the verdict is the commitment, the trace is diagnostic material.
  * Deterministic: the same key and inputs always produce the same signature.
  */
-function assertSigningOptions(options: unknown, knownKeys: readonly string[]): asserts options is Record<string, unknown> {
+function snapshotSigningOptions(options: unknown, knownKeys: readonly string[]): Record<string, unknown> {
   if (options === null || typeof options !== 'object') {
     throw new RangeError('options must be an object');
   }
@@ -75,18 +75,34 @@ function assertSigningOptions(options: unknown, knownKeys: readonly string[]): a
   } catch {
     throw new RangeError('options keys are not readable');
   }
+  // Consume the same ownKeys view for allow-list validation and descriptor
+  // reads. A stateful Proxy that lists an allowed key but then hides its
+  // descriptor must fail loud, not silently drop an optional binding such as
+  // policyHash while signing the verdict as policy-unbound.
+  const snapshot = {} as Record<string, unknown>;
   for (const key of keys) {
     // A misspelled optional key (policyhash) must not silently drop the
     // policy binding while the host believes the verdict is policy-pinned.
     if (typeof key !== 'string' || !knownKeys.includes(key)) {
       throw new RangeError(`options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
     }
+    const field = readOwnOption(options, key, 'options');
+    if (!field.present) {
+      throw new RangeError(`options.${key} must be an own data property`);
+    }
+    Object.defineProperty(snapshot, key, {
+      value: field.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
+  return snapshot;
 }
 
 export function signVerdict(gateResult: GateResult, options: SignVerdictOptions): VerdictAttestation {
-  assertSigningOptions(options, ['gateVersion', 'privateKeyPem', 'policyHash']);
-  const gateVersion = readOwnOption(options, 'gateVersion', 'options').value;
+  const safeOptions = snapshotSigningOptions(options, ['gateVersion', 'privateKeyPem', 'policyHash']);
+  const gateVersion = safeOptions['gateVersion'];
   if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
@@ -104,7 +120,7 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   if (!VERDICT_ACTIONS.includes(verdict as VerdictAction)) {
     throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');
   }
-  const policyHash = readOwnOption(options, 'policyHash', 'options').value;
+  const policyHash = safeOptions['policyHash'];
   if (policyHash !== undefined && (typeof policyHash !== 'string' || !POLICY_HASH_PATTERN.test(policyHash))) {
     throw new RangeError('policyHash must be a 64-hex sha256 string when provided');
   }
@@ -133,7 +149,7 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   const payload = Buffer.from(attestationSigningPayload(unsigned), 'utf8');
   let signature: Buffer;
   try {
-    const privateKeyPem = readOwnOption(options, 'privateKeyPem', 'options').value;
+    const privateKeyPem = safeOptions['privateKeyPem'];
     const privateKey = createPrivateKey(privateKeyPem as string);
     if (privateKey.asymmetricKeyType !== 'ed25519') {
       throw new RangeError('privateKeyPem must contain an Ed25519 signing key');
@@ -413,7 +429,7 @@ export function signLedgerAnchor(
   entryCount: number,
   options: SignLedgerAnchorOptions,
 ): LedgerAnchor {
-  assertSigningOptions(options, ['gateVersion', 'privateKeyPem']);
+  const safeOptions = snapshotSigningOptions(options, ['gateVersion', 'privateKeyPem']);
   if (typeof tipHash !== 'string' || !TIP_HASH_PATTERN.test(tipHash)) {
     throw new RangeError("tipHash must be a 64-hex sha256 string or '' for an empty ledger");
   }
@@ -423,7 +439,7 @@ export function signLedgerAnchor(
   if ((tipHash === '') !== (entryCount === 0)) {
     throw new RangeError("tipHash '' and entryCount 0 describe the empty ledger and must go together");
   }
-  const gateVersion = readOwnOption(options, 'gateVersion', 'options').value;
+  const gateVersion = safeOptions['gateVersion'];
   if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
     throw new RangeError('gateVersion must be a non-empty string');
   }
@@ -437,7 +453,7 @@ export function signLedgerAnchor(
   const payload = Buffer.from(ledgerAnchorSigningPayload(unsigned), 'utf8');
   let signature: Buffer;
   try {
-    const privateKeyPem = readOwnOption(options, 'privateKeyPem', 'options').value;
+    const privateKeyPem = safeOptions['privateKeyPem'];
     const privateKey = createPrivateKey(privateKeyPem as string);
     if (privateKey.asymmetricKeyType !== 'ed25519') {
       throw new RangeError('privateKeyPem must contain an Ed25519 signing key');

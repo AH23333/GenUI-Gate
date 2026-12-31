@@ -407,6 +407,34 @@ describe('signing options descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects signing options whose listed ownKeys entries lose their descriptors', () => {
+    const listing = ['gateVersion', 'privateKeyPem', 'policyHash'];
+    const vanishingPolicyHash = new Proxy(
+      {},
+      {
+        ownKeys: () => listing,
+        getOwnPropertyDescriptor: (_target, key) => {
+          if (key === 'gateVersion') {
+            return { value: '1.2.3', writable: true, enumerable: true, configurable: true };
+          }
+          if (key === 'privateKeyPem') {
+            return { value: KEY.privateKeyPem, writable: true, enumerable: true, configurable: true };
+          }
+          return undefined;
+        },
+      },
+    );
+    expect(() => signVerdict(gateResult(), vanishingPolicyHash as never)).toThrow(
+      /options\.policyHash must be an own data property/,
+    );
+    const signed = signVerdict(gateResult(), {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+      policyHash: 'a'.repeat(64),
+    });
+    expect(signed.policyHash).toBe('a'.repeat(64));
+  });
+
   it('rejects unknown or array signing options instead of dropping policy bindings', () => {
     // A misspelled optional policyHash ("policyhash") used to be ignored,
     // signing the verdict without the policy binding the host believed it passed.
