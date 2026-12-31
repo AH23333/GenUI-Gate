@@ -115,6 +115,25 @@ function readArrayDescriptor(value: unknown): { readonly ok: boolean; readonly l
     if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
       return { ok: false, length: 0 };
     }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value as object);
+    } catch {
+      return { ok: false, length: 0 };
+    }
+    let indexCount = 0;
+    for (const key of keys) {
+      if (key === 'length') continue;
+      if (typeof key === 'string') {
+        const index = Number(key);
+        if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+          indexCount += 1;
+        }
+      }
+    }
+    // Reject sparse arrays / proxies advertising a huge length with few index
+    // keys before scanning one descriptor per index.
+    if (indexCount !== length) return { ok: false, length: 0 };
     return { ok: true, length };
   } catch {
     return { ok: false, length: 0 };

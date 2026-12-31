@@ -200,6 +200,40 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(fourth.container.textContent).toBe('');
   });
 
+  it('rejects sparse nodes/slot arrays before scanning index descriptors', () => {
+    const length = 20_000;
+    function forgedSparse() {
+      let reads = 0;
+      const proxy = new Proxy([], {
+        getOwnPropertyDescriptor(_target, prop) {
+          if (prop === 'length') {
+            return { value: length, writable: true, enumerable: false, configurable: false };
+          }
+          reads += 1;
+          return undefined;
+        },
+        ownKeys() {
+          return ['length'];
+        },
+      });
+      return { proxy, reads: () => reads };
+    }
+
+    const sparseNodes = forgedSparse();
+    const nodesView = render(<IrNodesView nodes={sparseNodes.proxy as unknown as IRNode[]} />);
+    expect(nodesView.container.textContent).toBe('');
+    expect(sparseNodes.reads()).toBe(0);
+    cleanup();
+
+    const sparseSlot = forgedSparse();
+    const tree = n('p1', 'Panel', {}, { default: sparseSlot.proxy as unknown as IRNode[] });
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const slotView = render(<IrView node={tree} catalog={catalog} onSkip={onSkip} />);
+    expect(slotView.container.textContent).toBe('');
+    expect(sparseSlot.reads()).toBe(0);
+    expect(onSkip).toHaveBeenCalledWith('invalid-node', tree);
+  });
+
   it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
     const cyclic = n('loop', 'Panel', {}, {});
     cyclic.slots['default'] = [cyclic];
