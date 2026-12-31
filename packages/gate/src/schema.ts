@@ -746,6 +746,7 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       return issues;
     }
     const properties = schemaPropertiesMap(schema);
+    const presentKeys = new Set<string>();
     for (const key of propKeys) {
       if (typeof key !== 'string') {
         if (schemaAdditionalPropertiesFalse(schema)) {
@@ -757,6 +758,7 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
         }
         continue;
       }
+      presentKeys.add(key);
       const read = readOwnDataField(props, key);
       if (read.kind !== 'data') {
         issues.push({ path: key, keyword: 'type', message: 'value is not an own data property' });
@@ -782,7 +784,7 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       validateValue(childSchema, snapshot.value, key, issues, 1);
     }
     for (const key of schemaRequired(schema)) {
-      if (!Object.hasOwn(props, key)) {
+      if (!presentKeys.has(key)) {
         issues.push({ path: key, keyword: 'required', message: `missing required property "${key}"` });
       }
     }

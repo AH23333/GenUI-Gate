@@ -395,6 +395,34 @@ describe('validateProps (JSON Schema subset)', () => {
     ]);
   });
 
+  it('checks required keys against the same ownKeys view used to enumerate props', () => {
+    let ownKeysCalls = 0;
+    let descriptorCalls = 0;
+    const props = new Proxy({} as Record<string, unknown>, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        descriptorCalls += 1;
+        if (key === 'label') {
+          return { value: 'ok', enumerable: true, writable: true, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const schema: JsonSchemaSubset = { type: 'object', required: ['label'], properties: { label: { type: 'string' } } };
+    const issues = validateProps(schema, props as unknown as JsonObject);
+    expect(ownKeysCalls).toBe(1);
+    expect(descriptorCalls).toBe(0);
+    expect(issues).toEqual([
+      { path: 'label', keyword: 'required', message: 'missing required property "label"' },
+    ]);
+  });
+
   it('flags type mismatches', () => {
     const schema: JsonSchemaSubset = { type: 'object', properties: { count: { type: 'number' }, tags: { type: 'array' } } };
     const issues = validateProps(schema, { count: 'three', tags: [] });
