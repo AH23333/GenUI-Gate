@@ -164,6 +164,18 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects a listed arbitration policy key whose descriptor vanishes before reading', () => {
+    const target = { userLock: false, userPreference: 'never', platformPolicy: 'auto' };
+    const listedButVanishing = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'userPreference' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() =>
+      arbitrate(listedButVanishing as unknown as Parameters<typeof arbitrate>[0]),
+    ).toThrow(/userPreference must be an own data property/);
+  });
+
   it('rejects non-enumerable unknown arbitration input keys', () => {
     const hiddenInputs: Record<string, unknown> = { userLock: false };
     Object.defineProperty(hiddenInputs, 'userPrefernce', { value: 'auto', enumerable: false });

@@ -93,9 +93,13 @@ function assertConfirmationPolicy(name: string, value: unknown): void {
   }
 }
 
-function readPolicyInput(inputs: object, name: string): ConfirmationPolicy | undefined {
+function readPolicyInput(
+  inputs: object,
+  name: string,
+  listedKeys: ReadonlySet<string>,
+): ConfirmationPolicy | undefined {
   const read = readOwnData(inputs, name);
-  if (read.kind === 'unreadable') {
+  if (read.kind === 'unreadable' || (read.kind === 'missing' && listedKeys.has(name))) {
     throw new RangeError(`${name} must be an own data property`);
   }
   const value = read.kind === 'data' ? read.value : undefined;
@@ -128,6 +132,7 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
   } catch {
     throw new RangeError('arbitration inputs must be a readable object');
   }
+  const listedInputKeys = new Set<string>();
   for (const key of inputKeys) {
     // A misspelled key (userPrefernce) must not silently fall through to the
     // conservative default as if no preference was supplied.
@@ -136,12 +141,13 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
         `arbitration inputs has unknown key "${String(key)}" (known: ${ARBITRATION_INPUT_KEYS.join(', ')})`,
       );
     }
+    listedInputKeys.add(key);
   }
   // fail-closed：非法 confirmation 字符串（宿主/Agent 运行时脏值）若静默透传，
   // ProposalSession.commit 只把 'user-confirm' 当需确认 → 任意拼写错误都会绕过确认。
-  const userPreference = readPolicyInput(inputs, 'userPreference');
-  const platformPolicy = readPolicyInput(inputs, 'platformPolicy');
-  const agentRequest = readPolicyInput(inputs, 'agentRequest');
+  const userPreference = readPolicyInput(inputs, 'userPreference', listedInputKeys);
+  const platformPolicy = readPolicyInput(inputs, 'platformPolicy', listedInputKeys);
+  const agentRequest = readPolicyInput(inputs, 'agentRequest', listedInputKeys);
   const lockRead = readOwnData(inputs, 'userLock');
   if (lockRead.kind === 'missing' || lockRead.kind === 'unreadable') {
     throw new RangeError('userLock must be an own data property');
