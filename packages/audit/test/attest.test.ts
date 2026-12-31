@@ -565,6 +565,76 @@ describe('audit attestation bundles', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects verify option keys whose descriptors vanish instead of downgrading or dropping bindings', () => {
+    const run = runAudit(PASSING_SPEC);
+    const bundle = signRun(run);
+    const data = (value: unknown): PropertyDescriptor => ({
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const vanishSpec = new Proxy(
+      {},
+      {
+        ownKeys: () => ['publicKeyPem', 'rawSpec', 'policy', 'policyMeta'],
+        getOwnPropertyDescriptor: (_target, key) => (key === 'publicKeyPem' ? data(pair.publicKeyPem) : undefined),
+      },
+    );
+    expect(() => verifyAuditBundle(bundle, vanishSpec as never)).toThrow(
+      /verify options\.rawSpec must be an own data property/,
+    );
+    const vanishPolicy = new Proxy(
+      {},
+      {
+        ownKeys: () => ['publicKeyPem', 'rawSpec', 'policy'],
+        getOwnPropertyDescriptor: (_target, key) => {
+          if (key === 'publicKeyPem') return data(pair.publicKeyPem);
+          if (key === 'rawSpec') return data(PASSING_SPEC);
+          return undefined;
+        },
+      },
+    );
+    expect(() => verifyAuditBundle(bundle, vanishPolicy as never)).toThrow(
+      /verify options\.policy must be an own data property/,
+    );
+    const vanishMetaField = new Proxy(
+      {},
+      {
+        ownKeys: () => ['policyHash', 'ruleCount'],
+        getOwnPropertyDescriptor: (_target, key) => (key === 'ruleCount' ? data(1) : undefined),
+      },
+    );
+    expect(() =>
+      verifyAuditBundle(bundle, {
+        publicKeyPem: pair.publicKeyPem,
+        policyMeta: vanishMetaField as never,
+      }),
+    ).toThrow(/verify options\.policyMeta\.policyHash must be an own data property/);
+
+    const vanishBuildPolicy = new Proxy(
+      {},
+      {
+        ownKeys: () => ['gateVersion', 'privateKeyPem', 'policyHash'],
+        getOwnPropertyDescriptor: (_target, key) => {
+          if (key === 'gateVersion') return data('v-test');
+          if (key === 'privateKeyPem') return data(pair.privateKeyPem);
+          return undefined;
+        },
+      },
+    );
+    expect(() => buildAuditBundle(run, vanishBuildPolicy as never)).toThrow(
+      /build options\.policyHash must be an own data property/,
+    );
+    expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, rawSpec: PASSING_SPEC })).toMatchObject({
+      ok: true,
+      verdictChecked: true,
+    });
+    expect(
+      buildAuditBundle(run, { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem }).attestations.length,
+    ).toBeGreaterThan(0);
+  });
+
   it('rejects symbol own keys on build/verify options, run records, and policyMeta', () => {
     const run = runAudit(PASSING_SPEC);
     const buildOptions: Record<PropertyKey, unknown> = {

@@ -280,24 +280,24 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
     throw new RangeError('build options keys are not readable');
   }
   const knownOptionKeys = ['gateVersion', 'privateKeyPem', 'policyHash'];
-  for (const key of optionKeys) {
-    // A misspelled key ("policyhash") used to be ignored: the bundle was signed
-    // with policyHash: null while the host believed the policy was bound.
-    if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
-      throw new RangeError(`build options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
-    }
-  }
-  const gateVersion = readOptionField(options, 'gateVersion', 'build options');
-  const privateKeyPem = readOptionField(options, 'privateKeyPem', 'build options');
-  const policyHash = readOptionField(options, 'policyHash', 'build options');
-  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) {
+  // Consume the same ownKeys view for allow-list validation and descriptor
+  // reads. A stateful Proxy that lists policyHash but then hides its descriptor
+  // must fail loud, not silently sign the bundle without the requested policy.
+  const snapshot = snapshotOptionKeys(options, optionKeys, knownOptionKeys, 'build options');
+  const hasOption = (key: string): boolean => Object.prototype.hasOwnProperty.call(snapshot, key);
+  if (!hasOption('gateVersion') || typeof snapshot['gateVersion'] !== 'string' || snapshot['gateVersion'].length === 0) {
     throw new RangeError('build options.gateVersion must be a non-empty string');
   }
-  if (!privateKeyPem.present || typeof privateKeyPem.value !== 'string' || privateKeyPem.value.length === 0) {
+  if (
+    !hasOption('privateKeyPem') ||
+    typeof snapshot['privateKeyPem'] !== 'string' ||
+    snapshot['privateKeyPem'].length === 0
+  ) {
     throw new RangeError('build options.privateKeyPem must be a string');
   }
+  const privateKeyPem = snapshot['privateKeyPem'];
   try {
-    const privateKey = createPrivateKey(privateKeyPem.value);
+    const privateKey = createPrivateKey(privateKeyPem);
     if (privateKey.asymmetricKeyType !== 'ed25519') {
       throw new RangeError('build options.privateKeyPem must contain an Ed25519 signing key');
     }
@@ -305,15 +305,15 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
     throw new RangeError('build options.privateKeyPem is not a parseable signing key');
   }
   let safePolicyHash: string | undefined;
-  if (policyHash.present && policyHash.value !== undefined) {
-    if (typeof policyHash.value !== 'string' || !SHA256_HEX_PATTERN.test(policyHash.value)) {
+  if (hasOption('policyHash') && snapshot['policyHash'] !== undefined) {
+    if (typeof snapshot['policyHash'] !== 'string' || !SHA256_HEX_PATTERN.test(snapshot['policyHash'])) {
       throw new RangeError('build options.policyHash must be a 64-hex sha256 string');
     }
-    safePolicyHash = policyHash.value;
+    safePolicyHash = snapshot['policyHash'];
   }
   return {
-    gateVersion: gateVersion.value,
-    privateKeyPem: privateKeyPem.value,
+    gateVersion: snapshot['gateVersion'],
+    privateKeyPem,
     ...(safePolicyHash !== undefined ? { policyHash: safePolicyHash } : {}),
   };
 }
@@ -558,6 +558,31 @@ function readOptionField(
   return { present: true, value: descriptor.value };
 }
 
+function snapshotOptionKeys(
+  target: object,
+  listedKeys: readonly (string | symbol)[],
+  knownKeys: readonly string[],
+  label: string,
+): Record<string, unknown> {
+  const snapshot = {} as Record<string, unknown>;
+  for (const key of listedKeys) {
+    if (typeof key !== 'string' || !knownKeys.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
+    }
+    const field = readOptionField(target, key, label);
+    if (!field.present) {
+      throw new RangeError(`${label}.${key} must be an own data property`);
+    }
+    Object.defineProperty(snapshot, key, {
+      value: field.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return snapshot;
+}
+
 interface SnapshotVerifyOptions {
   publicKeyPem: string;
   rawSpec?: string;
@@ -583,27 +608,20 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
     throw new RangeError('verify options keys are not readable');
   }
   const knownKeys = ['publicKeyPem', 'rawSpec', 'policy', 'policyMeta'];
-  for (const key of ownKeys) {
-    // A misspelled option key ("rawspec") used to be ignored, downgrading the
-    // call to a signature-only check that returned ok without re-running the
-    // spec/policy bindings the host believed it had requested.
-    if (typeof key !== 'string' || !knownKeys.includes(key)) {
-      throw new RangeError(`verify options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
-    }
-  }
-  const publicKeyPem = readOptionField(options, 'publicKeyPem', 'verify options');
-  const rawSpec = readOptionField(options, 'rawSpec', 'verify options');
-  const policy = readOptionField(options, 'policy', 'verify options');
-  const policyMeta = readOptionField(options, 'policyMeta', 'verify options');
-  if (rawSpec.present && rawSpec.value !== undefined && typeof rawSpec.value !== 'string') {
+  // Consume the same ownKeys view for allow-list validation and descriptor
+  // reads. A stateful Proxy that lists rawSpec/policy but then hides its
+  // descriptor must fail loud, not downgrade to a signature-only check.
+  const snapshot = snapshotOptionKeys(options, ownKeys, knownKeys, 'verify options');
+  const hasOption = (key: string): boolean => Object.prototype.hasOwnProperty.call(snapshot, key);
+  if (hasOption('rawSpec') && snapshot['rawSpec'] !== undefined && typeof snapshot['rawSpec'] !== 'string') {
     throw new RangeError('verify options.rawSpec must be a string');
   }
-  if (policy.present && policy.value !== undefined && typeof policy.value !== 'function') {
+  if (hasOption('policy') && snapshot['policy'] !== undefined && typeof snapshot['policy'] !== 'function') {
     throw new RangeError('verify options.policy must be a function');
   }
   let safeMeta: PolicyMeta | undefined;
-  if (policyMeta.present && policyMeta.value !== undefined) {
-    const rawMeta = policyMeta.value;
+  if (hasOption('policyMeta') && snapshot['policyMeta'] !== undefined) {
+    const rawMeta = snapshot['policyMeta'];
     if (rawMeta === null || typeof rawMeta !== 'object') {
       throw new RangeError('verify options.policyMeta must be an object');
     }
@@ -620,43 +638,37 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
     } catch {
       throw new RangeError('verify options.policyMeta keys are not readable');
     }
-    for (const key of metaKeys) {
-      // A misspelled metadata key must not be silently dropped while verifying
-      // a policy-bound bundle.
-      if (key !== 'policyHash' && key !== 'ruleCount') {
-        throw new RangeError(
-          `verify options.policyMeta has unknown key "${String(key)}" (known: policyHash, ruleCount)`,
-        );
-      }
-    }
-    const policyHash = readOptionField(rawMeta, 'policyHash', 'verify options.policyMeta');
-    const ruleCount = readOptionField(rawMeta, 'ruleCount', 'verify options.policyMeta');
-    const copy: Record<string, unknown> = {};
-    if (policyHash.present) {
+    const metaSnapshot = snapshotOptionKeys(
+      rawMeta,
+      metaKeys,
+      ['policyHash', 'ruleCount'],
+      'verify options.policyMeta',
+    );
+    if (Object.prototype.hasOwnProperty.call(metaSnapshot, 'policyHash')) {
       // Missing fields remain a policy-mismatch, but a present field with the
       // wrong type is a caller-side bug and must fail loud instead of being
       // ignored (no rawSpec) or masked as a policy mismatch.
-      if (typeof policyHash.value !== 'string') {
+      if (typeof metaSnapshot['policyHash'] !== 'string') {
         throw new RangeError('verify options.policyMeta.policyHash must be a string');
       }
-      copy['policyHash'] = policyHash.value;
     }
-    if (ruleCount.present) {
+    if (Object.prototype.hasOwnProperty.call(metaSnapshot, 'ruleCount')) {
       if (
-        typeof ruleCount.value !== 'number' ||
-        !Number.isSafeInteger(ruleCount.value) ||
-        ruleCount.value < 0
+        typeof metaSnapshot['ruleCount'] !== 'number' ||
+        !Number.isSafeInteger(metaSnapshot['ruleCount']) ||
+        metaSnapshot['ruleCount'] < 0
       ) {
         throw new RangeError('verify options.policyMeta.ruleCount must be a non-negative integer');
       }
-      copy['ruleCount'] = ruleCount.value;
     }
-    safeMeta = copy as unknown as PolicyMeta;
+    safeMeta = metaSnapshot as unknown as PolicyMeta;
   }
   return {
-    publicKeyPem: publicKeyPem.present ? (publicKeyPem.value as string) : (undefined as unknown as string),
-    ...(rawSpec.present && rawSpec.value !== undefined ? { rawSpec: rawSpec.value as string } : {}),
-    ...(policy.present && policy.value !== undefined ? { policy: policy.value as PolicyEvaluator } : {}),
+    publicKeyPem: hasOption('publicKeyPem') ? (snapshot['publicKeyPem'] as string) : (undefined as unknown as string),
+    ...(hasOption('rawSpec') && snapshot['rawSpec'] !== undefined ? { rawSpec: snapshot['rawSpec'] as string } : {}),
+    ...(hasOption('policy') && snapshot['policy'] !== undefined
+      ? { policy: snapshot['policy'] as PolicyEvaluator }
+      : {}),
     ...(safeMeta !== undefined ? { policyMeta: safeMeta } : {}),
   };
 }
