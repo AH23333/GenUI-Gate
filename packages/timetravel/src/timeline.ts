@@ -1,6 +1,6 @@
 import type { VerdictAction } from '@genui/gate';
-import { specHash } from '@genui/ir';
-import type { IRNode } from '@genui/ir';
+import { canonicalize, sha256Hex } from '@genui/ir';
+import type { IRNode, JsonValue } from '@genui/ir';
 import { diffTrees } from '@genui/session';
 import type { CommittedProposal, ProposalDiff } from '@genui/session';
 
@@ -64,30 +64,6 @@ function counts(diff: ProposalDiff): TimelineDiffCounts {
 const ZERO_COUNTS: TimelineDiffCounts = Object.freeze({ added: 0, removed: 0, changed: 0, unchanged: 0 });
 
 /**
- * 快照完整性对账：specHash 要求 irPrime 是 JSON 值；被投毒的 irPrime 可能含
- * NaN/函数/循环引用，canonicalize 抛错同样归为 tampered（不能把整条时间线打崩）。
- */
-function integrityOf(snap: unknown): 'verified' | 'tampered' {
-  try {
-    if (snap === null || typeof snap !== 'object') return 'tampered';
-    const irPrime = readOwnField(snap, 'irPrime');
-    const irPrimeHash = readOwnField(snap, 'irPrimeHash');
-    if (
-      !irPrime.ok ||
-      !irPrime.present ||
-      !irPrimeHash.ok ||
-      !irPrimeHash.present ||
-      typeof irPrimeHash.value !== 'string'
-    ) {
-      return 'tampered';
-    }
-    return specHash(irPrime.value as IRNode) === irPrimeHash.value ? 'verified' : 'tampered';
-  } catch {
-    return 'tampered';
-  }
-}
-
-/**
  * 现算 diff 计数；投毒快照可能根本不是可渲染 IRNode（null、slots 非数组、
  * props 含非 JSON 值），此时 diff 不可算 → 零计数占位，条目仍入线展示 tampered。
  */
@@ -100,26 +76,8 @@ function safeCounts(previous: IRNode | null, next: IRNode | null): TimelineDiffC
   }
 }
 
-function snapshotRecord(value: unknown): Partial<CommittedProposal> {
-  return value !== null && typeof value === 'object' ? (value as Partial<CommittedProposal>) : {};
-}
-
 function safeSeq(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-}
-
-/** Poisoned snapshots may define throwing getters; display fields only read own data descriptors. */
-function readRecordField(record: object, key: string): unknown {
-  const read = readOwnField(record, key);
-  return read.ok && read.present ? read.value : undefined;
-}
-
-function irPrimeOf(snap: unknown): IRNode | null {
-  if (snap === null || typeof snap !== 'object') return null;
-  const read = readOwnField(snap, 'irPrime');
-  if (!read.ok || !read.present) return null;
-  const value = read.value;
-  return value !== null && typeof value === 'object' ? (value as IRNode) : null;
 }
 
 interface OwnFieldRead {
@@ -287,6 +245,90 @@ function snapshotIrPrime(snapshots: readonly unknown[], index: number, name: str
   return value as IRNode;
 }
 
+interface SnapshotFields {
+  readonly irPrime: OwnFieldRead;
+  readonly irPrimeHash: OwnFieldRead;
+  readonly trace: OwnFieldRead;
+  readonly verdict: OwnFieldRead;
+  readonly id: OwnFieldRead;
+  readonly zone: OwnFieldRead;
+  readonly seq: OwnFieldRead;
+  readonly committedSeq: OwnFieldRead;
+  readonly focusHint: OwnFieldRead;
+}
+
+interface PreparedSnapshot {
+  readonly fields: SnapshotFields;
+  readonly integrity: 'verified' | 'tampered';
+  readonly irPrime: IRNode | null;
+}
+
+const MISSING_FIELD: OwnFieldRead = { ok: true, present: false, value: undefined };
+
+function snapshotFields(snap: unknown): SnapshotFields {
+  if (snap === null || typeof snap !== 'object') {
+    return {
+      irPrime: MISSING_FIELD,
+      irPrimeHash: MISSING_FIELD,
+      trace: MISSING_FIELD,
+      verdict: MISSING_FIELD,
+      id: MISSING_FIELD,
+      zone: MISSING_FIELD,
+      seq: MISSING_FIELD,
+      committedSeq: MISSING_FIELD,
+      focusHint: MISSING_FIELD,
+    };
+  }
+  return {
+    irPrime: readOwnField(snap, 'irPrime'),
+    irPrimeHash: readOwnField(snap, 'irPrimeHash'),
+    trace: readOwnField(snap, 'trace'),
+    verdict: readOwnField(snap, 'verdict'),
+    id: readOwnField(snap, 'id'),
+    zone: readOwnField(snap, 'zone'),
+    seq: readOwnField(snap, 'seq'),
+    committedSeq: readOwnField(snap, 'committedSeq'),
+    focusHint: readOwnField(snap, 'focusHint'),
+  };
+}
+
+function fieldValue(read: OwnFieldRead): unknown {
+  return read.ok && read.present ? read.value : undefined;
+}
+
+/**
+ * Read each snapshot field once and canonicalize irPrime once into a detached
+ * plain tree. The same canonical view is used for the integrity hash, the
+ * reported tree diff and the next entry's previous tree, so a stateful Proxy
+ * cannot present a verified tree to integrity checking and a different tree or
+ * forged hash to display/diff.
+ */
+function prepareSnapshot(snap: unknown): PreparedSnapshot {
+  const fields = snapshotFields(snap);
+  let integrity: 'verified' | 'tampered' = 'tampered';
+  let irPrime: IRNode | null = null;
+  if (fields.irPrime.ok && fields.irPrime.present) {
+    try {
+      const canonical = canonicalize(fields.irPrime.value as JsonValue);
+      const computedHash = sha256Hex(canonical);
+      const parsed = JSON.parse(canonical) as unknown;
+      irPrime = parsed !== null && typeof parsed === 'object' ? (parsed as IRNode) : null;
+      const expected = fields.irPrimeHash;
+      if (
+        expected.ok &&
+        expected.present &&
+        typeof expected.value === 'string' &&
+        expected.value === computedHash
+      ) {
+        integrity = 'verified';
+      }
+    } catch {
+      irPrime = null;
+    }
+  }
+  return { fields, integrity, irPrime };
+}
+
 /**
  * 防投毒时间线。history = `session.getHistory(zone)`（commit 序，最旧→最新）。
  * 空历史 → 空时间线（tampered false）。
@@ -296,17 +338,17 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   let tampered = false;
   const snapshots = snapshotHistory(history);
   if (snapshots === null) return { entries: [], tampered: true };
-  for (let i = 0; i < snapshots.length; i++) {
-    const snap = snapshots[i] as CommittedProposal;
-    const record = snapshotRecord(snap);
-    const integrity = integrityOf(snap);
+  const prepared = snapshots.map((snap) => prepareSnapshot(snap));
+  for (let i = 0; i < prepared.length; i++) {
+    const current = prepared[i]!;
+    const integrity = current.integrity;
     if (integrity === 'tampered') tampered = true;
-    const previous = i > 0 ? irPrimeOf(snapshots[i - 1]) : null;
+    const previous = i > 0 ? prepared[i - 1]!.irPrime : null;
     // tampered 快照照常入线（调试器要展示「哪条被动手脚」，不是吞掉）
-    const diff = safeCounts(previous, irPrimeOf(snap));
-    const rawTrace = readRecordField(record, 'trace');
-    const { flagged: flaggedTrace, shadow: shadowTrace } = countTrace(rawTrace);
-    const rawVerdict = readRecordField(record, 'verdict');
+    const diff = safeCounts(previous, current.irPrime);
+    const fields = current.fields;
+    const { flagged: flaggedTrace, shadow: shadowTrace } = countTrace(fieldValue(fields.trace));
+    const rawVerdict = fieldValue(fields.verdict);
     const verdict: VerdictAction =
       rawVerdict === 'pass' ||
       rawVerdict === 'transform' ||
@@ -314,12 +356,12 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
       rawVerdict === 'block'
         ? rawVerdict
         : 'block';
-    const rawId = readRecordField(record, 'id');
-    const rawZone = readRecordField(record, 'zone');
-    const rawSeq = readRecordField(record, 'seq');
-    const rawCommittedSeq = readRecordField(record, 'committedSeq');
-    const rawIrPrimeHash = readRecordField(record, 'irPrimeHash');
-    const rawFocusHint = readRecordField(record, 'focusHint');
+    const rawId = fieldValue(fields.id);
+    const rawZone = fieldValue(fields.zone);
+    const rawSeq = fieldValue(fields.seq);
+    const rawCommittedSeq = fieldValue(fields.committedSeq);
+    const rawIrPrimeHash = fieldValue(fields.irPrimeHash);
+    const rawFocusHint = fieldValue(fields.focusHint);
     entries.push({
       index: i,
       proposalId: typeof rawId === 'string' ? rawId : '',

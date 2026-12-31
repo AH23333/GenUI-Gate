@@ -633,6 +633,54 @@ describe('snapshot field descriptors', () => {
     expect(tracedThrow.entries[0]!.flaggedTrace).toBe(0);
   });
 
+  it('reads each snapshot field once and diffs the same canonical tree it verifies', () => {
+    const verifiedTree = node('t1', 'Column', { v: 1 });
+    const swappedTree = node('evil', 'Column', {}, { default: [node('evil-child', 'Text')] });
+    const realHash = specHash(verifiedTree);
+    const forgedHash = 'f'.repeat(64);
+    let irPrimeReads = 0;
+    let hashReads = 0;
+    const snapshot = new Proxy({} as Record<string, unknown>, {
+      getOwnPropertyDescriptor(target, key) {
+        if (key === 'irPrime') {
+          irPrimeReads += 1;
+          return {
+            value: irPrimeReads === 1 ? verifiedTree : swappedTree,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          };
+        }
+        if (key === 'irPrimeHash') {
+          hashReads += 1;
+          return {
+            value: hashReads === 1 ? realHash : forgedHash,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          };
+        }
+        if (key === 'id') return { value: 'p1', writable: true, enumerable: true, configurable: true };
+        if (key === 'zone') return { value: ZONE, writable: true, enumerable: true, configurable: true };
+        if (key === 'seq') return { value: 1, writable: true, enumerable: true, configurable: true };
+        if (key === 'committedSeq') return { value: 2, writable: true, enumerable: true, configurable: true };
+        if (key === 'verdict') return { value: 'pass', writable: true, enumerable: true, configurable: true };
+        if (key === 'trace') return { value: [], writable: true, enumerable: true, configurable: true };
+        if (key === 'focusHint') return { value: null, writable: true, enumerable: true, configurable: true };
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const timeline = buildTimeline([snapshot as unknown as CommittedProposal]);
+    expect(irPrimeReads).toBe(1);
+    expect(hashReads).toBe(1);
+    expect(timeline.tampered).toBe(false);
+    expect(timeline.entries[0]).toMatchObject({
+      integrity: 'verified',
+      irPrimeHash: realHash,
+      diffCounts: { added: 1, removed: 0, changed: 0, unchanged: 0 },
+    });
+  });
+
   it('falls back to 0 for fractional, negative, or unsafe seq display fields', () => {
     const valid = commitAll([T1])[0]!;
     for (const bad of [1.5, -1, Number.MAX_SAFE_INTEGER + 1]) {
