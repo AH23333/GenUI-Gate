@@ -629,4 +629,27 @@ describe('checkBudget sparse slot children guard', () => {
     });
     expect(violations[0]!.message).toMatch(/sparse/);
   });
+
+  it('scans slot child and prop array keys once so a stateful ownKeys proxy is not misclassified', () => {
+    let totalOwnKeysCalls = 0;
+    const factory = <T extends unknown[]>(target: T): T => {
+      let calls = 0;
+      return new Proxy(target, {
+        ownKeys(t) {
+          calls += 1;
+          totalOwnKeysCalls += 1;
+          if (calls > 1) throw new Error('stateful ownKeys trap');
+          return Reflect.ownKeys(t);
+        },
+        getOwnPropertyDescriptor(t, key) {
+          return Reflect.getOwnPropertyDescriptor(t, key);
+        },
+      });
+    };
+    const child = node('child', {});
+    const slots = { default: factory([child]) };
+    const violations = checkBudget(node('root', { tags: factory(['a']) }, slots), DEFAULT_BUDGETS);
+    expect(violations).toEqual([]);
+    expect(totalOwnKeysCalls).toBe(2);
+  });
 });

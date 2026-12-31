@@ -13,30 +13,17 @@ export const DEFAULT_BUDGETS: Budgets = {
 
 const PROP_SCAN_BUDGET = 100_000;
 
-function hasOnlyArrayIndexes(value: object, length: number): boolean {
-  let keys: (string | symbol)[];
-  try {
-    keys = Reflect.ownKeys(value);
-  } catch {
-    return false;
-  }
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'string') {
-      const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) continue;
-    }
-    return false;
-  }
-  return true;
+interface ArrayIndexScan {
+  hasExtra: boolean;
+  isDense: boolean;
 }
 
-function hasDenseArrayIndexes(value: object, length: number): boolean {
+function scanArrayIndexes(value: object, length: number): ArrayIndexScan | null {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
-    return false;
+    return null;
   }
   let count = 0;
   for (const key of keys) {
@@ -48,9 +35,9 @@ function hasDenseArrayIndexes(value: object, length: number): boolean {
         continue;
       }
     }
-    return false;
+    return { hasExtra: true, isDense: false };
   }
-  return count === length;
+  return { hasExtra: false, isDense: count === length };
 }
 
 function codePointLength(value: string): number {
@@ -133,7 +120,8 @@ function scanProps(
         budget.exhausted = true;
         return;
       }
-      if (!hasOnlyArrayIndexes(item as object, length) || !hasDenseArrayIndexes(item as object, length)) {
+      const itemScan = scanArrayIndexes(item as object, length);
+      if (itemScan === null || itemScan.hasExtra || !itemScan.isDense) {
         budget.exhausted = true;
         return;
       }
@@ -481,11 +469,12 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
         violations.push(unreadableNode(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
         continue;
       }
-      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+      const childrenScan = scanArrayIndexes(children as object, lengthRead.value);
+      if (childrenScan === null || childrenScan.hasExtra) {
         violations.push(unreadableNode(`${path}/slots.${slotName}`, 'slot children carry extra properties'));
         continue;
       }
-      if (!hasDenseArrayIndexes(children as object, lengthRead.value)) {
+      if (!childrenScan.isDense) {
         violations.push(unreadableNode(`${path}/slots.${slotName}`, 'slot children must not be sparse'));
         continue;
       }
