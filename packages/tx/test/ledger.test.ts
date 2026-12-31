@@ -495,6 +495,37 @@ describe('verifyChain hostile descriptors', () => {
 });
 
 describe('KAN-210 hostile restoration', () => {
+  it('snapshots a stateful payload once for append and assertCanAppend', () => {
+    const small = { x: 1 };
+    const bad = { bad: () => 1 };
+    const makeProxy = (): { proxy: Record<string, unknown>; calls: () => number } => {
+      let ownKeysCalls = 0;
+      const proxy = new Proxy(small, {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return Reflect.ownKeys(ownKeysCalls <= 2 ? target : bad);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : bad, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      });
+      return { proxy, calls: () => ownKeysCalls };
+    };
+    const ledger = new TxLedger();
+    const appended = makeProxy();
+    const entry = ledger.append('op', appended.proxy as never);
+    expect(appended.calls()).toBe(2);
+    expect(entry.payload).toEqual(small);
+    expect(ledger.length).toBe(1);
+    const checked = makeProxy();
+    expect(() => ledger.assertCanAppend('op', checked.proxy as never)).not.toThrow();
+    expect(checked.calls()).toBe(2);
+    expect(ledger.length).toBe(1);
+  });
+
   it('wraps a stateful entry proxy failure as a RangeError with its entry index', () => {
     const source = new TxLedger();
     const base = source.append('stage', { txId: 't1' });

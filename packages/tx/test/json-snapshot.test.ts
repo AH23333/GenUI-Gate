@@ -63,6 +63,17 @@ describe('cloneJsonValue', () => {
     expect(cloneJsonValue({ nested: { ok: 1 } } as never)).toEqual({ nested: { ok: 1 } });
   });
 
+  it('rejects cycles and over-deep nesting while allowing shared references', () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic['self'] = cyclic;
+    expect(() => cloneJsonValue(cyclic as never)).toThrow(RangeError);
+    let deep: unknown = 1;
+    for (let i = 0; i < 300; i += 1) deep = { child: deep };
+    expect(() => cloneJsonValue(deep as never)).toThrow(RangeError);
+    const shared = { x: 1 };
+    expect(cloneJsonValue({ a: shared, b: shared } as never)).toEqual({ a: { x: 1 }, b: { x: 1 } });
+  });
+
   it('rejects a sparse array proxy before scanning length index descriptors', () => {
     const length = 20_000;
     const target: unknown[] = [];

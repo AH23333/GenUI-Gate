@@ -1,4 +1,4 @@
-import { canonicalHash, isJsonValue } from '@genui/ir';
+import { canonicalHash } from '@genui/ir';
 import type { JsonValue } from '@genui/ir';
 import { cloneJsonValue } from './json-snapshot';
 
@@ -348,13 +348,15 @@ export class TxLedger {
 
   append(kind: string, payload: JsonValue): TxLedgerEntry {
     assertKind(kind);
-    if (!isJsonValue(payload)) {
+    let snapshot: JsonValue;
+    try {
+      snapshot = deepFreeze(cloneJson(payload));
+    } catch {
       throw new RangeError('payload must be a JSON value');
     }
     // Hash the snapshot has actually recorded: a caller retaining/mutating its
     // input (or an event observer mutating the object passed to append) must
     // not silently corrupt the chain or the ledger's stored payload.
-    const snapshot = deepFreeze(cloneJson(payload));
     const pending = { seq: this.entries.length + 1, kind, payload: snapshot, prevHash: this.tip() };
     let hash: string;
     try {
@@ -376,8 +378,12 @@ export class TxLedger {
   /** Validate that a payload can be recorded in this exact ledger position. */
   assertCanAppend(kind: string, payload: JsonValue): void {
     assertKind(kind);
-    if (!isJsonValue(payload)) throw new RangeError('payload must be a JSON value');
-    const snapshot = cloneJson(payload);
+    let snapshot: JsonValue;
+    try {
+      snapshot = cloneJson(payload);
+    } catch {
+      throw new RangeError('payload must be a JSON value');
+    }
     try {
       entryHash({ seq: this.entries.length + 1, kind, payload: snapshot, prevHash: this.tip() });
     } catch {

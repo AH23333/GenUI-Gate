@@ -10,7 +10,9 @@ function readOwnData(target: object, key: string): { present: true; value: unkno
   }
 }
 
-function cloneValue(value: unknown): JsonValue {
+const MAX_JSON_SNAPSHOT_DEPTH = 256;
+
+function cloneValue(value: unknown, depth: number, active: Set<object>): JsonValue {
   if (value === null) return null;
   if (typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
@@ -18,89 +20,96 @@ function cloneValue(value: unknown): JsonValue {
     return value;
   }
   if (typeof value !== 'object') throw new RangeError('value must be a JSON value');
+  if (depth >= MAX_JSON_SNAPSHOT_DEPTH) throw new RangeError('value must be a JSON value');
   let isArray: boolean;
   try {
     isArray = Array.isArray(value);
   } catch {
     throw new RangeError('value must be a JSON value');
   }
-  if (isArray) {
-    const length = readOwnData(value, 'length');
-    if (
-      !length.present ||
-      typeof length.value !== 'number' ||
-      !Number.isSafeInteger(length.value) ||
-      length.value < 0
-    ) {
-      throw new RangeError('value must be a JSON value');
+  if (active.has(value)) throw new RangeError('value must be a JSON value');
+  active.add(value);
+  try {
+    if (isArray) {
+      const length = readOwnData(value, 'length');
+      if (
+        !length.present ||
+        typeof length.value !== 'number' ||
+        !Number.isSafeInteger(length.value) ||
+        length.value < 0
+      ) {
+        throw new RangeError('value must be a JSON value');
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value as object);
+      } catch {
+        throw new RangeError('value must be a JSON value');
+      }
+      let indexCount = 0;
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < length.value && String(index) === key) {
+            indexCount += 1;
+            continue;
+          }
+        }
+        throw new RangeError('value must be a JSON value');
+      }
+      if (indexCount !== length.value) throw new RangeError('value must be a JSON value');
+      const items: JsonValue[] = [];
+      for (let i = 0; i < length.value; i++) {
+        const item = readOwnData(value, String(i));
+        if (!item.present) throw new RangeError('value must be a JSON value');
+        items.push(cloneValue(item.value, depth + 1, active));
+      }
+      return items;
     }
-    let keys: (string | symbol)[];
+    const record = value as Record<string, unknown>;
+    let proto: object | null;
     try {
-      keys = Reflect.ownKeys(value as object);
+      proto = Object.getPrototypeOf(record);
     } catch {
       throw new RangeError('value must be a JSON value');
     }
-    let indexCount = 0;
-    for (const key of keys) {
-      if (key === 'length') continue;
-      if (typeof key === 'string') {
-        const index = Number(key);
-        if (Number.isSafeInteger(index) && index >= 0 && index < length.value && String(index) === key) {
-          indexCount += 1;
-          continue;
-        }
-      }
+    if (proto !== Object.prototype && proto !== null) {
       throw new RangeError('value must be a JSON value');
     }
-    if (indexCount !== length.value) throw new RangeError('value must be a JSON value');
-    const items: JsonValue[] = [];
-    for (let i = 0; i < length.value; i++) {
-      const item = readOwnData(value, String(i));
-      if (!item.present) throw new RangeError('value must be a JSON value');
-      items.push(cloneValue(item.value));
+    // The array branch already fails closed on extra symbol properties; object
+    // records must reject symbol own keys too instead of silently dropping them
+    // from the snapshot (which would commit a different action than was validated).
+    let ownKeys: (string | symbol)[];
+    try {
+      ownKeys = Reflect.ownKeys(record);
+    } catch {
+      throw new RangeError('value must be a JSON value');
     }
-    return items;
+    for (const key of ownKeys) {
+      if (typeof key !== 'string') throw new RangeError('value must be a JSON value');
+    }
+    let keys: string[];
+    try {
+      keys = Object.keys(record);
+    } catch {
+      throw new RangeError('value must be a JSON value');
+    }
+    const copy: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      const field = readOwnData(record, key);
+      if (!field.present) throw new RangeError('value must be a JSON value');
+      Object.defineProperty(copy, key, {
+        value: cloneValue(field.value, depth + 1, active),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  } finally {
+    active.delete(value);
   }
-  const record = value as Record<string, unknown>;
-  let proto: object | null;
-  try {
-    proto = Object.getPrototypeOf(record);
-  } catch {
-    throw new RangeError('value must be a JSON value');
-  }
-  if (proto !== Object.prototype && proto !== null) {
-    throw new RangeError('value must be a JSON value');
-  }
-  // The array branch already fails closed on extra symbol properties; object
-  // records must reject symbol own keys too instead of silently dropping them
-  // from the snapshot (which would commit a different action than was validated).
-  let ownKeys: (string | symbol)[];
-  try {
-    ownKeys = Reflect.ownKeys(record);
-  } catch {
-    throw new RangeError('value must be a JSON value');
-  }
-  for (const key of ownKeys) {
-    if (typeof key !== 'string') throw new RangeError('value must be a JSON value');
-  }
-  let keys: string[];
-  try {
-    keys = Object.keys(record);
-  } catch {
-    throw new RangeError('value must be a JSON value');
-  }
-  const copy: Record<string, JsonValue> = {};
-  for (const key of keys) {
-    const field = readOwnData(record, key);
-    if (!field.present) throw new RangeError('value must be a JSON value');
-    Object.defineProperty(copy, key, {
-      value: cloneValue(field.value),
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  }
-  return copy;
 }
 
 /**
@@ -111,5 +120,5 @@ function cloneValue(value: unknown): JsonValue {
  * the original own-property order.
  */
 export function cloneJsonValue<T extends JsonValue>(value: T): T {
-  return cloneValue(value) as T;
+  return cloneValue(value, 0, new Set<object>()) as T;
 }
