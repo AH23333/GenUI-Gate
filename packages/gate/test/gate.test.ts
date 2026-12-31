@@ -293,6 +293,28 @@ describe('aggregate', () => {
     expect(aggregate([revokedEntry.proxy as unknown as TraceEntry])).toBe('block');
     expect(reads).toBe(0);
   });
+
+  it('rejects a sparse trace proxy without scanning index descriptors', () => {
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: { action: 'pass' } };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(aggregate(forged as unknown as TraceEntry[])).toBe('block');
+    expect(reads).toBe(0);
+  });
 });
 
 describe('gate hostile IR descriptors', () => {

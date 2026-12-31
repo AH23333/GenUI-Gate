@@ -31,6 +31,25 @@ export function aggregate(trace: TraceEntry[]): VerdictAction {
   }
   const length = lengthDescriptor !== undefined && 'value' in lengthDescriptor ? lengthDescriptor.value : undefined;
   if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return 'block';
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(trace as object);
+  } catch {
+    return 'block';
+  }
+  let indexCount = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
+    }
+    return 'block';
+  }
+  if (indexCount !== length) return 'block';
 
   let verdict: VerdictAction = 'pass';
   for (let i = 0; i < length; i += 1) {
