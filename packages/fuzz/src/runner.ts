@@ -100,6 +100,29 @@ function readRequiredField(target: unknown, key: string, label: string): unknown
   return field.value;
 }
 
+function assertDenseArrayIndexes(value: object, length: number, label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    throw new RangeError(`${label} keys are not readable`);
+  }
+  let indexCount = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key === 'string') {
+      const index = Number(key);
+      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
+        indexCount += 1;
+        continue;
+      }
+    }
+    throw new RangeError(`${label} must not carry extra properties`);
+  }
+  // Reject sparse arrays / proxies before scanning one descriptor per index.
+  if (indexCount !== length) throw new RangeError(`${label} must not be sparse`);
+}
+
 function snapshotStringArray(value: unknown, label: string): string[] {
   if (value === null || typeof value !== 'object') throw new RangeError(`${label} must be an array`);
   let isArray: boolean;
@@ -118,6 +141,7 @@ function snapshotStringArray(value: unknown, label: string): string[] {
   ) {
     throw new RangeError(`${label} must have a readable length`);
   }
+  assertDenseArrayIndexes(value, lengthField.value, label);
   const result: string[] = [];
   for (let index = 0; index < lengthField.value; index += 1) {
     const item = readOwnField(value, String(index), label);
@@ -176,6 +200,7 @@ function snapshotTarget(target: FuzzTarget): SnapshotTarget {
   ) {
     throw new RangeError('fuzz target.allowedErrors must have a readable length');
   }
+  assertDenseArrayIndexes(errorsValue, errorsLength.value, 'fuzz target.allowedErrors');
   const allowedErrors: ErrorCtor[] = [];
   for (let index = 0; index < errorsLength.value; index += 1) {
     const item = readOwnField(errorsValue, String(index), 'fuzz target.allowedErrors');
@@ -423,6 +448,7 @@ function snapshotTargetList(targets: readonly FuzzTarget[]): SnapshotTarget[] {
   ) {
     throw new RangeError('fuzz targets must have a readable length');
   }
+  assertDenseArrayIndexes(targets, lengthField.value, 'fuzz targets');
   const result: SnapshotTarget[] = [];
   const seenNames = new Set<string>();
   for (let index = 0; index < lengthField.value; index += 1) {

@@ -538,6 +538,57 @@ describe('fuzz harness descriptor boundaries', () => {
     expect(typeof makeIterationInput(baseTarget, baseOptions, 0)).toBe('string');
   });
 
+  it('rejects sparse fuzz array surfaces before scanning index descriptors', () => {
+    const length = 20_000;
+    const makeForged = (descriptorFor: (prop: string) => PropertyDescriptor) => {
+      let reads = 0;
+      const forged = new Proxy([] as unknown[], {
+        getOwnPropertyDescriptor(_target, prop) {
+          if (prop === 'length') {
+            return { value: length, writable: true, enumerable: false, configurable: false };
+          }
+          reads += 1;
+          return descriptorFor(String(prop));
+        },
+        ownKeys() {
+          return ['length'];
+        },
+      });
+      return { forged, reads: () => reads };
+    };
+    const target: FuzzTarget = {
+      name: 'base',
+      description: 'base',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const options: RunOptions = { seed: 's', iterations: 0, timeBudgetMs: 1 };
+
+    const errors = makeForged(() => ({ value: RangeError, writable: true, enumerable: true, configurable: true }));
+    expect(() =>
+      runFuzzTarget({ ...target, allowedErrors: errors.forged as unknown as ErrorConstructor[] }, options),
+    ).toThrow('fuzz target.allowedErrors must not be sparse');
+    expect(errors.reads()).toBe(0);
+
+    const corpus = makeForged(() => ({ value: 'seed', writable: true, enumerable: true, configurable: true }));
+    expect(() =>
+      runFuzzTarget(target, { ...options, corpusTexts: corpus.forged as unknown as string[] }),
+    ).toThrow('fuzz options.corpusTexts must not be sparse');
+    expect(corpus.reads()).toBe(0);
+
+    const targets = makeForged((prop) => ({
+      value: { ...target, name: `t${prop}` },
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    }));
+    expect(() => runAllTargets(targets.forged as unknown as FuzzTarget[], options)).toThrow(
+      'fuzz targets must not be sparse',
+    );
+    expect(targets.reads()).toBe(0);
+  });
+
   it('rejects budgets that would silently run zero iterations and report a green run', () => {
     const passive: FuzzTarget = {
       name: 'budget-canary',
