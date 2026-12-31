@@ -473,6 +473,7 @@ export class ProposalSession {
       throw new RangeError('ProposalSession options keys are not readable');
     }
     const knownOptionKeys = ['ringSize', 'onEvent', 'forensic'];
+    const listedOptionKeys = new Set<string>();
     for (const key of optionKeys) {
       // A typo in an option key (forensik vs forensic, ringSiz vs ringSize) must
       // not be ignored: the forensic ledger would silently stay disabled.
@@ -481,9 +482,10 @@ export class ProposalSession {
           `ProposalSession options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`,
         );
       }
+      listedOptionKeys.add(key);
     }
     const ringRead = readOwnField(options, 'ringSize');
-    if (ringRead.kind === 'unreadable') {
+    if (ringRead.kind === 'unreadable' || (ringRead.kind === 'missing' && listedOptionKeys.has('ringSize'))) {
       throw new RangeError('options.ringSize must be an own data property');
     }
     const ringSize =
@@ -492,11 +494,14 @@ export class ProposalSession {
       throw new RangeError(`ringSize must be a positive safe integer, got ${describeInvalidValue(ringSize)}`);
     }
     const onEventRead = readOwnField(options, 'onEvent');
-    if (onEventRead.kind === 'unreadable') {
+    if (onEventRead.kind === 'unreadable' || (onEventRead.kind === 'missing' && listedOptionKeys.has('onEvent'))) {
       throw new RangeError('options.onEvent must be an own data property');
     }
     const forensicRead = readOwnField(options, 'forensic');
-    if (forensicRead.kind === 'unreadable') {
+    if (
+      forensicRead.kind === 'unreadable' ||
+      (forensicRead.kind === 'missing' && listedOptionKeys.has('forensic'))
+    ) {
       throw new RangeError('options.forensic must be an own data property');
     }
     const forensicValue = forensicRead.kind === 'data' ? forensicRead.value : undefined;
@@ -629,6 +634,7 @@ export class ProposalSession {
       throw new RangeError('commit options keys are not readable');
     }
     const knownCommitOptionKeys = ['confirmed', 'focusHint'];
+    const listedCommitOptionKeys = new Set<string>();
     for (const key of commitOptionKeys) {
       // A misspelled commit option ("confirm", "focusHints") must fail loud:
       // silently ignoring it turned the call into an unconfirmed commit attempt.
@@ -637,9 +643,13 @@ export class ProposalSession {
           `commit options has unknown key "${String(key)}" (known: ${knownCommitOptionKeys.join(', ')})`,
         );
       }
+      listedCommitOptionKeys.add(key);
     }
     const confirmedRead = readOwnField(options, 'confirmed');
-    if (confirmedRead.kind === 'unreadable') {
+    if (
+      confirmedRead.kind === 'unreadable' ||
+      (confirmedRead.kind === 'missing' && listedCommitOptionKeys.has('confirmed'))
+    ) {
       throw new RangeError('commit options.confirmed must be an own data property');
     }
     const confirmedValue = confirmedRead.kind === 'data' ? confirmedRead.value : undefined;
@@ -648,7 +658,10 @@ export class ProposalSession {
     }
     const confirmed = confirmedValue === true;
     const focusRead = readOwnField(options, 'focusHint');
-    if (focusRead.kind === 'unreadable') {
+    if (
+      focusRead.kind === 'unreadable' ||
+      (focusRead.kind === 'missing' && listedCommitOptionKeys.has('focusHint'))
+    ) {
       throw new RangeError('commit options.focusHint must be an own data property');
     }
     const focusValue = focusRead.kind === 'data' ? focusRead.value : undefined;

@@ -1197,6 +1197,27 @@ describe('ProposalSession constructor hostile descriptors', () => {
     expect(new ProposalSession({ ringSize: 2, forensic: true })).toBeInstanceOf(ProposalSession);
   });
 
+  it('rejects option keys listed in ownKeys whose descriptors vanish instead of disabling forensic or defaults', () => {
+    const vanishing = (keys: string[]): Record<string, unknown> =>
+      new Proxy(
+        {},
+        {
+          ownKeys: () => keys,
+          getOwnPropertyDescriptor: () => undefined,
+        },
+      );
+    expect(() => new ProposalSession(vanishing(['ringSize']) as never)).toThrow(
+      /options\.ringSize must be an own data property/,
+    );
+    expect(() => new ProposalSession(vanishing(['onEvent']) as never)).toThrow(
+      /options\.onEvent must be an own data property/,
+    );
+    expect(() => new ProposalSession(vanishing(['forensic']) as never)).toThrow(
+      /options\.forensic must be an own data property/,
+    );
+    expect(new ProposalSession({ forensic: true }).forensicLedger()).toEqual([]);
+  });
+
   it('rejects non-function onEvent data values at construction', () => {
     for (const bad of [null, 123, 'nope', {}, [], true]) {
       expect(() => new ProposalSession({ onEvent: bad as never }), String(bad)).toThrow(RangeError);
@@ -1262,6 +1283,27 @@ describe('commit options hostile descriptors', () => {
     const committed = session.commit('z', { confirmed: true, focusHint: 'ok' });
     expect(committed.status).toBe('committed');
     expect(committed.proposal?.focusHint).toBe('ok');
+  });
+
+  it('rejects commit option keys listed in ownKeys whose descriptors vanish', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), {});
+    const vanishing = (keys: string[]): Record<string, unknown> =>
+      new Proxy(
+        {},
+        {
+          ownKeys: () => keys,
+          getOwnPropertyDescriptor: () => undefined,
+        },
+      );
+    expect(() => session.commit('z', vanishing(['confirmed']) as never)).toThrow(
+      /commit options\.confirmed must be an own data property/,
+    );
+    expect(() => session.commit('z', vanishing(['focusHint']) as never)).toThrow(
+      /commit options\.focusHint must be an own data property/,
+    );
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
   });
 
   it('rejects non-boolean confirmed values instead of coercing them to false', () => {
