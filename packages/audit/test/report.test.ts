@@ -469,6 +469,22 @@ describe('audit report numeric validation', () => {
     }
   });
 
+  it('rejects listed optional report fields whose descriptor vanishes', () => {
+    const base = passingReport();
+    const target = {
+      ...base,
+      policy: base.policy ?? { policyHash: 'a'.repeat(64), ruleCount: 1 },
+    };
+    const vanishingPolicy = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'policy' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() => renderJson(vanishingPolicy as unknown as AuditReport)).toThrow(
+      /audit report\.policy must be an own data property/,
+    );
+  });
+
   it('rejects adapter issue groups with zero count or more samples than count', () => {
     const base = passingReport();
     const zeroCount = {

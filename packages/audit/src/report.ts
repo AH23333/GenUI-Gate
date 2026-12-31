@@ -15,7 +15,7 @@ function asObject(value: unknown, label: string): object {
   return value;
 }
 
-function assertKnownKeys(value: unknown, allowed: readonly string[], label: string): void {
+function assertKnownKeys(value: unknown, allowed: readonly string[], label: string): Set<string> {
   const target = asObject(value, label);
   let isArray = false;
   try {
@@ -30,12 +30,15 @@ function assertKnownKeys(value: unknown, allowed: readonly string[], label: stri
   } catch {
     throw new RangeError(`${label} is not readable`);
   }
+  const listed = new Set<string>();
   for (const key of keys) {
     // A misspelled key must not silently disappear when renderers snapshot the report.
     if (typeof key !== 'string' || !allowed.includes(key)) {
       throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
     }
+    listed.add(key);
   }
+  return listed;
 }
 
 const REPORT_KEYS = [
@@ -102,7 +105,12 @@ function ownData(value: unknown, key: string, label: string): unknown {
   return descriptor.value;
 }
 
-function ownOptional(value: unknown, key: string, label: string): unknown {
+function ownOptional(
+  value: unknown,
+  key: string,
+  label: string,
+  listedKeys: ReadonlySet<string>,
+): unknown {
   const target = asObject(value, label);
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -110,7 +118,12 @@ function ownOptional(value: unknown, key: string, label: string): unknown {
   } catch {
     throw new RangeError(`${label}.${key} is not readable`);
   }
-  if (descriptor === undefined) return undefined;
+  if (descriptor === undefined) {
+    if (listedKeys.has(key)) {
+      throw new RangeError(`${label}.${key} must be an own data property`);
+    }
+    return undefined;
+  }
   if (!('value' in descriptor)) {
     throw new RangeError(`${label}.${key} must be an own data property`);
   }
@@ -212,14 +225,24 @@ function booleanField(value: unknown, key: string, label: string): boolean {
   return asBoolean(ownData(value, key, label), `${label}.${key}`);
 }
 
-function optionalStringField(value: unknown, key: string, label: string): string | undefined {
-  const raw = ownOptional(value, key, label);
+function optionalStringField(
+  value: unknown,
+  key: string,
+  label: string,
+  listedKeys: ReadonlySet<string>,
+): string | undefined {
+  const raw = ownOptional(value, key, label, listedKeys);
   if (raw === undefined) return undefined;
   return asString(raw, `${label}.${key}`);
 }
 
-function optionalBooleanField(value: unknown, key: string, label: string): boolean | undefined {
-  const raw = ownOptional(value, key, label);
+function optionalBooleanField(
+  value: unknown,
+  key: string,
+  label: string,
+  listedKeys: ReadonlySet<string>,
+): boolean | undefined {
+  const raw = ownOptional(value, key, label, listedKeys);
   if (raw === undefined) return undefined;
   return asBoolean(raw, `${label}.${key}`);
 }
@@ -257,9 +280,9 @@ function snapshotSample(value: unknown, label: string): RuleHitSample {
 }
 
 function snapshotRuleHit(value: unknown, label: string): RuleHit {
-  assertKnownKeys(value, RULE_HIT_KEYS, label);
-  const shadow = optionalBooleanField(value, 'shadow', label);
-  const shadowAction = optionalStringField(value, 'shadowAction', label);
+  const listedKeys = assertKnownKeys(value, RULE_HIT_KEYS, label);
+  const shadow = optionalBooleanField(value, 'shadow', label, listedKeys);
+  const shadowAction = optionalStringField(value, 'shadowAction', label, listedKeys);
   if (shadow !== undefined && shadow !== true) {
     throw new RangeError(`${label}.shadow must be true when present`);
   }
@@ -290,9 +313,9 @@ function snapshotRuleHit(value: unknown, label: string): RuleHit {
 }
 
 function snapshotSurface(value: unknown, label: string): SurfaceAudit {
-  assertKnownKeys(value, SURFACE_KEYS, label);
-  const catalogId = optionalStringField(value, 'catalogId', label);
-  const irHash = optionalStringField(value, 'irHash', label);
+  const listedKeys = assertKnownKeys(value, SURFACE_KEYS, label);
+  const catalogId = optionalStringField(value, 'catalogId', label, listedKeys);
+  const irHash = optionalStringField(value, 'irHash', label, listedKeys);
   const nodeCount = numberField(value, 'nodeCount', label);
   const a11y = snapshotA11y(ownData(value, 'a11y', label), `${label}.a11y`);
   if (a11y.nodes !== nodeCount) {
@@ -391,8 +414,8 @@ function snapshotIssueGroup(value: unknown, label: string): IssueGroup {
  */
 export function snapshotAuditReport(report: AuditReport): AuditReport {
   const label = 'audit report';
-  assertKnownKeys(report, REPORT_KEYS, label);
-  const policyRaw = ownOptional(report, 'policy', label);
+  const listedKeys = assertKnownKeys(report, REPORT_KEYS, label);
+  const policyRaw = ownOptional(report, 'policy', label, listedKeys);
   const policy = policyRaw === undefined ? undefined : snapshotPolicy(policyRaw, 'audit report.policy');
   const surfaceCount = numberField(report, 'surfaceCount', label);
   const liveSurfaceCount = numberField(report, 'liveSurfaceCount', label);
