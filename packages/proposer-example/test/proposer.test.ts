@@ -175,10 +175,10 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     const stateful = new Proxy(small, {
       ownKeys(target) {
         ownKeysCalls += 1;
-        return Reflect.ownKeys(ownKeysCalls <= 3 ? target : bad);
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
       },
       getOwnPropertyDescriptor(target, key) {
-        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 3 ? target : bad, key);
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
       },
       getPrototypeOf() {
         return Object.prototype;
@@ -189,8 +189,32 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
       ruleId: 'add-filter-chip',
       params: stateful as never,
     });
-    expect(ownKeysCalls).toBe(2);
+    expect(ownKeysCalls).toBe(1);
     expect(message.kind).toBe('updateComponents');
+  });
+
+  it('keeps params keys from the single validated ownKeys view', () => {
+    let ownKeysCalls = 0;
+    const params = new Proxy(
+      { label: 'Open now' },
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return ownKeysCalls <= 1 ? Reflect.ownKeys(target) : [];
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    const proposer = new RuleProposer(createDemoRules());
+    const message = proposer.propose({ ruleId: 'add-filter-chip', params: params as never });
+    expect(ownKeysCalls).toBe(1);
+    expect(message.kind).toBe('updateComponents');
+    expect(JSON.stringify(message)).toContain('Open now');
   });
 
   it('rejects unsafe rule array length descriptors before probing entries', () => {

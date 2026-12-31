@@ -122,24 +122,26 @@ function snapshotJsonValue(
     for (const key of ownKeys) {
       if (typeof key !== 'string') return { ok: false };
     }
-    let keys: string[];
-    try {
-      keys = Object.keys(value);
-    } catch {
-      return { ok: false };
-    }
-    const out: Record<string, JsonValue> = {};
-    for (const key of keys) {
+    // Read enumerable keys and their values from the single validated ownKeys
+    // view so a stateful Proxy cannot hide keys from the snapshot.
+    const entries: { key: string; value: unknown }[] = [];
+    for (const key of ownKeys as string[]) {
       let descriptor: PropertyDescriptor | undefined;
       try {
         descriptor = Object.getOwnPropertyDescriptor(value, key);
       } catch {
         return { ok: false };
       }
-      if (descriptor === undefined || !('value' in descriptor)) return { ok: false };
-      const child = snapshotJsonValue(descriptor.value, depth + 1, active);
+      if (descriptor === undefined) return { ok: false };
+      if (!descriptor.enumerable) continue;
+      if (!('value' in descriptor)) return { ok: false };
+      entries.push({ key, value: descriptor.value });
+    }
+    const out: Record<string, JsonValue> = {};
+    for (const entry of entries) {
+      const child = snapshotJsonValue(entry.value, depth + 1, active);
       if (!child.ok) return child;
-      Object.defineProperty(out, key, {
+      Object.defineProperty(out, entry.key, {
         value: child.value,
         writable: true,
         enumerable: true,
