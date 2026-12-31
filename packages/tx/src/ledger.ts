@@ -283,6 +283,19 @@ export function inspectLedger(input: unknown): LedgerInspection {
     if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) {
       return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
     }
+    // A Proxy get trap can report a shorter length than the array's own length
+    // descriptor, while its ownKeys view hides the configurable indices. Require
+    // both views to agree so a non-empty ledger cannot inspect as ok/empty.
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(input, 'length');
+    if (
+      lengthDescriptor === undefined ||
+      !('value' in lengthDescriptor) ||
+      typeof lengthDescriptor.value !== 'number' ||
+      !Number.isSafeInteger(lengthDescriptor.value) ||
+      lengthDescriptor.value !== length
+    ) {
+      return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
+    }
     if (!hasOnlyArrayIndexes(input, length)) {
       return { status: 'shape-error', message: 'entries must be an array of chain entries', entryIndex: null };
     }

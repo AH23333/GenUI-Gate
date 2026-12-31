@@ -205,6 +205,29 @@ describe('inspectLedger（切片 6：取证检查，永不抛）', () => {
     expect(descriptorCalls).toBe(0);
   });
 
+  it('rejects proxies whose get length disagrees with their own length descriptor', () => {
+    const valid = buildLedger().getEntries()[0]!;
+    let lengthGets = 0;
+    const lying = new Proxy([valid], {
+      get(target, prop, receiver) {
+        if (prop === 'length') {
+          lengthGets += 1;
+          return 0;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(inspectLedger(lying as unknown as [typeof valid])).toEqual({
+      status: 'shape-error',
+      message: 'entries must be an array of chain entries',
+      entryIndex: null,
+    });
+    expect(lengthGets).toBe(1);
+  });
+
   it('chain-broken：篡改 payload 首失配下标 1', () => {
     const entries = [...buildLedger().getEntries()] as { payload: unknown }[];
     entries[1]!.payload = { tampered: true };
