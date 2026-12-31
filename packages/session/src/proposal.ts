@@ -1,6 +1,6 @@
 import { isValidVerdictCombo } from '@genui/gate';
 import type { GateResult, Severity, TraceEntry, VerdictAction } from '@genui/gate';
-import { isJsonValue, MAX_JSON_DEPTH, specHash } from '@genui/ir';
+import { MAX_JSON_DEPTH, specHash } from '@genui/ir';
 import { TxLedger } from '@genui/tx';
 import type { IRNode, JsonValue } from '@genui/ir';
 import type { TxLedgerEntry } from '@genui/tx';
@@ -176,7 +176,12 @@ function snapshotTraceJson(
   depth = 0,
   active = new Set<object>(),
 ): JsonValue {
-  if (value === null || typeof value !== 'object') return value as JsonValue;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError(`${label} must be a JSON value`);
+    return value;
+  }
+  if (typeof value !== 'object') throw new RangeError(`${label} must be a JSON value`);
   if (depth >= MAX_JSON_DEPTH) throw new RangeError(`${label} exceeds the JSON depth limit`);
   if (active.has(value)) throw new RangeError(`${label} contains a cycle`);
   let isArray = false;
@@ -205,6 +210,15 @@ function snapshotTraceJson(
         out.push(snapshotTraceJson(read.value, `${label}[${i}]`, depth + 1, active));
       }
       return out;
+    }
+    let ownKeys: (string | symbol)[];
+    try {
+      ownKeys = Reflect.ownKeys(value as object);
+    } catch {
+      throw new RangeError(`${label} is not readable`);
+    }
+    for (const key of ownKeys) {
+      if (typeof key !== 'string') throw new RangeError(`${label} must be a JSON value`);
     }
     let keys: string[];
     try {
@@ -308,9 +322,6 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
   }
   for (const key of ['before', 'after'] as const) {
     if (Object.hasOwn(copy, key)) {
-      if (!isJsonValue(copy[key])) {
-        throw new RangeError(`${label}.${key} must be a JSON value`);
-      }
       copy[key] = snapshotTraceJson(copy[key], `${label}.${key}`);
     }
   }

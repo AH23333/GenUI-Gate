@@ -603,6 +603,45 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(plainSession.getStaged('z')).toBeNull();
   });
 
+  it('snapshots stateful trace before/after once and rejects non-JSON values', () => {
+    const first = { ok: 1 };
+    const second = { bad: () => 1 };
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(first, {
+      ownKeys() {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 2 ? first : second);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : second, key);
+      },
+    });
+    const entry = {
+      ruleId: 'r',
+      severity: 'info' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'x',
+      before: stateful,
+    };
+    const { session } = newSession();
+    const result = session.stage('z', mkGate(T1, 'pass', [entry as never]), { agentRequest: 'auto' });
+    expect(result.status).toBe('staged');
+    const before = session.getStaged('z')!.trace[0]!.before;
+    expect(before).toEqual({ ok: 1 });
+    expect(Object.keys(before as object)).toEqual(['ok']);
+    expect(ownKeysCalls).toBe(2);
+
+    const { session: direct } = newSession();
+    expect(() =>
+      direct.stage(
+        'z',
+        mkGate(T1, 'pass', [{ ...entry, before: { bad: () => 1 } } as never]),
+        { agentRequest: 'auto' },
+      ),
+    ).toThrow(/must be a JSON value/);
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);
