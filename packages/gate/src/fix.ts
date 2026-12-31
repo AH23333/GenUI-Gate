@@ -110,6 +110,9 @@ function cloneFixerInput(value: unknown, active = new Set<object>()): unknown {
       if (!length.ok || !length.present || typeof length.value !== 'number' || !Number.isSafeInteger(length.value) || length.value < 0) {
         throw new Error('fixer input has an unreadable array');
       }
+      if (!hasOnlyArrayIndexes(value, length.value)) {
+        throw new Error('fixer input has a sparse array');
+      }
       const copy: unknown[] = [];
       for (let i = 0; i < length.value; i += 1) {
         const item = readOwnField(value, String(i));

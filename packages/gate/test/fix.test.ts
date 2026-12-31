@@ -210,6 +210,52 @@ describe('applyFixes', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'limits.prop-size')).toBe(true);
   });
 
+  it('rejects an under-reported nested array after limits pass without scanning synthetic descriptors', () => {
+    const length = 5_000;
+    const target = [1];
+    let ownKeysCalls = 0;
+    let switched = false;
+    let descriptorReads = 0;
+    const stateful = new Proxy(target, {
+      ownKeys(t) {
+        ownKeysCalls += 1;
+        return switched ? ['length'] : ['0', 'length'];
+      },
+      getOwnPropertyDescriptor(t, key) {
+        if (!switched && ownKeysCalls <= 2) {
+          const desc = Reflect.getOwnPropertyDescriptor(t, key);
+          if (ownKeysCalls === 2 && key === '0') switched = true;
+          return desc;
+        }
+        if (key === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        if (typeof key === 'string' && /^\d+$/.test(key)) {
+          descriptorReads += 1;
+          return { value: 1, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const input = makeNode('r', 'Row', { items: stateful as never }, {});
+    let fixerCalls = 0;
+    const result = applyFixes(
+      input,
+      [request({ nodePath: '<root>' })],
+      {
+        ensureLabel: (node) => {
+          fixerCalls += 1;
+          return ensureLabel(node);
+        },
+      },
+    );
+    expect(fixerCalls).toBe(0);
+    expect(descriptorReads).toBe(0);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(input);
+    expect(result.trace[0]?.message).toContain('fixer "ensureLabel" not applicable');
+  });
+
   it('degrades to error+block for an unknown fixer without touching the tree', () => {
     const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'nope' })], FIXERS);
     expect(result.applied).toBe(0);
