@@ -696,13 +696,21 @@ function handleCatalogCall(id: JsonRpcId): JsonRpcResponse {
   );
 }
 
+class BundleBudgetExceeded extends Error {}
+
 function encodeBundleJson(
   value: unknown,
   stack: Set<object>,
   depth: number,
+  maxChars: number,
 ): string | null | undefined {
   if (value === null) return 'null';
-  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'string') {
+    if (value.length > maxChars) throw new BundleBudgetExceeded();
+    const encoded = JSON.stringify(value);
+    if (encoded.length > maxChars) throw new BundleBudgetExceeded();
+    return encoded;
+  }
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') return Number.isFinite(value) ? JSON.stringify(value) : 'null';
   if (typeof value === 'bigint') return null;
@@ -753,6 +761,7 @@ function encodeBundleJson(
       }
       if (indexCount !== lengthDescriptor.value) return null;
       const parts: string[] = [];
+      let outLength = 2;
       for (let i = 0; i < lengthDescriptor.value; i++) {
         let descriptor: PropertyDescriptor | undefined;
         try {
@@ -762,9 +771,12 @@ function encodeBundleJson(
         }
         if (descriptor === undefined) return null;
         if (!('value' in descriptor)) return null;
-        const encoded = encodeBundleJson(descriptor.value, stack, depth + 1);
+        const encoded = encodeBundleJson(descriptor.value, stack, depth + 1, maxChars);
         if (encoded === null) return null;
-        parts.push(encoded === undefined ? 'null' : encoded);
+        const part = encoded === undefined ? 'null' : encoded;
+        outLength += part.length + (parts.length > 0 ? 1 : 0);
+        if (outLength > maxChars) throw new BundleBudgetExceeded();
+        parts.push(part);
       }
       return `[${parts.join(',')}]`;
     }
@@ -775,6 +787,7 @@ function encodeBundleJson(
       return null;
     }
     const parts: string[] = [];
+    let outLength = 2;
     for (const key of keys) {
       let descriptor: PropertyDescriptor | undefined;
       try {
@@ -784,10 +797,15 @@ function encodeBundleJson(
       }
       if (descriptor === undefined) continue;
       if (!('value' in descriptor)) return null;
-      const encoded = encodeBundleJson(descriptor.value, stack, depth + 1);
+      const encoded = encodeBundleJson(descriptor.value, stack, depth + 1, maxChars);
       if (encoded === null) return null;
       if (encoded === undefined) continue;
-      parts.push(`${JSON.stringify(key)}:${encoded}`);
+      if (key.length > maxChars) throw new BundleBudgetExceeded();
+      const encodedKey = JSON.stringify(key);
+      if (encodedKey.length > maxChars) throw new BundleBudgetExceeded();
+      outLength += encodedKey.length + 1 + encoded.length + (parts.length > 0 ? 1 : 0);
+      if (outLength > maxChars) throw new BundleBudgetExceeded();
+      parts.push(`${encodedKey}:${encoded}`);
     }
     return `{${parts.join(',')}}`;
   } finally {
@@ -800,8 +818,8 @@ function encodeBundleJson(
  * only own enumerable data properties are serialized, so hidden non-enumerable
  * `toJSON` getters are ignored and nested accessors are rejected unrun.
  */
-function serializeBundleObject(value: object): string | null {
-  const encoded = encodeBundleJson(value, new Set<object>(), 0);
+function serializeBundleObject(value: object, maxChars: number): string | null {
+  const encoded = encodeBundleJson(value, new Set<object>(), 0, maxChars);
   return typeof encoded === 'string' ? encoded : null;
 }
 
@@ -870,18 +888,26 @@ function handleVerifyCall(
     return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.policy must be "a11y", "security", or "dark-pattern"', 'unsupported-policy');
   }
   let bundleText: string;
-  try {
-    if (typeof rawBundle === 'string') {
-      bundleText = rawBundle;
-    } else {
-      const serialized = serializeBundleObject(rawBundle);
-      if (serialized === null) {
-        return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle could not be serialized as JSON');
+  if (typeof rawBundle === 'string') {
+    bundleText = rawBundle;
+  } else {
+    let serialized: string | null = null;
+    try {
+      serialized = serializeBundleObject(rawBundle, deps.maxSpecBytes);
+    } catch (error) {
+      if (error instanceof BundleBudgetExceeded) {
+        return errorResponse(
+          id,
+          INVALID_PARAMS,
+          `Invalid params: bundle is over the ${deps.maxSpecBytes} byte limit`,
+          'oversize',
+        );
       }
-      bundleText = serialized;
     }
-  } catch {
-    return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle could not be serialized as JSON');
+    if (serialized === null) {
+      return errorResponse(id, INVALID_PARAMS, 'Invalid params: arguments.bundle could not be serialized as JSON');
+    }
+    bundleText = serialized;
   }
   const bundleBytes = utf8ByteLength(bundleText);
   if (bundleBytes > deps.maxSpecBytes) {

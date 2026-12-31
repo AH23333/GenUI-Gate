@@ -414,6 +414,32 @@ describe('GANP verify (genui_verify)', () => {
     expect(res.error.message).toContain('over the');
   });
 
+  it('aborts object-bundle serialization as soon as a shared DAG exceeds the byte budget', () => {
+    let leafVisits = 0;
+    const leaf = new Proxy({}, {
+      ownKeys() {
+        leafVisits += 1;
+        return [];
+      },
+    });
+    let root: Record<string, unknown> = { leaf };
+    for (let i = 0; i < 16; i += 1) root = { a: root, b: root };
+    const res = expectError(
+      handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: VERIFY_TOOL_NAME, arguments: { bundle: root, publicKey: keyPair.publicKeyPem } },
+        },
+        { ...deps, maxSpecBytes: 500 },
+      ),
+    );
+    expect(res.error.code).toBe(-32602);
+    expect(res.error.data).toEqual({ ganpCode: 'oversize' });
+    expect(leafVisits).toBeLessThan(100);
+  });
+
   it('rejects an oversize publicKey with -32602 before key parsing', () => {
     const oversizeKey = `-----BEGIN PUBLIC KEY-----\n${'A'.repeat(MAX_SPEC_BYTES)}\n-----END PUBLIC KEY-----\n`;
     const res = callToolError(VERIFY_TOOL_NAME, { bundle, publicKey: oversizeKey });
