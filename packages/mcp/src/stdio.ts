@@ -4,14 +4,17 @@ import type { JsonRpcResponse } from './types';
 
 const LINE_BYTE_OVERHEAD = 64 * 1024;
 const JSON_STRING_ESCAPE_FACTOR = 6;
+const MAX_SPEC_ARGUMENTS_PER_FRAME = 3;
 
 /**
  * Upper bound for one newline-delimited JSON-RPC frame. A spec up to
- * maxSpecBytes can expand by up to 6x when JSON-escaped (e.g. \u00XX), plus a
- * fixed allowance for the JSON-RPC envelope and other string arguments.
+ * maxSpecBytes can expand by up to 6x when JSON-escaped (e.g. \u00XX), and
+ * genui_verify accepts three independently size-capped string arguments
+ * (bundle, publicKey, spec), so a legal frame can carry three such strings plus
+ * the JSON-RPC envelope and smaller arguments.
  */
 export function mcpLineByteLimitForSpecBytes(maxSpecBytes: number): number {
-  return maxSpecBytes * JSON_STRING_ESCAPE_FACTOR + LINE_BYTE_OVERHEAD;
+  return maxSpecBytes * JSON_STRING_ESCAPE_FACTOR * MAX_SPEC_ARGUMENTS_PER_FRAME + LINE_BYTE_OVERHEAD;
 }
 
 /**

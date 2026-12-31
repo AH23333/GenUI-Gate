@@ -168,6 +168,23 @@ describe('serveStdio (in-process streams)', () => {
     expect(responses[0]).toMatchObject({ id: null, error: { code: -32600 } });
     expect(responses[1]).toMatchObject({ id: 8, result: {} });
   });
+
+  it('sizes the frame limit for three maxSpecBytes JSON-escaped verify arguments', () => {
+    const maxSpecBytes = 50_000;
+    const escaped = '\u0001'.repeat(40_000);
+    const line = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'genui_verify',
+        arguments: { bundle: escaped, publicKey: escaped, spec: escaped },
+      },
+    });
+    const lineBytes = Buffer.byteLength(line, 'utf8');
+    expect(lineBytes).toBeGreaterThan(maxSpecBytes * 6 + 64 * 1024);
+    expect(mcpLineByteLimitForSpecBytes(maxSpecBytes)).toBeGreaterThanOrEqual(lineBytes);
+  });
 });
 
 describe('genui-audit-mcp (end-to-end via bin launcher)', () => {
