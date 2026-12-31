@@ -321,6 +321,45 @@ describe('交互分类（v2 §11.2，反 gaming：不采信 Agent 自评）', ()
     expect(report.everInteracted).toBe(true);
   });
 
+  it('stale staged-aborted for another proposal does not clear the current pending', () => {
+    const metrics = new SessionMetrics();
+    metrics.onEvent({ kind: 'staged', zone: 'z', proposalId: 'p2', seq: 1, verdict: 'pass' });
+    metrics.onEvent({ kind: 'staged-aborted', zone: 'z', proposalId: 'p1', seq: 2, reason: 'superseded-by-newer' });
+    const report = zoneReport(metrics.snapshot(), 'z');
+    expect(report.pendingProposalId).toBe('p2');
+    expect(report.counts.ignore).toBe(0);
+    expect(report.counts.abandonedAfterEdit).toBe(0);
+  });
+
+  it('stale committed for another proposal leaves the current pending unclosed', () => {
+    const metrics = new SessionMetrics();
+    metrics.onEvent({ kind: 'staged', zone: 'z', proposalId: 'p2', seq: 1, verdict: 'transform' });
+    metrics.onEvent({
+      kind: 'committed',
+      zone: 'z',
+      proposalId: 'p1',
+      committedSeq: 1,
+      supersededId: null,
+      userConfirmed: false,
+    });
+    let report = zoneReport(metrics.snapshot(), 'z');
+    expect(report.pendingProposalId).toBe('p2');
+    expect(report.counts.autoApplied).toBe(1);
+    expect(report.counts.transformedCommitted).toBe(0);
+    metrics.onEvent({
+      kind: 'committed',
+      zone: 'z',
+      proposalId: 'p2',
+      committedSeq: 2,
+      supersededId: null,
+      userConfirmed: true,
+    });
+    report = zoneReport(metrics.snapshot(), 'z');
+    expect(report.pendingProposalId).toBeNull();
+    expect(report.counts.transformedCommitted).toBe(1);
+    expect(report.counts.acceptAsIs).toBe(1);
+  });
+
   it('stage 被拒不清空 pending：原 pending 提案仍可归类', () => {
     const { session, metrics } = wired();
     session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' });

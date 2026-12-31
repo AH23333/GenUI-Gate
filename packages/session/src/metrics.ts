@@ -490,8 +490,9 @@ export class SessionMetrics {
       case 'staged-aborted': {
         const z = this.zoneState(event.zone);
         const pending = z.pending;
-        // 未见 staged 的 abort（宿主事件流缺序）不归类
-        if (pending !== null) {
+        // 未见 staged 或 id 不匹配的 abort（宿主事件流缺序/迟到）不归类，
+        // 也不能清掉当前更新的 pending。
+        if (pending !== null && pending.proposalId === event.proposalId) {
           if (pending.edited) {
             z.abandonedAfterEdit += 1;
           } else {
@@ -505,7 +506,7 @@ export class SessionMetrics {
         const z = this.zoneState(event.zone);
         z.committed += 1;
         const pending = z.pending;
-        if (pending !== null) {
+        if (pending !== null && pending.proposalId === event.proposalId) {
           if (pending.verdict === 'transform') {
             z.transformedCommitted += 1;
           }
@@ -521,7 +522,8 @@ export class SessionMetrics {
           }
           z.pending = null;
         } else if (event.userConfirmed) {
-          // 防御：未见 staged 的 committed（宿主事件流缺序）按零编辑归类
+          // 防御：未见 staged 的 committed（宿主事件流缺序）按零编辑归类；
+          // id 不匹配也不能关闭当前 pending 或借用它的 verdict。
           z.acceptAsIs += 1;
           z.everInteracted = true;
         } else {
