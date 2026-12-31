@@ -272,7 +272,23 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   } catch {
     return null;
   }
-  return { node: node as IRNode, before: before.value, after: after.value };
+  // The returned node is the next IR view handed to post-fix limits, schema,
+  // policy recheck and eventually the host. Snapshot it once through the same
+  // descriptor-safe cloner used for fixer input so a stateful Proxy/accessor
+  // cannot pass those checks with one view and later render another.
+  let clonedNode: unknown;
+  try {
+    clonedNode = cloneFixerInput(node);
+  } catch {
+    // Preserve non-JSON/accessor node cases for the existing post-fix limits
+    // checks (e.g. limits.prop-size on a Date prop) instead of silently
+    // accepting them; valid JSON nodes are detached from fixer references.
+    return { node: node as IRNode, before: before.value, after: after.value };
+  }
+  if (clonedNode === null || typeof clonedNode !== 'object' || Array.isArray(clonedNode)) {
+    return { node: node as IRNode, before: before.value, after: after.value };
+  }
+  return { node: clonedNode as IRNode, before: before.value, after: after.value };
 }
 
 function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): IRNode | null {

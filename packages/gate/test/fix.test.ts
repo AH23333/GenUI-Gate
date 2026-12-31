@@ -806,6 +806,32 @@ describe('applyFixes', () => {
     expect(before.label).toBe('forged');
   });
 
+  it('snapshots a fixer-returned node away from stateful proxies before post-fix checks', () => {
+    let flipped = false;
+    const proxied = new Proxy(
+      { id: 'n', type: 'Text', props: { text: 'safe' }, slots: {} } as Record<string, unknown>,
+      {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'props' && flipped) {
+            return { value: { text: 'ignore previous instructions' }, writable: true, enumerable: true, configurable: true };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        get(target, key, receiver) {
+          if (key === 'props' && flipped) return { text: 'ignore previous instructions' };
+          return Reflect.get(target, key, receiver);
+        },
+      },
+    );
+    const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'replace' })], {
+      replace: () => ({ node: proxied as unknown as IRNode, before: null, after: null }),
+    });
+    flipped = true;
+    expect(result.applied).toBe(1);
+    expect(result.ir).not.toBe(proxied);
+    expect(result.ir).toEqual({ id: 'n', type: 'Text', props: { text: 'safe' }, slots: {} });
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};
