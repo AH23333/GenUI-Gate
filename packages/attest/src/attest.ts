@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
-import { canonicalHash, isJsonValue } from '@genui/ir';
+import { canonicalHash, canonicalize, isJsonValue } from '@genui/ir';
 import type { JsonValue } from '@genui/ir';
 import type { GateResult, VerdictAction } from '@genui/gate';
 import type {
@@ -109,13 +109,20 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
     throw new RangeError('policyHash must be a 64-hex sha256 string when provided');
   }
   const irRead = readOwnOption(gateResult, 'ir', 'gateResult');
-  if (!irRead.present || !isJsonValue(irRead.value)) {
-    // Missing/undefined/non-JSON ir used to fail inside canonicalize() with a
-    // CanonicalizationError (not a RangeError) pointing at '<root>', leaving
-    // callers unable to tell which field of the GateResult was bad.
+  if (!irRead.present) {
     throw new RangeError('gateResult.ir must be a JSON value');
   }
-  const irHash = canonicalHash(irRead.value as JsonValue);
+  // Canonicalize once into a detached JSON snapshot. Calling isJsonValue and
+  // then canonicalHash on the caller's object reads it twice, so a stateful
+  // Proxy can pass validation with one value and be hashed as another (or
+  // throw a non-RangeError CanonicalizationError from the second view).
+  let canonicalIr: string;
+  try {
+    canonicalIr = canonicalize(irRead.value as JsonValue);
+  } catch {
+    throw new RangeError('gateResult.ir must be a JSON value');
+  }
+  const irHash = canonicalHash(JSON.parse(canonicalIr) as JsonValue);
   const unsigned: Omit<VerdictAttestation, 'signature'> = {
     formatVersion: ATTESTATION_FORMAT_VERSION,
     gateVersion,

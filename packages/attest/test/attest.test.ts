@@ -118,6 +118,26 @@ describe('signVerdict', () => {
       expect((error as Error).message).toContain('gateResult.ir');
     }
   });
+  it('canonicalizes a stateful ir Proxy once instead of validating one view and hashing another', () => {
+    const hidden: Record<string | symbol, unknown> = { ...IR };
+    hidden[Symbol('extra')] = 'hidden';
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(IR, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return ownKeysCalls <= 2 ? Reflect.ownKeys(target) : Reflect.ownKeys(hidden);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : hidden, key);
+      },
+    });
+    const attestation = signVerdict(
+      { verdict: 'pass', ir: stateful, trace: [] } as GateResult,
+      { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem },
+    );
+    expect(attestation.irHash).toBe(canonicalHash(IR as unknown as JsonValue));
+    expect(verifyAttestation(attestation, KEY.publicKeyPem).ok).toBe(true);
+  });
 });
 
 describe('attestationSigningPayload', () => {
