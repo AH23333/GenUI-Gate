@@ -1299,10 +1299,13 @@ export class TxSession {
       try {
         rawEvidence = await action.apply();
         applyReturned = true;
-        if (!isJsonValue(rawEvidence)) {
-          throw new RangeError('apply() must return a JSON evidence value embeddable in the ledger (within depth limits)');
+        try {
+          evidence = deepFreeze(cloneJson(rawEvidence as JsonValue));
+        } catch {
+          throw new RangeError(
+            'apply() must return a JSON evidence value embeddable in the ledger (within depth limits)',
+          );
         }
-        evidence = deepFreeze(cloneJson(rawEvidence));
         const prospective = [...applied, { action, evidence, compensated: false }];
         const commitPayload: JsonValue = slot.unit.unit === 'batch'
           ? { txId: slot.unit.id, unitType: 'batch', actions: prospective.map((entry) => ({ actionKind: entry.action.kind, evidence: entry.evidence })) }
