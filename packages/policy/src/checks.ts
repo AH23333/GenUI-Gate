@@ -202,7 +202,7 @@ function isDeclaredAlternative(value: unknown): boolean {
  * 纵深防御：绕过适配器直调 evaluatePolicy 的病态 IR（超深嵌套/环引用 slots）。
  * 预算耗尽即视为有名（fail-open：宁可漏报不误报）[假设，P0 校准点]。
  */
-const NAME_SCAN_BUDGET = 4096;
+export const NAME_SCAN_BUDGET = 4096;
 
 /** slot 子树内存在非空 text（可及名的 content 来源，A2UI Button 的合法命名模式） */
 function slotSubtreeHasText(node: IRNode): boolean {
@@ -509,11 +509,13 @@ export const BUILTIN_CHECKS: CheckRegistry = {
     if (isNonEmptyString(propValue(node, 'alt'))) return false;
     return !hasA11yLabel(node);
   },
-  'interactive-name': (node: IRNode): boolean => {
+  'interactive-name': (node: IRNode, path: string, ctx: TreeContext): boolean => {
     if (!isInteractiveNode(node)) return false;
     if (isHiddenFromA11yTree(node)) return false;
     if (isNonEmptyString(propValue(node, 'text'))) return false;
     if (hasA11yLabel(node)) return false;
+    const known = ctx.subtreeHasText?.get(path);
+    if (known !== undefined) return !known;
     return !slotSubtreeHasText(node);
   },
   'field-label': (node: IRNode): boolean => {

@@ -4,6 +4,7 @@ import {
   a11yRoleFromProps,
   builtinCheckApplies,
   LANDMARK_ROLES,
+  NAME_SCAN_BUDGET,
   nodeDeclaresLangFromProps,
   parseHeadingLevel,
 } from './checks';
@@ -23,6 +24,7 @@ interface WalkFrame {
   node: IRNode;
   path: string;
   exit: boolean;
+  depth: number;
 }
 
 /**
@@ -148,10 +150,16 @@ function snapshotPlainRecordReadOnce(
 
 function walkTree(
   root: IRNode,
-  visit: (node: IRNode, path: string, type: string, props: Record<string, unknown>) => void,
+  visit: (
+    node: IRNode,
+    path: string,
+    type: string,
+    props: Record<string, unknown>,
+    depth: number,
+  ) => void,
 ): void {
   const onPath = new Set<IRNode>();
-  const stack: WalkFrame[] = [{ node: root, path: '<root>', exit: false }];
+  const stack: WalkFrame[] = [{ node: root, path: '<root>', exit: false, depth: 0 }];
   while (stack.length > 0) {
     const frame = stack.pop()!;
     if (frame.exit) {
@@ -210,8 +218,8 @@ function walkTree(
         configurable: true,
       },
     });
-    visit(view as unknown as IRNode, frame.path, typeRead.value as string, propsSnapshot);
-    stack.push({ node: frame.node, path: frame.path, exit: true });
+    visit(view as unknown as IRNode, frame.path, typeRead.value as string, propsSnapshot, frame.depth);
+    stack.push({ node: frame.node, path: frame.path, exit: true, depth: frame.depth });
     const slots = slotsRead.value;
     let slotNames: (string | symbol)[];
     try {
@@ -271,6 +279,7 @@ function walkTree(
           node: childRead.value as IRNode,
           path: `${frame.path}/slots.${slotName}[${j}]`,
           exit: false,
+          depth: frame.depth + 1,
         });
       }
     }
@@ -287,6 +296,8 @@ interface PolicyNode {
   path: string;
   type: string;
   props: Record<string, unknown>;
+  depth: number;
+  hasText: boolean;
 }
 
 function collectPolicyContext(root: IRNode): { ctx: TreeContext; nodes: PolicyNode[] } {
@@ -297,14 +308,15 @@ function collectPolicyContext(root: IRNode): { ctx: TreeContext; nodes: PolicyNo
   let hasLang = false;
   let lastHeadingLevel: number | null = null;
 
-  walkTree(root, (node, path, type, props) => {
-    nodes.push({ node, path, type, props });
+  walkTree(root, (node, path, type, props, depth) => {
+    const textRead = readOwnDataField(props, 'text');
+    const text = textRead.kind === 'data' ? textRead.value : undefined;
+    const hasText = typeof text === 'string' && text !== '';
+    nodes.push({ node, path, type, props, depth, hasText });
     const role = a11yRoleFromProps(props);
     if (role !== null && LANDMARK_ROLES.has(role)) landmarks += 1;
     if (role === 'main') mains += 1;
     if (!hasLang && nodeDeclaresLangFromProps(props)) hasLang = true;
-    const textRead = readOwnDataField(props, 'text');
-    const text = textRead.kind === 'data' ? textRead.value : undefined;
     if (typeof text === 'string') {
       const level = parseHeadingLevel(text);
       if (level !== null) {
@@ -314,7 +326,40 @@ function collectPolicyContext(root: IRNode): { ctx: TreeContext; nodes: PolicyNo
     }
   });
 
-  return { ctx: { landmarks, headingPrev, hasLang, mains }, nodes };
+  // Build once-per-tree indices from the preorder snapshot so checks such as
+  // interactive-name never re-read raw slots/children after the walk.
+  const parents = new Array<number>(nodes.length).fill(-1);
+  const depthStack: number[] = [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const depth = nodes[i]!.depth;
+    while (depthStack.length > 0 && nodes[depthStack[depthStack.length - 1]!]!.depth >= depth) {
+      depthStack.pop();
+    }
+    if (depthStack.length > 0) parents[i] = depthStack[depthStack.length - 1]!;
+    depthStack.push(i);
+  }
+  const subtreeText = nodes.map((entry) => entry.hasText);
+  const subtreeSize = nodes.map(() => 1);
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const parent = parents[i]!;
+    if (parent < 0) continue;
+    if (subtreeText[i]) subtreeText[parent] = true;
+    subtreeSize[parent] = Math.min(NAME_SCAN_BUDGET + 1, subtreeSize[parent]! + subtreeSize[i]!);
+  }
+  const subtreeHasText = new Map<string, boolean>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    // Preserve slotSubtreeHasText's fail-open budget semantics: an unscanned
+    // oversized subtree counts as named rather than producing a new violation.
+    subtreeHasText.set(nodes[i]!.path, subtreeText[i] === true || subtreeSize[i]! > NAME_SCAN_BUDGET);
+  }
+  const ctx: TreeContext = { landmarks, headingPrev, hasLang, mains };
+  Object.defineProperty(ctx, 'subtreeHasText', {
+    value: subtreeHasText,
+    enumerable: false,
+    writable: false,
+    configurable: true,
+  });
+  return { ctx, nodes };
 }
 
 export function computeTreeContext(root: IRNode): TreeContext {

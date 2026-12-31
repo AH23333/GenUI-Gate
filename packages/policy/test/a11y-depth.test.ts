@@ -99,6 +99,24 @@ describe('interactive-name (a11y depth)', () => {
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
   });
 
+  it('uses the traversal subtree snapshot so a stateful slots proxy cannot fabricate a name during the check', () => {
+    let ownKeysCalls = 0;
+    const slots = new Proxy(
+      { content: [text('fake', 'Late accessible name')] } as Record<string, IRNode[]>,
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return ownKeysCalls === 1 ? [] : Reflect.ownKeys(target);
+        },
+      },
+    );
+    const button = makeNode('b', 'Button', { action: { event: { name: 'go' } } }, slots);
+    const result = evaluatePolicy(compilePolicy(doc), column('r', [button]));
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ ruleId: 'name', nodePath: '<root>/slots.content[0]' });
+    expect(ownKeysCalls).toBe(1);
+  });
+
   it('stays silent for hidden interactives and for nodes without action', () => {
     const root = column('r', [
       makeNode('h', 'Button', { action: { event: { name: 'x' } }, accessibility: { hidden: true } }, {}),

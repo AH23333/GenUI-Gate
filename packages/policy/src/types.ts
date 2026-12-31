@@ -52,6 +52,11 @@ export interface TreeContext {
   hasLang: boolean;
   /** 全树 main landmark 节点数（accessibility.role=main；文档应只有一个 main） */
   mains: number;
+  /**
+   * 求值遍历时预计算的子树文本索引（path → 子树含非空 text）。
+   * interactive-name 只读该单视图快照，避免规则检查阶段重读状态型 slots/子节点。
+   */
+  subtreeHasText?: ReadonlyMap<string, boolean>;
 }
 
 /** 编译期检查谓词（内置具名，v2 §7.2：策略文档永远不可执行任意代码） */
