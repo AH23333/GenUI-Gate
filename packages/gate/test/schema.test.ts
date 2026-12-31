@@ -817,6 +817,181 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(fifth[0]!.message).toContain('schema is not readable');
     expect(reads).toBe(0);
   });
+  it('snapshots a stateful schema Proxy once so properties cannot hide after shape checks', () => {
+    const source = { type: 'object', properties: { a: { type: 'string' } } };
+    let propertyReads = 0;
+    const schema = new Proxy(source, {
+      getOwnPropertyDescriptor(target, key) {
+        if (key === 'properties') {
+          propertyReads += 1;
+          if (propertyReads > 1) return undefined;
+        }
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const issues = validateProps(schema as unknown as JsonSchemaSubset, { a: 123 });
+    expect(propertyReads).toBe(1);
+    expect(issues).toEqual([{ path: 'a', keyword: 'type', message: 'expected string, got number' }]);
+  });
+
+  it('snapshots hostile schema keyword literals without running getters or scanning indices', () => {
+    const unreadableLength = new Proxy(['x'], {
+      ownKeys() {
+        return ['length'];
+      },
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') throw new Error('length trap');
+        return Reflect.getOwnPropertyDescriptor(t, prop);
+      },
+    });
+    const lengthIssues = validateProps(
+      { type: 'object', properties: { v: { const: unreadableLength } } } as unknown as JsonSchemaSubset,
+      { v: 'x' },
+    );
+    expect(lengthIssues).toHaveLength(1);
+    expect(lengthIssues[0]!.message).toContain('schema.const has an unreadable length descriptor');
+
+    const unkeysArray = new Proxy(['x'], {
+      ownKeys() {
+        throw new Error('array ownKeys trap');
+      },
+    });
+    const arrayKeysIssues = validateProps({ type: 'object', required: unkeysArray } as unknown as JsonSchemaSubset, {});
+    expect(arrayKeysIssues).toHaveLength(1);
+    expect(arrayKeysIssues[0]!.message).toContain('schema.required keys are not readable');
+
+    const dateIssues = validateProps(
+      { type: 'object', properties: { v: { const: new Date(0) } } } as unknown as JsonSchemaSubset,
+      { v: 'x' },
+    );
+    expect(dateIssues).toHaveLength(1);
+    expect(dateIssues[0]!.message).toContain('schema.const');
+
+    const unkeysObject = new Proxy({}, {
+      ownKeys() {
+        throw new Error('literal ownKeys trap');
+      },
+    });
+    const objectKeysIssues = validateProps(
+      { type: 'object', properties: { v: { const: unkeysObject } } } as unknown as JsonSchemaSubset,
+      { v: {} },
+    );
+    expect(objectKeysIssues).toHaveLength(1);
+    expect(objectKeysIssues[0]!.message).toContain('schema.const keys are not readable');
+
+    const throwingDescriptor = new Proxy({}, {
+      ownKeys() {
+        return ['a'];
+      },
+      getOwnPropertyDescriptor() {
+        throw new Error('descriptor trap');
+      },
+    });
+    const descriptorIssues = validateProps(
+      { type: 'object', properties: { v: { const: throwingDescriptor } } } as unknown as JsonSchemaSubset,
+      { v: {} },
+    );
+    expect(descriptorIssues).toHaveLength(1);
+    expect(descriptorIssues[0]!.message).toContain('schema.const.a must be an own data property');
+
+    const missingDescriptor = new Proxy({}, {
+      ownKeys() {
+        return ['ghost'];
+      },
+      getOwnPropertyDescriptor() {
+        return undefined;
+      },
+    });
+    expect(
+      validateProps(
+        { type: 'object', properties: { v: { const: missingDescriptor } } } as unknown as JsonSchemaSubset,
+        { v: {} },
+      ),
+    ).toEqual([]);
+
+    let getterCalls = 0;
+    const accessorConst: Record<string, unknown> = {};
+    Object.defineProperty(accessorConst, 'a', {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return 1;
+      },
+    });
+    const accessorIssues = validateProps(
+      { type: 'object', properties: { v: { const: accessorConst } } } as unknown as JsonSchemaSubset,
+      { v: { a: 1 } },
+    );
+    expect(accessorIssues).toHaveLength(1);
+    expect(accessorIssues[0]!.message).toContain('schema.const.a must be an own data property');
+    expect(getterCalls).toBe(0);
+
+    let deepLiteral: unknown = 1;
+    for (let i = 0; i < 66; i += 1) deepLiteral = { a: deepLiteral };
+    const deepIssues = validateProps(
+      { type: 'object', properties: { v: { const: deepLiteral } } } as unknown as JsonSchemaSubset,
+      { v: 1 },
+    );
+    expect(deepIssues).toHaveLength(1);
+    expect(deepIssues[0]!.message).toContain('nesting exceeds limit');
+  });
+
+  it('snapshots hostile root and properties proxies once and rejects unreadable views', () => {
+    const rootOwnKeys = new Proxy({ type: 'object' }, {
+      ownKeys() {
+        throw new Error('root ownKeys trap');
+      },
+    });
+    const rootIssues = validateProps(rootOwnKeys as unknown as JsonSchemaSubset, {});
+    expect(rootIssues).toHaveLength(1);
+    expect(rootIssues[0]!.message).toContain('schema is not readable (schema keys are not readable)');
+
+    const propsOwnKeys = new Proxy({}, {
+      ownKeys() {
+        throw new Error('properties ownKeys trap');
+      },
+      getOwnPropertyDescriptor() {
+        return undefined;
+      },
+    });
+    const propsIssues = validateProps(
+      { type: 'object', properties: propsOwnKeys } as unknown as JsonSchemaSubset,
+      {},
+    );
+    expect(propsIssues).toHaveLength(1);
+    expect(propsIssues[0]!.message).toContain('schema.properties keys are not readable');
+
+    const propsWithSymbol = new Proxy({}, {
+      ownKeys() {
+        return [Symbol('extra')];
+      },
+      getOwnPropertyDescriptor() {
+        return undefined;
+      },
+    });
+    const symbolIssues = validateProps(
+      { type: 'object', properties: propsWithSymbol } as unknown as JsonSchemaSubset,
+      {},
+    );
+    expect(symbolIssues).toHaveLength(1);
+    expect(symbolIssues[0]!.message).toContain('schema.properties has unsupported key "Symbol(extra)"');
+
+    const nonObjectProperties = validateProps(
+      { type: 'object', properties: [] } as unknown as JsonSchemaSubset,
+      {},
+    );
+    expect(nonObjectProperties).toHaveLength(1);
+    expect(nonObjectProperties[0]!.message).toContain('schema.properties must be an object');
+
+    let deepSchema: JsonSchemaSubset = { type: 'string' };
+    for (let i = 0; i < 514; i += 1) deepSchema = { type: 'object', properties: { v: deepSchema } };
+    const deepIssues = validateProps(deepSchema, {});
+    expect(deepIssues).toHaveLength(1);
+    expect(deepIssues[0]!.message).toContain('schema nesting exceeds snapshot limit');
+  });
 });
 
 describe('checkSchema (IR walk)', () => {

@@ -491,6 +491,143 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
   throw new Error(`${label} must be a JSON value`);
 }
 
+function schemaKeywordLabel(label: string): string {
+  return label.replace(/\.(const|enum|required)(?=$|\[|\.)/, 'schema.$1');
+}
+
+function copySchemaLiteral(value: unknown, label: string, depth = 0): unknown {
+  if (depth > 64) throw new Error(`${label} nesting exceeds limit`);
+  if (typeof value !== 'object' || value === null) return value;
+  if (isArrayValue(value)) {
+    const lengthRead = readOwnDataField(value as object, 'length');
+    if (
+      lengthRead.kind !== 'data' ||
+      typeof lengthRead.value !== 'number' ||
+      !Number.isSafeInteger(lengthRead.value) ||
+      lengthRead.value < 0
+    ) {
+      throw new Error(`${label} has an unreadable length descriptor`);
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value as object);
+    } catch {
+      throw new Error(`${label} keys are not readable`);
+    }
+    let count = 0;
+    for (const key of keys) {
+      if (key === 'length') continue;
+      if (typeof key === 'string') {
+        const index = Number(key);
+        if (Number.isSafeInteger(index) && index >= 0 && index < lengthRead.value && String(index) === key) {
+          count += 1;
+          continue;
+        }
+      }
+      throw new Error(`${label} must not carry extra properties`);
+    }
+    if (count !== lengthRead.value) throw new Error(`${label} must not be sparse`);
+    const items: unknown[] = [];
+    for (let i = 0; i < lengthRead.value; i += 1) {
+      const read = readOwnDataField(value as object, String(i));
+      if (read.kind !== 'data') throw new Error(`${label}[${i}] must be an own data property`);
+      items.push(copySchemaLiteral(read.value, `${label}[${i}]`, depth + 1));
+    }
+    return items;
+  }
+  if (!isPlainObject(value)) return value;
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(value as object);
+  } catch {
+    throw new Error(`${label} keys are not readable`);
+  }
+  if (ownKeys.some((key) => typeof key !== 'string')) throw new Error(`${label} must be a JSON value`);
+  const out: Record<string, unknown> = {};
+  for (const key of ownKeys as string[]) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value as object, key);
+    } catch {
+      throw new Error(`${label}.${key} must be an own data property`);
+    }
+    if (descriptor === undefined || !descriptor.enumerable) continue;
+    if (!('value' in descriptor)) throw new Error(`${label}.${key} must be an own data property`);
+    Object.defineProperty(out, key, {
+      value: copySchemaLiteral(descriptor.value, `${label}.${key}`, depth + 1),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
+function snapshotSchemaNode(value: unknown, label: string, depth = 0): unknown {
+  if (depth > 512) throw new Error('schema nesting exceeds snapshot limit');
+  if (typeof value !== 'object' || value === null || !isPlainObject(value)) return value;
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(value as object);
+  } catch {
+    throw new Error('schema keys are not readable');
+  }
+  for (const key of ownKeys) {
+    if (typeof key !== 'string') {
+      throw new Error(`schema has unsupported keyword "${String(key)}" (${KEYWORD_SUBSET_HINT})`);
+    }
+    if (!ALLOWED_KEYWORDS.has(key)) {
+      throw new Error(`schema has unsupported keyword "${key}" (${KEYWORD_SUBSET_HINT})`);
+    }
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of ownKeys as string[]) {
+    const read = readOwnDataField(value as object, key);
+    if (read.kind !== 'data') throw new Error(`schema.${key} must be an own data property`);
+    let copied: unknown;
+    if (key === 'properties' && isPlainObject(read.value)) {
+      let propKeys: (string | symbol)[];
+      try {
+        propKeys = Reflect.ownKeys(read.value as object);
+      } catch {
+        throw new Error('schema.properties keys are not readable');
+      }
+      for (const propKey of propKeys) {
+        if (typeof propKey !== 'string') {
+          throw new Error(`schema.properties has unsupported key "${String(propKey)}"`);
+        }
+      }
+      const properties: Record<string, unknown> = {};
+      for (const propKey of propKeys as string[]) {
+        const child = readOwnDataField(read.value as object, propKey);
+        if (child.kind !== 'data') {
+          throw new Error(`schema.properties.${propKey} must be an own data property`);
+        }
+        Object.defineProperty(properties, propKey, {
+          value: snapshotSchemaNode(child.value, `${label}.properties.${propKey}`, depth + 1),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      copied = properties;
+    } else if (key === 'properties') {
+      copied = read.value;
+    } else if (key === 'const' || key === 'enum' || key === 'required') {
+      copied = copySchemaLiteral(read.value, schemaKeywordLabel(`${label}.${key}`));
+    } else {
+      copied = read.value;
+    }
+    Object.defineProperty(out, key, {
+      value: copied,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
 function schemaPropertiesMap(schema: unknown): Record<string, unknown> {
   const { value } = readSchemaKeyword(schema, 'properties');
   if (value === undefined || value === null) return {};
@@ -733,7 +870,7 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
 export function validateProps(schema: JsonSchemaSubset, props: JsonObject): SchemaIssue[] {
   const issues: SchemaIssue[] = [];
   try {
-    assertKnownSchemaKeywords(schema);
+    const frozenSchema = snapshotSchemaNode(schema, 'schema') as JsonSchemaSubset;
     if (!isPlainObject(props)) {
       issues.push({ path: '', keyword: 'type', message: 'props must be a JSON object' });
       return issues;
@@ -745,11 +882,11 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       issues.push({ path: '', keyword: 'type', message: 'props keys are not readable' });
       return issues;
     }
-    const properties = schemaPropertiesMap(schema);
+    const properties = schemaPropertiesMap(frozenSchema);
     const presentKeys = new Set<string>();
     for (const key of propKeys) {
       if (typeof key !== 'string') {
-        if (schemaAdditionalPropertiesFalse(schema)) {
+        if (schemaAdditionalPropertiesFalse(frozenSchema)) {
           issues.push({
             path: String(key),
             keyword: 'additionalProperties',
@@ -766,7 +903,7 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       }
       const childSchema = schemaChildSchema(properties, key);
       if (childSchema === undefined) {
-        if (schemaAdditionalPropertiesFalse(schema)) {
+        if (schemaAdditionalPropertiesFalse(frozenSchema)) {
           issues.push({ path: key, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
         }
         continue;
@@ -783,7 +920,7 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       }
       validateValue(childSchema, snapshot.value, key, issues, 1);
     }
-    for (const key of schemaRequired(schema)) {
+    for (const key of schemaRequired(frozenSchema)) {
       if (!presentKeys.has(key)) {
         issues.push({ path: key, keyword: 'required', message: `missing required property "${key}"` });
       }
