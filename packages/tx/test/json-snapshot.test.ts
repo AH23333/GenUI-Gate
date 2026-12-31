@@ -62,4 +62,26 @@ describe('cloneJsonValue', () => {
     expect(() => cloneJsonValue(nested as never)).toThrow(RangeError);
     expect(cloneJsonValue({ nested: { ok: 1 } } as never)).toEqual({ nested: { ok: 1 } });
   });
+
+  it('rejects a sparse array proxy before scanning length index descriptors', () => {
+    const length = 20_000;
+    const target: unknown[] = [];
+    Object.defineProperty(target, 'length', { value: length, writable: true });
+    let reads = 0;
+    const forged = new Proxy(target, {
+      getOwnPropertyDescriptor(t, prop) {
+        if (prop === 'length') return Reflect.getOwnPropertyDescriptor(t, 'length');
+        if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop) && Number(prop) < length) {
+          reads += 1;
+          return { configurable: true, enumerable: true, writable: true, value: 'x' };
+        }
+        return undefined;
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => cloneJsonValue(forged as never)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });

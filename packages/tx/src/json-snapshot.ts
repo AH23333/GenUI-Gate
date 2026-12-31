@@ -40,16 +40,19 @@ function cloneValue(value: unknown): JsonValue {
     } catch {
       throw new RangeError('value must be a JSON value');
     }
+    let indexCount = 0;
     for (const key of keys) {
       if (key === 'length') continue;
       if (typeof key === 'string') {
         const index = Number(key);
         if (Number.isSafeInteger(index) && index >= 0 && index < length.value && String(index) === key) {
+          indexCount += 1;
           continue;
         }
       }
       throw new RangeError('value must be a JSON value');
     }
+    if (indexCount !== length.value) throw new RangeError('value must be a JSON value');
     const items: JsonValue[] = [];
     for (let i = 0; i < length.value; i++) {
       const item = readOwnData(value, String(i));
