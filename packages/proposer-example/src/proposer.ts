@@ -64,6 +64,7 @@ function hasOnlyArrayIndexesDeep(root: unknown): boolean {
       } catch {
         return false;
       }
+      let indexCount = 0;
       for (const key of keys) {
         if (key === 'length') continue;
         if (typeof key === 'string') {
@@ -74,11 +75,13 @@ function hasOnlyArrayIndexesDeep(root: unknown): boolean {
             index < lengthDescriptor.value &&
             String(index) === key
           ) {
+            indexCount += 1;
             continue;
           }
         }
         return false;
       }
+      if (indexCount !== lengthDescriptor.value) return false;
       for (let i = 0; i < lengthDescriptor.value; i++) {
         let descriptor: PropertyDescriptor | undefined;
         try {

@@ -136,6 +136,38 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     expect(() => proposer.propose(goal as unknown as ProposerGoal)).toThrow(/unknown key/);
   });
 
+  it('rejects under-reported nested param array indexes without scanning descriptors', () => {
+    const proposer = new RuleProposer(createDemoRules());
+    const length = 5_000;
+    const target = [1];
+    let ownKeysCalls = 0;
+    let descriptorReads = 0;
+    const stateful = new Proxy(target, {
+      ownKeys(t) {
+        ownKeysCalls += 1;
+        return ownKeysCalls === 1 ? ['0', 'length'] : ['length'];
+      },
+      getOwnPropertyDescriptor(t, key) {
+        if (ownKeysCalls === 0) return Reflect.getOwnPropertyDescriptor(t, key);
+        if (key === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        if (typeof key === 'string' && /^\d+$/.test(key)) {
+          descriptorReads += 1;
+          return { value: 1, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    expect(() =>
+      proposer.propose({
+        ruleId: 'add-filter-chip',
+        params: { label: 'Open now', extra: stateful as never },
+      }),
+    ).toThrow(RangeError);
+    expect(descriptorReads).toBeLessThanOrEqual(1);
+  });
+
   it('rejects unsafe rule array length descriptors before probing entries', () => {
     let indexReads = 0;
     const proxy = new Proxy([] as unknown[], {
