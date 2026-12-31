@@ -1084,6 +1084,42 @@ describe('gate evaluation before/after snapshot isolation', () => {
     }
     expect(before.label).toBe('forged');
   });
+
+  it('snapshots a stateful policy before proxy once instead of pre-validating a second view', () => {
+    const small = { ok: true };
+    const bad = { bad: () => 1 };
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 1 ? target : bad);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 1 ? target : bad, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    const result = gate(tree(), {
+      policy: () => ({
+        entries: [
+          {
+            ruleId: 'policy.stateful-before',
+            severity: 'info',
+            action: 'pass',
+            nodePath: '<root>',
+            message: 'ok',
+            before: stateful as never,
+          },
+        ],
+        fixRequests: [],
+      }),
+    });
+    expect(ownKeysCalls).toBe(1);
+    expect(result.verdict).toBe('pass');
+    expect(result.trace[0]?.before).toEqual({ ok: true });
+  });
 });
 
 describe('gate evaluation snapshot sparse array guard', () => {

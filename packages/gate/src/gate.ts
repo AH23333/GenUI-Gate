@@ -1,5 +1,4 @@
 import type { IRNode } from '@genui/ir';
-import { isJsonValue } from '@genui/ir';
 import { checkBudget, createBudgetPropVisitor, DEFAULT_BUDGETS, type Budgets } from './budget';
 import { applyFixes, type Fixer, type FixRequest } from './fix';
 import { cloneJsonValueSnapshot } from './json-clone';
@@ -344,11 +343,9 @@ function validateTraceEntrySnapshot(record: Record<string, unknown>, label: stri
   // `before`/`after` are part of the TraceEntry JSON contract (v2 §6.3): a function,
   // NaN or Date smuggled in by a host evaluator would make the gate trace
   // non-serializable for every downstream consumer (audit JSON, MCP, devtools).
-  for (const key of ['before', 'after'] as const) {
-    if (Object.hasOwn(record, key) && record[key] !== undefined && !isJsonValue(record[key])) {
-      return `${label}.${key} must be a JSON value`;
-    }
-  }
+  // Validation happens once in the descriptor-safe snapshot below so a stateful
+  // Proxy cannot pass a first view here and hand a second, invalid view to the
+  // snapshot clone.
   return null;
 }
 
