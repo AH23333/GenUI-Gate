@@ -475,6 +475,27 @@ describe('verify expectation descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects expectation ownKeys keys whose descriptors vanish instead of skipping bindings', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    const vanishing = (listed: string[]): Record<string, unknown> =>
+      new Proxy(
+        {},
+        {
+          getPrototypeOf: () => Object.prototype,
+          ownKeys: () => listed,
+          getOwnPropertyDescriptor: () => undefined,
+        },
+      );
+    expect(() =>
+      verifyAttestation(attestation, KEY.publicKeyPem, vanishing(['irHash']) as never),
+    ).toThrow(/expected\.irHash must be an own data property/);
+    expect(() =>
+      verifyLedgerAnchor(anchor, KEY.publicKeyPem, vanishing(['tipHash']) as never),
+    ).toThrow(/expected\.tipHash must be an own data property/);
+    expect(verifyAttestation(attestation, KEY.publicKeyPem, {} as never).ok).toBe(true);
+  });
+
   it('rejects symbol own keys on signing options, expectations, and attestations', () => {
     const sym = Symbol('extra');
     const options: Record<PropertyKey, unknown> = {

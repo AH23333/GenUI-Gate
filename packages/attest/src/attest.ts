@@ -233,17 +233,21 @@ function snapshotExpectation<T extends object>(
   } catch {
     throw new RangeError('expected keys are not readable');
   }
+  // Consume the same ownKeys view for allow-list validation and descriptor
+  // reads. A stateful Proxy that lists an allowed key but then hides its
+  // descriptor must fail loud, not silently drop the binding check.
+  const copy = {} as Record<string, unknown>;
   for (const key of ownKeys) {
     // A misspelled binding key (irhash vs irHash) must not verify ok: the host
     // would believe the binding was enforced while nothing was compared.
     if (typeof key !== 'string' || !keys.includes(key)) {
       throw new RangeError(`expected has unknown key "${String(key)}" (known: ${keys.join(', ')})`);
     }
-  }
-  const copy = {} as Record<string, unknown>;
-  for (const key of keys) {
     const field = readOwnOption(expected, key, 'expected');
-    if (field.present && field.value !== undefined) {
+    if (!field.present) {
+      throw new RangeError(`expected.${key} must be an own data property`);
+    }
+    if (field.value !== undefined) {
       const validate = validators[key];
       if (validate !== undefined) validate(field.value, `expected.${key}`);
       Object.defineProperty(copy, key, {
