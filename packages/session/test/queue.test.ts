@@ -247,7 +247,8 @@ describe('PendingFrameQueue.ingest', () => {
     const queue = new PendingFrameQueue({ maxFrameBytes: 200, maxQueueBytes: 2_000, maxQueueFrames: 10 });
     const result = queue.ingest(stateful);
     expect(result).toMatchObject({ status: 'queued', frameBytes: 14, queueBytes: 14 });
-    expect(ownKeysCalls).toBe(2);
+    // canonicalize now enumerates object keys in a single ownKeys view.
+    expect(ownKeysCalls).toBe(1);
     expect(queue.takeOldest()?.payload).toEqual(small);
   });
 

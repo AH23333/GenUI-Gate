@@ -215,6 +215,56 @@ describe('canonicalize', () => {
     );
     expect(() => canonicalize(dynamicRevocable.proxy as JsonValue)).toThrow(CanonicalizationError);
   });
+
+  it('enumerates object ownKeys and descriptors once for stateful Proxies', () => {
+    let ownKeysCalls = 0;
+    const statefulValue = new Proxy(
+      { a: 1 },
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return ownKeysCalls <= 1 ? ['a'] : [];
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    expect(canonicalize(statefulValue as JsonValue)).toBe('{"a":1}');
+    expect(ownKeysCalls).toBe(1);
+
+    let getterCalls = 0;
+    const accessorTarget: Record<string, unknown> = {};
+    Object.defineProperty(accessorTarget, 'a', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        return 1;
+      },
+    });
+    const makeStatefulAccessor = () => {
+      let accessorOwnKeysCalls = 0;
+      return new Proxy(accessorTarget, {
+        ownKeys(target) {
+          accessorOwnKeysCalls += 1;
+          return accessorOwnKeysCalls <= 1 ? Reflect.ownKeys(target) : [];
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      });
+    };
+    expect(isJsonValue(makeStatefulAccessor())).toBe(false);
+    expect(() => canonicalize(makeStatefulAccessor() as JsonValue)).toThrow(CanonicalizationError);
+    expect(getterCalls).toBe(0);
+  });
 });
 
 describe('isJsonValue', () => {

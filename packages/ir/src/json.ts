@@ -56,14 +56,40 @@ function hasOnlyArrayIndexKeys(value: object, length: number): boolean {
   return indexCount === length;
 }
 
-function hasOnlyStringKeys(value: object): boolean {
+interface OwnEntry {
+  key: string;
+  value: unknown;
+}
+
+/**
+ * Enumerate own enumerable string properties from a single ownKeys view and
+ * capture their data values from the same descriptor reads. Stateful Proxies
+ * cannot hide a key between validation and canonical emission.
+ */
+function readEnumerableOwnEntries(value: object): OwnEntry[] | null {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
-    return false;
+    return null;
   }
-  return keys.every((key) => typeof key === 'string');
+  for (const key of keys) {
+    if (typeof key !== 'string') return null;
+  }
+  const entries: OwnEntry[] = [];
+  for (const key of keys as string[]) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(value, key);
+    } catch {
+      return null;
+    }
+    if (descriptor === undefined || !descriptor.enumerable) continue;
+    if (!('value' in descriptor)) return null;
+    entries.push({ key, value: descriptor.value });
+  }
+  entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return entries;
 }
 
 type EnterTask = { kind: 'enter'; value: unknown; depth: number };
@@ -111,14 +137,11 @@ export function isJsonValue(value: unknown): boolean {
         }
       } else {
         // Symbols cannot be represented in JSON and must not disappear from the
-        // validated value when canonicalization or snapshotting enumerates keys.
-        if (!hasOnlyStringKeys(current)) return false;
-        const source = current as Record<string, unknown>;
-        const keys = Object.keys(source);
-        for (let i = keys.length - 1; i >= 0; i--) {
-          const read = readOwnDataProperty(source, keys[i]!);
-          if (!read.ok) return false;
-          stack.push({ kind: 'enter', value: read.value, depth: depth + 1 });
+        // validated value; enumerate and read values from one descriptor view.
+        const entries = readEnumerableOwnEntries(current);
+        if (entries === null) return false;
+        for (let i = entries.length - 1; i >= 0; i--) {
+          stack.push({ kind: 'enter', value: entries[i]!.value, depth: depth + 1 });
         }
       }
     }
@@ -138,7 +161,7 @@ type Frame =
     }
   | {
       kind: 'object';
-      keys: string[];
+      entries: OwnEntry[];
       index: number;
       path: string;
       container: object;
@@ -205,18 +228,13 @@ export function canonicalize(root: JsonValue): string {
       stack.push({ kind: 'array', length: lengthRead.value, index: 0, path, container: value });
       out.push('[');
     } else {
-      if (!hasOnlyStringKeys(value)) {
+      const entries = readEnumerableOwnEntries(value);
+      if (entries === null) {
         throw new CanonicalizationError('object contains a symbol key or its keys are unreadable', path);
-      }
-      let keys: string[];
-      try {
-        keys = Object.keys(value).sort();
-      } catch {
-        throw new CanonicalizationError('object keys are not readable', path);
       }
       stack.push({
         kind: 'object',
-        keys,
+        entries,
         index: 0,
         path,
         container: value,
@@ -245,21 +263,17 @@ export function canonicalize(root: JsonValue): string {
       emit(read.value as JsonValue, childPath);
       frame.index += 1;
     } else {
-      if (frame.index >= frame.keys.length) {
+      if (frame.index >= frame.entries.length) {
         out.push('}');
         stack.pop();
         onPath.delete(frame.container);
         continue;
       }
-      const key = frame.keys[frame.index]!;
-      const childPath = `${frame.path}.${key}`;
-      const read = readOwnDataProperty(frame.container, key);
-      if (!read.ok) {
-        throw new CanonicalizationError('property is not an own data property', childPath);
-      }
+      const entry = frame.entries[frame.index]!;
+      const childPath = `${frame.path}.${entry.key}`;
       if (frame.index > 0) out.push(',');
-      out.push(`${JSON.stringify(key)}:`);
-      emit(read.value as JsonValue, childPath);
+      out.push(`${JSON.stringify(entry.key)}:`);
+      emit(entry.value as JsonValue, childPath);
       frame.index += 1;
     }
   }
