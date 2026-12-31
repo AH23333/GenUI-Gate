@@ -974,6 +974,34 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     }
   });
 
+  it('rejects sparse applyAll message arrays before scanning index descriptors', () => {
+    const length = 20_000;
+    let reads = 0;
+    const forged = new Proxy([] as unknown[], {
+      getOwnPropertyDescriptor(_target, prop) {
+        if (prop === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        reads += 1;
+        return {
+          value: { kind: 'callRendererFunction', payload: { surfaceId: 's', name: 'f', args: {} } },
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        };
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    const session = new A2UISession();
+    expect(() => session.applyAll(forged as unknown as A2UIMessage[])).not.toThrow();
+    expect(reads).toBe(0);
+    expect(session.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: 'messages is not an array' },
+    ]);
+  });
+
   it('snapshots applyAll message arrays via data descriptors without running getters', () => {
     let reads = 0;
     const hostile: unknown[] = [];

@@ -476,16 +476,21 @@ function snapshotArrayData(value: unknown): unknown[] | null {
   } catch {
     return null;
   }
+  let indexCount = 0;
   for (const key of keys) {
     if (key === 'length') continue;
     if (typeof key === 'string') {
       const index = Number(key);
       if (Number.isSafeInteger(index) && index >= 0 && index < lengthDescriptor.value && String(index) === key) {
+        indexCount += 1;
         continue;
       }
     }
     return null;
   }
+  // Reject sparse arrays / proxies advertising a huge length before reading
+  // one descriptor per index and applying synthetic messages.
+  if (indexCount !== lengthDescriptor.value) return null;
   const items: unknown[] = [];
   for (let i = 0; i < lengthDescriptor.value; i++) {
     let descriptor: PropertyDescriptor | undefined;
