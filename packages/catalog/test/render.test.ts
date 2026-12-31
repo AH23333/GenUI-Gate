@@ -181,6 +181,55 @@ describe('catalog rendering', () => {
     );
   });
 
+  it('snapshots a stateful catalog object from a single ownKeys view', () => {
+    let ownKeysCalls = 0;
+    const catalog = new Proxy(
+      { Text: { propsSchema: { type: 'object' } } },
+      {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return ownKeysCalls <= 1 ? Reflect.ownKeys(target) : [];
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      },
+    );
+    expect(JSON.parse(renderCatalogJson(catalog as unknown as Catalog))).toEqual({
+      Text: { propsSchema: { type: 'object' } },
+    });
+    expect(ownKeysCalls).toBe(1);
+
+    let getterCalls = 0;
+    const accessorTarget: Record<string, unknown> = {};
+    Object.defineProperty(accessorTarget, 'Text', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        return { propsSchema: { type: 'object' } };
+      },
+    });
+    let accessorOwnKeysCalls = 0;
+    const statefulAccessor = new Proxy(accessorTarget, {
+      ownKeys(target) {
+        accessorOwnKeysCalls += 1;
+        return accessorOwnKeysCalls <= 1 ? Reflect.ownKeys(target) : [];
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+      getPrototypeOf() {
+        return Object.prototype;
+      },
+    });
+    expect(() => renderCatalogJson(statefulAccessor as unknown as Catalog)).toThrow(RangeError);
+    expect(getterCalls).toBe(0);
+  });
+
   it('preserves an own __proto__ key instead of dropping it into the prototype', () => {
     // JSON.parse models a catalog file that literally declares a component named
     // "__proto__": it is an own enumerable data key. Assigning it onto a plain

@@ -101,20 +101,28 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
         throw new RangeError(`${label} must not carry extra properties`);
       }
     }
-    let keys: string[];
-    try {
-      keys = Object.keys(value as object);
-    } catch {
-      throw new RangeError(`${label} keys must be readable`);
+    const entries: { key: string; value: unknown }[] = [];
+    for (const key of ownKeys as string[]) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value as object, key);
+      } catch {
+        throw new RangeError(`${label} keys must be readable`);
+      }
+      if (descriptor === undefined || !descriptor.enumerable) continue;
+      if (!('value' in descriptor)) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+      entries.push({ key, value: descriptor.value });
     }
     const out: Record<string, unknown> = {};
-    for (const key of keys) {
-      const field = readOwnDataDescriptor(value, key, label).value;
+    for (const entry of entries) {
+      const { key } = entry;
       // defineProperty, not assignment: an own "__proto__" key (legal JSON from a
       // catalog file) would otherwise hit the inherited setter and vanish from
       // the rendered manifest instead of round-tripping as a component id.
       Object.defineProperty(out, key, {
-        value: snapshotJsonValue(field, `${label}.${key}`, stack),
+        value: snapshotJsonValue(entry.value, `${label}.${key}`, stack),
         writable: true,
         enumerable: true,
         configurable: true,
