@@ -1543,4 +1543,24 @@ describe('schema sparse array snapshot guard', () => {
     expect(eqEnumIssues[0]!.message).toMatch(/schema\.enum must not be sparse/);
     expect(eqEnumProbe.calls()).toBe(0);
   });
+
+  it('scans array keys once so a stateful ownKeys proxy is not misclassified as sparse', () => {
+    let ownKeysCalls = 0;
+    const required = new Proxy(['name'], {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        if (ownKeysCalls > 1) throw new Error('stateful ownKeys trap');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    expect(schemaShapeErrors({ type: 'object', required } as unknown as JsonSchemaSubset)).toEqual([]);
+    expect(ownKeysCalls).toBe(1);
+    ownKeysCalls = 0;
+    const issues = validateProps({ type: 'object', required } as unknown as JsonSchemaSubset, { name: 'x' });
+    expect(issues).toEqual([]);
+    expect(ownKeysCalls).toBe(1);
+  });
 });

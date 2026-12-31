@@ -130,32 +130,17 @@ function readOwnDataField(target: object, key: string): OwnDataRead {
   }
 }
 
-function hasOnlyArrayIndexes(value: object, length: number): boolean {
-  let keys: (string | symbol)[];
-  try {
-    keys = Reflect.ownKeys(value);
-  } catch {
-    return false;
-  }
-  for (const key of keys) {
-    if (key === 'length') continue;
-    if (typeof key === 'string') {
-      const index = Number(key);
-      if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
-        continue;
-      }
-    }
-    return false;
-  }
-  return true;
+interface ArrayIndexScan {
+  hasExtra: boolean;
+  isDense: boolean;
 }
 
-function hasDenseArrayIndexes(value: object, length: number): boolean {
+function scanArrayIndexes(value: object, length: number): ArrayIndexScan | null {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
   } catch {
-    return false;
+    return null;
   }
   let count = 0;
   for (const key of keys) {
@@ -167,9 +152,9 @@ function hasDenseArrayIndexes(value: object, length: number): boolean {
         continue;
       }
     }
-    return false;
+    return { hasExtra: true, isDense: false };
   }
-  return count === length;
+  return { hasExtra: false, isDense: count === length };
 }
 
 function snapshotDataArray(value: unknown): unknown[] | null {
@@ -183,8 +168,9 @@ function snapshotDataArray(value: unknown): unknown[] | null {
   ) {
     return null;
   }
-  if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) return null;
-  if (!hasDenseArrayIndexes(value as object, lengthRead.value)) return [undefined];
+  const scan = scanArrayIndexes(value as object, lengthRead.value);
+  if (scan === null || scan.hasExtra) return null;
+  if (!scan.isDense) return [undefined];
   const items: unknown[] = [];
   for (let index = 0; index < lengthRead.value; index++) {
     const read = readOwnDataField(value as object, String(index));
@@ -464,10 +450,11 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
     ) {
       throw new Error(`${label} has an unreadable length descriptor`);
     }
-    if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) {
+    const scan = scanArrayIndexes(value as object, lengthRead.value);
+    if (scan === null || scan.hasExtra) {
       throw new Error(`${label} must not carry extra properties`);
     }
-    if (!hasDenseArrayIndexes(value as object, lengthRead.value)) {
+    if (!scan.isDense) {
       throw new Error(`${label} must not be sparse`);
     }
     const items: JsonValue[] = [];
@@ -681,10 +668,11 @@ function schemaRequired(schema: unknown): string[] {
   ) {
     throw new Error('schema.required has an unreadable length descriptor');
   }
-  if (!hasOnlyArrayIndexes(value as object, lengthRead.value)) {
+  const scan = scanArrayIndexes(value as object, lengthRead.value);
+  if (scan === null || scan.hasExtra) {
     throw new Error('schema.required must not carry extra properties');
   }
-  if (!hasDenseArrayIndexes(value as object, lengthRead.value)) {
+  if (!scan.isDense) {
     throw new Error('schema.required must not be sparse');
   }
   const required: string[] = [];
@@ -742,10 +730,11 @@ function validateEqualityKeywords(schema: JsonSchemaSubset, value: JsonValue, pa
     ) {
       throw new Error('schema.enum has an unreadable length descriptor');
     }
-    if (!hasOnlyArrayIndexes(enumRead.value as object, lengthRead.value)) {
+    const enumScan = scanArrayIndexes(enumRead.value as object, lengthRead.value);
+    if (enumScan === null || enumScan.hasExtra) {
       throw new Error('schema.enum must not carry extra properties');
     }
-    if (!hasDenseArrayIndexes(enumRead.value as object, lengthRead.value)) {
+    if (!enumScan.isDense) {
       throw new Error('schema.enum must not be sparse');
     }
     let matched = false;
@@ -837,9 +826,13 @@ function validateValue(schema: JsonSchemaSubset, value: JsonValue, path: string,
       lengthRead.kind !== 'data' ||
       typeof lengthRead.value !== 'number' ||
       !Number.isSafeInteger(lengthRead.value) ||
-      lengthRead.value < 0 ||
-      !hasOnlyArrayIndexes(value as object, lengthRead.value)
+      lengthRead.value < 0
     ) {
+      issues.push({ path, keyword: 'type', message: 'value is not a JSON value' });
+      return;
+    }
+    const valueScan = scanArrayIndexes(value as object, lengthRead.value);
+    if (valueScan === null || valueScan.hasExtra) {
       issues.push({ path, keyword: 'type', message: 'value is not a JSON value' });
       return;
     }
@@ -1164,11 +1157,12 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
         continue;
       }
-      if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) {
+      const slotScan = scanArrayIndexes(children as object, lengthRead.value);
+      if (slotScan === null || slotScan.hasExtra) {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children carry extra properties'));
         continue;
       }
-      if (!hasDenseArrayIndexes(children as object, lengthRead.value)) {
+      if (!slotScan.isDense) {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children must not be sparse'));
         continue;
       }
