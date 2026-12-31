@@ -231,6 +231,26 @@ describe('PendingFrameQueue.ingest', () => {
     expect(frame ? byteSize(frame.payload) : -1).toBe(result.frameBytes);
   });
 
+  it('uses one canonicalization view when validating and measuring a stateful Proxy', () => {
+    const small = { value: 'ok' };
+    const large = { value: 'x'.repeat(10_000) };
+    let ownKeysCalls = 0;
+    const stateful = new Proxy(small, {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        return Reflect.ownKeys(ownKeysCalls <= 2 ? target : large);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : large, key);
+      },
+    });
+    const queue = new PendingFrameQueue({ maxFrameBytes: 200, maxQueueBytes: 2_000, maxQueueFrames: 10 });
+    const result = queue.ingest(stateful);
+    expect(result).toMatchObject({ status: 'queued', frameBytes: 14, queueBytes: 14 });
+    expect(ownKeysCalls).toBe(2);
+    expect(queue.takeOldest()?.payload).toEqual(small);
+  });
+
   it('enforces the 256KB single-frame budget (TD-005) at the exact boundary', () => {
     const queue = new PendingFrameQueue();
     const atLimit = { a: 'x'.repeat(262136) };

@@ -1,5 +1,5 @@
 import type { JsonValue } from '@genui/ir';
-import { canonicalize, isJsonValue } from '@genui/ir';
+import { canonicalize } from '@genui/ir';
 import { DEFAULT_SESSION_LIMITS } from './limits';
 import type { SessionLimits } from './limits';
 
@@ -148,24 +148,13 @@ export class PendingFrameQueue {
   }
 
   ingest(payload: unknown): IngestResult {
-    if (!isJsonValue(payload)) {
-      return {
-        status: 'dropped-invalid',
-        frameBytes: 0,
-        queueFrames: this.frames.length,
-        queueBytes: this.queuedBytes,
-        dropped: 0,
-        resync: false,
-      };
-    }
-    const value = payload as JsonValue;
     // Canonicalize exactly once and derive both the measured byte count and the
-    // stored payload from that single text. Re-canonicalizing the caller's object
-    // lets a stateful Proxy present a small frame at measurement time and a
-    // different (larger) frame at clone time, breaking maxFrameBytes and byteTotal.
+    // stored payload from that single text. Validating with isJsonValue first
+    // reads a caller-owned Proxy twice, letting a stateful Proxy pass validation
+    // as a small frame and then present a huge or invalid frame to canonicalize.
     let canonical: string;
     try {
-      canonical = canonicalize(value);
+      canonical = canonicalize(payload as JsonValue);
     } catch {
       return {
         status: 'dropped-invalid',
