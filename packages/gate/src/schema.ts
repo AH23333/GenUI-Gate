@@ -478,15 +478,10 @@ function cloneSchemaJsonValue(value: unknown, label: string, depth = 0): JsonVal
     if (ownKeys.some((key) => typeof key !== 'string')) {
       throw new Error(`${label} must be a JSON value`);
     }
-    let keys: string[];
-    try {
-      keys = Object.keys(value);
-    } catch {
-      throw new Error(`${label} keys are not readable`);
-    }
     const out: Record<string, JsonValue> = {};
-    for (const key of keys) {
+    for (const key of ownKeys as string[]) {
       const read = readOwnDataField(value, key);
+      if (read.kind === 'missing') continue;
       if (read.kind !== 'data') {
         throw new Error(`${label}.${key} must be an own data property`);
       }
@@ -562,8 +557,10 @@ function copySchemaLiteral(value: unknown, label: string, depth = 0): unknown {
     } catch {
       throw new Error(`${label}.${key} must be an own data property`);
     }
-    if (descriptor === undefined || !descriptor.enumerable) continue;
-    if (!('value' in descriptor)) throw new Error(`${label}.${key} must be an own data property`);
+    if (descriptor === undefined) continue;
+    if (!('value' in descriptor)) {
+      throw new Error(`${label}.${key} must be an own data property`);
+    }
     Object.defineProperty(out, key, {
       value: copySchemaLiteral(descriptor.value, `${label}.${key}`, depth + 1),
       writable: true,

@@ -267,6 +267,42 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     }
   });
 
+  it('const/enum object literals include non-enumerable own data properties and reject hidden accessors', () => {
+    const literal: Record<string, unknown> = { a: 1 };
+    Object.defineProperty(literal, 'secret', {
+      value: 2,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+    const constSchema = { type: 'object', properties: { v: { const: literal } } } as unknown as JsonSchemaSubset;
+    const enumSchema = { type: 'object', properties: { v: { enum: [literal] } } } as unknown as JsonSchemaSubset;
+    const constIssues = validateProps(constSchema, { v: { a: 1 } });
+    expect(constIssues).toHaveLength(1);
+    expect(constIssues[0]!.message).toContain('does not match const');
+    const enumIssues = validateProps(enumSchema, { v: { a: 1 } });
+    expect(enumIssues).toHaveLength(1);
+    expect(enumIssues[0]!.message).toContain('does not match any enum entry');
+    expect(validateProps(constSchema, { v: { a: 1, secret: 2 } })).toEqual([]);
+
+    let getterCalls = 0;
+    const hiddenAccessor: Record<string, unknown> = {};
+    Object.defineProperty(hiddenAccessor, 'ghost', {
+      enumerable: false,
+      get() {
+        getterCalls += 1;
+        return 1;
+      },
+    });
+    const accessorIssues = validateProps(
+      { type: 'object', properties: { v: { const: hiddenAccessor } } } as unknown as JsonSchemaSubset,
+      { v: {} },
+    );
+    expect(accessorIssues).toHaveLength(1);
+    expect(accessorIssues[0]!.message).toContain('schema.const.ghost must be an own data property');
+    expect(getterCalls).toBe(0);
+  });
+
   it('rejects custom-prototype catalog, entry, and schema objects', () => {
     const inheritedSchema = Object.create({ type: 'string' }) as JsonSchemaSubset;
     expect(schemaShapeErrors(inheritedSchema).length).toBeGreaterThan(0);
