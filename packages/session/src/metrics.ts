@@ -244,16 +244,24 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
     'maxEventLog',
     'perfSampleEvery',
   ];
+  const listedKeys = new Set<string>();
   for (const key of ownKeys) {
     // A misspelled option key (engagementTreshold) used to fall back to the
     // default threshold without warning, silently skewing health verdicts.
     if (typeof key !== 'string' || !knownKeys.includes(key)) {
       throw new RangeError(`SessionMetrics options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`);
     }
+    listedKeys.add(key);
   }
   const read = (key: string, fallback: number): number => {
     const field = readOwnOption(options, key);
     if (!field.ok) {
+      throw new RangeError(`${key} must be an own data property`);
+    }
+    if (!field.present && listedKeys.has(key)) {
+      // A stateful Proxy that lists an allowed option key in ownKeys and then
+      // hides its descriptor must fail loud instead of silently using the
+      // default threshold/capacity.
       throw new RangeError(`${key} must be an own data property`);
     }
     const value = field.present && field.value !== undefined ? field.value : undefined;

@@ -153,6 +153,24 @@ describe('constructor', () => {
     expect(new SessionMetrics({ engagementThreshold: 0.5, maxEventLog: 5 })).toBeInstanceOf(SessionMetrics);
   });
 
+  it('rejects metrics option keys listed in ownKeys whose descriptors vanish instead of falling back to defaults', () => {
+    const vanishing = new Proxy(
+      {},
+      {
+        ownKeys: () => ['engagementThreshold', 'maxEventLog'],
+        getOwnPropertyDescriptor: (_target, key) =>
+          key === 'engagementThreshold'
+            ? { value: 0.5, writable: true, enumerable: true, configurable: true }
+            : undefined,
+      },
+    );
+    expect(() => new SessionMetrics(vanishing as never)).toThrow(/maxEventLog must be an own data property/);
+    const metrics = new SessionMetrics({ maxEventLog: 1 });
+    metrics.onEvent({ kind: 'zone-unlocked', zone: 'z' });
+    metrics.onEvent({ kind: 'zone-unlocked', zone: 'z' });
+    expect(metrics.snapshot().eventLog).toHaveLength(1);
+  });
+
   it('rejects unknown or non-record options instead of silently keeping defaults', () => {
     // A misspelled threshold key used to leave the default in force, so the
     // health verdict was computed against thresholds the host never chose.
