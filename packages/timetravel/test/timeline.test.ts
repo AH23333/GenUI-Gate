@@ -689,3 +689,41 @@ describe('snapshot field descriptors', () => {
     }
   });
 });
+
+describe('diff helpers stateful snapshots', () => {
+  it('reads each snapshot irPrime once across same-index endpoints and adjacent steps', () => {
+    const treeA = node('a', 'Column', { v: 1 });
+    const treeB = node('b', 'Stack', { v: 2 }, { default: [node('b-child', 'Text')] });
+    let reads = 0;
+    const snapshot = new Proxy({} as Record<string, unknown>, {
+      getOwnPropertyDescriptor(target, key) {
+        if (key === 'irPrime') {
+          reads += 1;
+          return {
+            value: reads === 1 ? treeA : treeB,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const between = diffBetween([snapshot as unknown as CommittedProposal], 0, 0);
+    expect(reads).toBe(1);
+    expect(between).toEqual({ added: [], removed: [], changed: [], unchangedCount: 1 });
+
+    reads = 0;
+    const history = [
+      { irPrime: treeA, irPrimeHash: 'x' },
+      snapshot,
+      { irPrime: treeA, irPrimeHash: 'x' },
+    ] as unknown as readonly CommittedProposal[];
+    const steps = stepDiffs(history, 0, 2);
+    expect(reads).toBe(1);
+    expect(steps).toEqual([
+      { added: [], removed: [], changed: [], unchangedCount: 1 },
+      { added: [], removed: [], changed: [], unchangedCount: 1 },
+    ]);
+  });
+});

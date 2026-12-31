@@ -380,14 +380,31 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   return { entries, tampered };
 }
 
+/**
+ * Read each snapshot's irPrime descriptor at most once per diff call so
+ * diffBetween(i, i) and stepDiffs share one tree view instead of re-reading a
+ * stateful snapshot between compared endpoints or adjacent steps.
+ */
+function createTreeReader(snapshots: readonly unknown[]): (index: number, name: string) => IRNode {
+  const cache = new Map<number, IRNode>();
+  return (index, name) => {
+    const cached = cache.get(index);
+    if (cached !== undefined) return cached;
+    const tree = snapshotIrPrime(snapshots, index, name);
+    cache.set(index, tree);
+    return tree;
+  };
+}
+
 /** 第 index 条相对前一条的 fresh diff（首条 = 整树 vs 空） */
 export function diffAt(history: readonly CommittedProposal[], index: number): ProposalDiff {
   const snapshots = snapshotHistory(history);
   if (snapshots === null) throw new RangeError('history is not a readable array');
   assertIndex(snapshots.length, index, 'index');
-  const current = snapshotIrPrime(snapshots, index, 'index');
+  const treeAt = createTreeReader(snapshots);
+  const current = treeAt(index, 'index');
   if (index === 0) return diffTrees(null, current);
-  const previous = snapshotIrPrime(snapshots, index - 1, 'index');
+  const previous = treeAt(index - 1, 'index');
   return diffTrees(previous, current);
 }
 
@@ -404,10 +421,8 @@ export function diffBetween(
   if (snapshots === null) throw new RangeError('history is not a readable array');
   assertIndex(snapshots.length, fromIndex, 'fromIndex');
   assertIndex(snapshots.length, toIndex, 'toIndex');
-  return diffTrees(
-    snapshotIrPrime(snapshots, fromIndex, 'fromIndex'),
-    snapshotIrPrime(snapshots, toIndex, 'toIndex'),
-  );
+  const treeAt = createTreeReader(snapshots);
+  return diffTrees(treeAt(fromIndex, 'fromIndex'), treeAt(toIndex, 'toIndex'));
 }
 
 /**
@@ -425,24 +440,15 @@ export function stepDiffs(
   if (snapshots === null) throw new RangeError('history is not a readable array');
   assertIndex(snapshots.length, fromIndex, 'fromIndex');
   assertIndex(snapshots.length, toIndex, 'toIndex');
+  const treeAt = createTreeReader(snapshots);
   const steps: ProposalDiff[] = [];
   if (fromIndex <= toIndex) {
     for (let i = fromIndex; i < toIndex; i++) {
-      steps.push(
-        diffTrees(
-          snapshotIrPrime(snapshots, i, 'fromIndex'),
-          snapshotIrPrime(snapshots, i + 1, 'toIndex'),
-        ),
-      );
+      steps.push(diffTrees(treeAt(i, 'fromIndex'), treeAt(i + 1, 'toIndex')));
     }
   } else {
     for (let i = fromIndex; i > toIndex; i--) {
-      steps.push(
-        diffTrees(
-          snapshotIrPrime(snapshots, i, 'fromIndex'),
-          snapshotIrPrime(snapshots, i - 1, 'toIndex'),
-        ),
-      );
+      steps.push(diffTrees(treeAt(i, 'fromIndex'), treeAt(i - 1, 'toIndex')));
     }
   }
   return steps;
