@@ -1,5 +1,5 @@
 import type { BindingRef, IRNode, JsonObject, JsonValue } from '@genui/ir';
-import { isJsonValue } from '@genui/ir';
+import { canonicalize, isJsonValue } from '@genui/ir';
 import { pointerSet, PointerError } from './pointer';
 import { parseA2UISpec } from './parse';
 import type {
@@ -151,15 +151,20 @@ function hasOnlyArrayIndexesDeep(root: unknown): boolean {
   return true;
 }
 
-function toJsonObject(value: unknown): JsonObject | null {
-  if (typeof value !== 'object' || value === null) return null;
-  let isArray: boolean;
+function snapshotJsonValue(value: unknown): { ok: true; value: JsonValue } | { ok: false } {
   try {
-    isArray = Array.isArray(value);
+    // Canonicalize and re-parse once: validation and the stored snapshot must
+    // come from the same descriptor walk of a caller-owned (possibly Proxy) value.
+    return { ok: true, value: JSON.parse(canonicalize(value as JsonValue)) as JsonValue };
   } catch {
-    return null;
+    return { ok: false };
   }
-  if (isArray || !isJsonValue(value) || !hasOnlyArrayIndexesDeep(value)) return null;
+}
+
+function toJsonObject(snapshot: { ok: true; value: JsonValue } | { ok: false }): JsonObject | null {
+  if (!snapshot.ok) return null;
+  const value = snapshot.value;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as JsonObject;
 }
 
@@ -694,7 +699,7 @@ export class A2UISession {
     const dataModelRaw = payload['dataModel'];
     let dataModel: Record<string, unknown> = {};
     if (dataModelRaw !== undefined) {
-      const parsed = toJsonObject(dataModelRaw);
+      const parsed = toJsonObject(snapshotJsonValue(dataModelRaw));
       if (parsed === null) {
         this.pushIssue(message, {
           code: 'invalid-data-model',
@@ -702,7 +707,7 @@ export class A2UISession {
           surfaceId,
         });
       } else {
-        dataModel = clone(parsed) as Record<string, unknown>;
+        dataModel = parsed;
       }
     }
     const catalogId = payload['catalogId'];
@@ -759,7 +764,8 @@ export class A2UISession {
       return;
     }
     const value = payload['value'];
-    if (!isJsonValue(value) || !hasOnlyArrayIndexesDeep(value)) {
+    const valueSnapshot = snapshotJsonValue(value);
+    if (!valueSnapshot.ok) {
       this.pushIssue(message, {
         code: 'invalid-data-model',
         message: '"updateDataModel.value" is not a plain JSON value',
@@ -769,7 +775,7 @@ export class A2UISession {
     }
     try {
       if (pointer === '' || pointer === '/') {
-        const root = toJsonObject(value);
+        const root = toJsonObject(valueSnapshot);
         if (root === null) {
           this.pushIssue(message, {
             code: 'invalid-data-model',
@@ -778,12 +784,12 @@ export class A2UISession {
           });
           return;
         }
-        state.dataModel = clone(root) as Record<string, unknown>;
+        state.dataModel = root as Record<string, unknown>;
         this.recordVersion(message);
         return;
       }
       const nextDataModel = clone(state.dataModel as JsonValue) as Record<string, unknown>;
-      pointerSet(nextDataModel, pointer, clone(value as JsonValue));
+      pointerSet(nextDataModel, pointer, valueSnapshot.value);
       state.dataModel = nextDataModel;
       this.recordVersion(message);
     } catch (error) {

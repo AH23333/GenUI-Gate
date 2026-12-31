@@ -258,6 +258,62 @@ describe('A2UISession', () => {
     expect(session2.snapshot().issues).toEqual([]);
   });
 
+  it('snapshots stateful Proxy data models once for createSurface and updateDataModel', () => {
+    const small = { ok: 1 };
+    const bad = { fn: () => 1 };
+    const makeStateful = (): { proxy: Record<string, unknown>; calls: () => number } => {
+      let ownKeysCalls = 0;
+      const proxy = new Proxy(small, {
+        ownKeys(target) {
+          ownKeysCalls += 1;
+          return Reflect.ownKeys(ownKeysCalls <= 2 ? target : bad);
+        },
+        getOwnPropertyDescriptor(target, key) {
+          return Reflect.getOwnPropertyDescriptor(ownKeysCalls <= 2 ? target : bad, key);
+        },
+        getPrototypeOf() {
+          return Object.prototype;
+        },
+      });
+      return { proxy, calls: () => ownKeysCalls };
+    };
+
+    const createProbe = makeStateful();
+    const createSession = new A2UISession();
+    createSession.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        catalogId: 'https://example.test/catalog.json',
+        components: [{ id: 'root', component: 'Text' }],
+        dataModel: createProbe.proxy,
+      },
+    } as never);
+    const created = createSession.snapshot();
+    expect(createProbe.calls()).toBe(2);
+    expect(created.issues).toEqual([]);
+    expect(created.surfaces[0]!.dataModel).toEqual(small);
+
+    const updateProbe = makeStateful();
+    const updateSession = new A2UISession();
+    updateSession.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 'main',
+        catalogId: 'https://example.test/catalog.json',
+        components: [{ id: 'root', component: 'Text' }],
+      },
+    } as never);
+    updateSession.apply({
+      kind: 'updateDataModel',
+      payload: { surfaceId: 'main', value: updateProbe.proxy },
+    } as never);
+    const updated = updateSession.snapshot();
+    expect(updateProbe.calls()).toBe(2);
+    expect(updated.issues).toEqual([]);
+    expect(updated.surfaces[0]!.dataModel).toEqual(small);
+  });
+
   it('flags invalid components entries without dropping the valid ones', () => {
     const result = adaptA2UI(
       '{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
@@ -877,7 +933,7 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
 
-  it('contains a stateful proxy that throws during a later clone', () => {
+  it('contains a stateful proxy that throws during its dataModel snapshot read', () => {
     let reads = 0;
     const target = { user: 'Ada' };
     const dataModel = new Proxy(target, {
@@ -886,7 +942,7 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
       },
       getOwnPropertyDescriptor(value, key) {
         reads += 1;
-        if (reads >= 5) throw new Error('stateful proxy trap');
+        if (reads >= 2) throw new Error('stateful proxy trap');
         return Reflect.getOwnPropertyDescriptor(value, key);
       },
     });
@@ -897,10 +953,9 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
         payload: { surfaceId: 's', dataModel: dataModel as never },
       }),
     ).not.toThrow();
-    expect(session.snapshot().surfaces).toEqual([]);
-    expect(session.snapshot().issues).toEqual([
-      { code: 'invalid-message-payload', message: '"createSurface" payload could not be applied safely' },
-    ]);
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({});
   });
 
   it('does not partially apply component updates when a later clone throws', () => {
@@ -974,7 +1029,7 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     }
   });
 
-  it('rejects a stateful nested array whose ownKeys under-reports indexes without scanning them', () => {
+  it('snapshots a stateful nested array using one length/keys view without scanning indices', () => {
     const length = 5_000;
     const target = [1];
     let ownKeysCalls = 0;
@@ -1004,8 +1059,8 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
       }),
     ).not.toThrow();
     const snapshot = session.snapshot();
-    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['invalid-data-model', 'missing-root']);
-    expect(snapshot.surfaces[0]!.dataModel).toEqual({});
+    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ arr: [1] });
     expect(descriptorReads).toBeLessThanOrEqual(1);
   });
 
