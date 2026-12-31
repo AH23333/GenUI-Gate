@@ -325,4 +325,22 @@ describe('evaluatePolicy sparse slot array guard', () => {
     expect(() => evaluatePolicy(compilePolicy({}), sparseRoot)).toThrow(/must not be sparse/);
     expect(descriptorCalls).toBe(0);
   });
+
+  it('scans slot child keys once so a stateful ownKeys proxy is not misclassified as sparse', () => {
+    let ownKeysCalls = 0;
+    const child = makeNode('c', 'Text', {}, {});
+    const children = new Proxy([child], {
+      ownKeys(target) {
+        ownKeysCalls += 1;
+        if (ownKeysCalls > 1) throw new Error('stateful ownKeys trap');
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const statefulRoot = makeNode('r', 'Text', {}, { default: children });
+    expect(() => computeTreeContext(statefulRoot)).not.toThrow();
+    expect(ownKeysCalls).toBe(1);
+  });
 });
