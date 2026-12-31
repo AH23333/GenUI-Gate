@@ -1888,6 +1888,20 @@ describe('TxSession constructor hostile descriptors', () => {
     expect(new TxSession({ ledger }).getLedger()).toBe(ledger);
   });
 
+  it('rejects options.ledger listed in ownKeys whose descriptor vanishes instead of creating a private ledger', () => {
+    const vanishing = new Proxy(
+      {},
+      {
+        ownKeys: () => ['ledger'],
+        getOwnPropertyDescriptor: () => undefined,
+      },
+    );
+    expect(() => new TxSession(vanishing as never)).toThrow(/options\.ledger must be an own data property/);
+    const ledger = new TxLedger();
+    expect(new TxSession({ ledger }).getLedger()).toBe(ledger);
+    expect(new TxSession({ ledger: undefined }).getLedger()).toBeInstanceOf(TxLedger);
+  });
+
   it('rejects invalid ledger options instead of silently creating a fresh ledger', () => {
     for (const ledger of [null, 0, 42, 'ledger', [], {}, { append() {} }]) {
       expect(

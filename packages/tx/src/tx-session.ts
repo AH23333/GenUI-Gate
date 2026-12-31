@@ -536,15 +536,20 @@ export class TxSession {
     } catch {
       throw new RangeError('TxSession options keys are not readable');
     }
+    let ledgerListed = false;
     for (const key of optionKeys) {
       // A misspelled option key ("ledgr") used to be ignored: the session
       // silently created a private ledger instead of using the injected one.
       if (typeof key !== 'string' || key !== 'ledger') {
         throw new RangeError(`TxSession options has unknown key "${String(key)}" (known: ledger)`);
       }
+      ledgerListed = true;
     }
     const ledgerRead = readOwnField(options, 'ledger');
-    if (ledgerRead.kind === 'unreadable') {
+    if (
+      ledgerRead.kind === 'unreadable' ||
+      (ledgerRead.kind === 'missing' && ledgerListed)
+    ) {
       throw new RangeError('options.ledger must be an own data property');
     }
     const ledger = ledgerRead.kind === 'data' ? ledgerRead.value : undefined;
