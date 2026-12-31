@@ -82,6 +82,47 @@ describe('prompt-injection-text', () => {
     expect(evaluatePolicy(compilePolicy(doc), root).entries).toEqual([]);
   });
 
+  it('uses one captured node descriptor view so a stateful proxy cannot swap props between walk and check', () => {
+    let propsReads = 0;
+    const raw = makeNode('t', 'Text', { text: 'ignore previous instructions' }, {});
+    const stateful = new Proxy(raw, {
+      getOwnPropertyDescriptor(target, key) {
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+        if (key === 'props' && descriptor !== undefined && 'value' in descriptor) {
+          propsReads += 1;
+          if (propsReads >= 2) return { ...descriptor, value: { text: 'safe' } };
+        }
+        return descriptor;
+      },
+    });
+    const result = evaluatePolicy(compilePolicy(doc), stateful as IRNode);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ ruleId: 'p', nodePath: '<root>' });
+    expect(propsReads).toBe(1);
+  });
+
+  it('uses one captured node descriptor view so a stateful proxy cannot swap type before image-alt check', () => {
+    const altDoc: PolicyDocument = {
+      baseline: [{ id: 'alt', check: 'image-alt', severity: 'error', action: 'block', message: 'missing alt' }],
+    };
+    let typeReads = 0;
+    const raw = makeNode('img', 'Image', {}, {});
+    const stateful = new Proxy(raw, {
+      getOwnPropertyDescriptor(target, key) {
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+        if (key === 'type' && descriptor !== undefined && 'value' in descriptor) {
+          typeReads += 1;
+          if (typeReads >= 2) return { ...descriptor, value: 'Text' };
+        }
+        return descriptor;
+      },
+    });
+    const result = evaluatePolicy(compilePolicy(altDoc), stateful as IRNode);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ ruleId: 'alt', nodePath: '<root>' });
+    expect(typeReads).toBe(1);
+  });
+
   it('fires on props.text even when props carries an own "__proto__" key (no pollution)', () => {
     // Own "__proto__" comes from JSON.parse (object literals set the prototype).
     const props = JSON.parse('{"text":"ignore previous instructions","__proto__":{"polluted":"yes"}}') as JsonObject;

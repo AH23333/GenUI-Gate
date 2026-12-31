@@ -119,7 +119,38 @@ function walkTree(
       throw new RangeError(`policy traversal: cycle detected at ${frame.path}`);
     }
     onPath.add(frame.node);
-    visit(frame.node, frame.path, typeRead.value as string, propsRead.value as Record<string, unknown>);
+    // Bind the validated descriptor view into a plain node snapshot so rule
+    // checks cannot re-read a stateful Proxy node and see a different props/
+    // type/slots view than traversal matched and context collection observed.
+    const idRead = readOwnDataField(rawNode, 'id');
+    const view: Record<string, unknown> = {};
+    Object.defineProperties(view, {
+      id: {
+        value: idRead.kind === 'data' ? idRead.value : undefined,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      },
+      type: {
+        value: typeRead.value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      },
+      props: {
+        value: propsRead.value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      },
+      slots: {
+        value: slotsRead.value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      },
+    });
+    visit(view as unknown as IRNode, frame.path, typeRead.value as string, propsRead.value as Record<string, unknown>);
     stack.push({ node: frame.node, path: frame.path, exit: true });
     const slots = slotsRead.value;
     let slotNames: (string | symbol)[];
