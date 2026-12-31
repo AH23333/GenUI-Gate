@@ -87,6 +87,38 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
 }
 
+/**
+ * Freeze one ownKeys/descriptor view of node props into a plain data record.
+ * Accessor keys are preserved as own data properties with value undefined so
+ * ownDataValue never invokes getters while Object.hasOwn presence checks keep
+ * their original semantics.
+ */
+function snapshotPropsReadOnce(raw: Record<string, unknown>): Record<string, unknown> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(raw);
+  } catch {
+    throw new RangeError('policy traversal: node props are not readable');
+  }
+  const copy: Record<string, unknown> = {};
+  for (const key of keys) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(raw, key);
+    } catch {
+      throw new RangeError(`policy traversal: node props.${String(key)} is not readable`);
+    }
+    if (descriptor === undefined) continue;
+    Object.defineProperty(copy, key, {
+      value: 'value' in descriptor ? descriptor.value : undefined,
+      writable: true,
+      enumerable: descriptor.enumerable,
+      configurable: true,
+    });
+  }
+  return copy;
+}
+
 function walkTree(
   root: IRNode,
   visit: (node: IRNode, path: string, type: string, props: Record<string, unknown>) => void,
@@ -123,6 +155,7 @@ function walkTree(
     // checks cannot re-read a stateful Proxy node and see a different props/
     // type/slots view than traversal matched and context collection observed.
     const idRead = readOwnDataField(rawNode, 'id');
+    const propsSnapshot = snapshotPropsReadOnce(propsRead.value as Record<string, unknown>);
     const view: Record<string, unknown> = {};
     Object.defineProperties(view, {
       id: {
@@ -138,7 +171,7 @@ function walkTree(
         configurable: true,
       },
       props: {
-        value: propsRead.value,
+        value: propsSnapshot,
         writable: true,
         enumerable: true,
         configurable: true,
@@ -150,7 +183,7 @@ function walkTree(
         configurable: true,
       },
     });
-    visit(view as unknown as IRNode, frame.path, typeRead.value as string, propsRead.value as Record<string, unknown>);
+    visit(view as unknown as IRNode, frame.path, typeRead.value as string, propsSnapshot);
     stack.push({ node: frame.node, path: frame.path, exit: true });
     const slots = slotsRead.value;
     let slotNames: (string | symbol)[];
