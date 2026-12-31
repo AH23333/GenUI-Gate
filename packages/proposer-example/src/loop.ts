@@ -204,12 +204,16 @@ function snapshotCatalogValue(value: unknown, label: string, active = new Set<ob
         throw new RangeError(label + ' keys are not readable');
       }
       const copy: unknown[] = [];
+      let indexCount = 0;
       for (const key of keys) {
         if (key === 'length') continue;
         if (typeof key !== 'string' || !/^\d+$/.test(key) || Number(key) >= lengthRead.value || String(Number(key)) !== key) {
           throw new RangeError(label + ' has unknown key "' + String(key) + '"');
         }
+        indexCount += 1;
       }
+      // Reject sparse arrays/proxies before reading one descriptor per index.
+      if (indexCount !== lengthRead.value) throw new RangeError(label + ' must not be sparse');
       for (let index = 0; index < lengthRead.value; index += 1) {
         const key = String(index);
         const read = readOwnField(value, key);

@@ -278,6 +278,27 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(state.staged).not.toBeNull();
   });
 
+  it('rejects sparse catalog arrays before scanning index descriptors', () => {
+    const length = 20_000;
+    let reads = 0;
+    const forged = new Proxy([] as unknown[], {
+      getOwnPropertyDescriptor(_target, prop) {
+        if (prop === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        reads += 1;
+        return { value: 'Text', writable: true, enumerable: true, configurable: true };
+      },
+      ownKeys() {
+        return ['length'];
+      },
+    });
+    expect(() => createLoop({ gateOptions: { catalog: forged } as never })).toThrow(
+      'options.gateOptions.catalog must not be sparse',
+    );
+    expect(reads).toBe(0);
+  });
+
   it('rejects accessor gateOptions slots at construction without running getters', () => {
     let reads = 0;
     const hostile: Record<string, unknown> = {};
