@@ -90,6 +90,7 @@ function readLimits(limits: unknown): SessionLimits {
     throw new RangeError('PendingFrameQueue options keys are not readable');
   }
   const knownKeys: ReadonlyArray<keyof SessionLimits> = ['maxQueueFrames', 'maxQueueBytes', 'maxFrameBytes'];
+  const listedKeys = new Set<keyof SessionLimits>();
   for (const key of ownKeys) {
     // A typo in a limit key (maxFrames vs maxQueueFrames) must not silently keep
     // the default: the host would believe backpressure is tightened while the
@@ -99,6 +100,7 @@ function readLimits(limits: unknown): SessionLimits {
         `PendingFrameQueue options has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
       );
     }
+    listedKeys.add(key as keyof SessionLimits);
   }
   const read = (key: keyof SessionLimits): number => {
     let descriptor: PropertyDescriptor | undefined;
@@ -107,7 +109,14 @@ function readLimits(limits: unknown): SessionLimits {
     } catch {
       throw new RangeError(`session limit "${key}" is not readable`);
     }
-    if (descriptor === undefined) return DEFAULT_SESSION_LIMITS[key];
+    if (descriptor === undefined) {
+      // A stateful Proxy that lists an allowed limit key in ownKeys and then
+      // hides its descriptor must fail loud, not fall back to the default.
+      if (listedKeys.has(key)) {
+        throw new RangeError(`session limit "${key}" must be an own data property`);
+      }
+      return DEFAULT_SESSION_LIMITS[key];
+    }
     if (!('value' in descriptor)) {
       throw new RangeError(`session limit "${key}" must be an own data property`);
     }

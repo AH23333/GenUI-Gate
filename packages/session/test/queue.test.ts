@@ -85,6 +85,25 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue(hostileProxy as never)).toThrow(RangeError);
   });
 
+  it('rejects limit keys listed in ownKeys whose descriptors vanish instead of falling back to defaults', () => {
+    const vanishing = new Proxy(
+      {},
+      {
+        ownKeys: () => ['maxQueueFrames', 'maxFrameBytes'],
+        getOwnPropertyDescriptor: (_target, key) =>
+          key === 'maxFrameBytes'
+            ? { value: 64, writable: true, enumerable: true, configurable: true }
+            : undefined,
+      },
+    );
+    expect(() => new PendingFrameQueue(vanishing as never)).toThrow(
+      /session limit "maxQueueFrames" must be an own data property/,
+    );
+    const queue = new PendingFrameQueue({ maxQueueFrames: 1, maxQueueBytes: 64, maxFrameBytes: 64 });
+    queue.ingest({ a: 1 });
+    expect(queue.ingest({ b: 2 })).toMatchObject({ status: 'overflow', dropped: 1, resync: true, queueFrames: 1 });
+  });
+
   it('validates limits without coercing invalid values and rejects unsafe integers', () => {
     let reads = 0;
     const hostile: Record<PropertyKey, unknown> = {};
