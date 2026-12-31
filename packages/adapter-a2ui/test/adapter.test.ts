@@ -974,6 +974,41 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     }
   });
 
+  it('rejects a stateful nested array whose ownKeys under-reports indexes without scanning them', () => {
+    const length = 5_000;
+    const target = [1];
+    let ownKeysCalls = 0;
+    let descriptorReads = 0;
+    const stateful = new Proxy(target, {
+      ownKeys(t) {
+        ownKeysCalls += 1;
+        return ownKeysCalls === 1 ? ['0', 'length'] : ['length'];
+      },
+      getOwnPropertyDescriptor(t, key) {
+        if (ownKeysCalls === 0) return Reflect.getOwnPropertyDescriptor(t, key);
+        if (key === 'length') {
+          return { value: length, writable: true, enumerable: false, configurable: false };
+        }
+        if (typeof key === 'string' && /^\d+$/.test(key)) {
+          descriptorReads += 1;
+          return { value: 1, writable: true, enumerable: true, configurable: true };
+        }
+        return undefined;
+      },
+    });
+    const session = new A2UISession();
+    expect(() =>
+      session.apply({
+        kind: 'createSurface',
+        payload: { surfaceId: 's', dataModel: { arr: stateful as never } },
+      }),
+    ).not.toThrow();
+    const snapshot = session.snapshot();
+    expect(snapshot.issues.map((issue) => issue.code)).toEqual(['invalid-data-model', 'missing-root']);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({});
+    expect(descriptorReads).toBeLessThanOrEqual(1);
+  });
+
   it('rejects sparse applyAll message arrays before scanning index descriptors', () => {
     const length = 20_000;
     let reads = 0;

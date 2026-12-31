@@ -33,11 +33,43 @@ export const TREE_EXPANSION_BUDGET = 100_000;
 
 const PROPS_EXCLUDED = new Set(['id', 'component', 'child', 'children']);
 
+function hasDenseArrayIndexes(value: object, length: number): boolean {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(value);
+  } catch {
+    return false;
+  }
+  let indexCount = 0;
+  for (const key of keys) {
+    if (key === 'length') continue;
+    if (typeof key !== 'string') return false;
+    const index = Number(key);
+    if (
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      index >= length ||
+      String(index) !== key
+    ) {
+      return false;
+    }
+    indexCount += 1;
+  }
+  return indexCount === length;
+}
+
 function clone(value: JsonValue): JsonValue {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     const length = readOwnData(value, 'length');
-    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0) return [];
+    if (
+      typeof length !== 'number' ||
+      !Number.isSafeInteger(length) ||
+      length < 0 ||
+      !hasDenseArrayIndexes(value, length)
+    ) {
+      return [];
+    }
     const items: JsonValue[] = [];
     for (let i = 0; i < length; i++) {
       items.push(clone(readOwnData(value, String(i)) as JsonValue));
@@ -86,27 +118,7 @@ function hasOnlyArrayIndexesDeep(root: unknown): boolean {
       ) {
         return false;
       }
-      let keys: (string | symbol)[];
-      try {
-        keys = Reflect.ownKeys(current);
-      } catch {
-        return false;
-      }
-      for (const key of keys) {
-        if (key === 'length') continue;
-        if (typeof key === 'string') {
-          const index = Number(key);
-          if (
-            Number.isSafeInteger(index) &&
-            index >= 0 &&
-            index < lengthDescriptor.value &&
-            String(index) === key
-          ) {
-            continue;
-          }
-        }
-        return false;
-      }
+      if (!hasDenseArrayIndexes(current, lengthDescriptor.value)) return false;
       for (let i = 0; i < lengthDescriptor.value; i++) {
         let descriptor: PropertyDescriptor | undefined;
         try {
