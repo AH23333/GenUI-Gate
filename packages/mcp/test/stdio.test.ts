@@ -185,6 +185,46 @@ describe('serveStdio (in-process streams)', () => {
     expect(lineBytes).toBeGreaterThan(maxSpecBytes * 6 + 64 * 1024);
     expect(mcpLineByteLimitForSpecBytes(maxSpecBytes)).toBeGreaterThanOrEqual(lineBytes);
   });
+
+  it('rejects invalid or non-own maxSpecBytes before attaching stream listeners', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      expect(() =>
+        serveStdio({ ...stubDeps, maxSpecBytes: bad } as McpServerDeps, input, output),
+      ).toThrow(/positive safe integer/);
+      expect(input.listenerCount('data')).toBe(0);
+      expect(input.listenerCount('end')).toBe(0);
+    }
+
+    let getterReads = 0;
+    const { maxSpecBytes: _ignoredGetter, ...getterRest } = stubDeps;
+    const getterDeps = { ...getterRest } as McpServerDeps;
+    Object.defineProperty(getterDeps, 'maxSpecBytes', {
+      enumerable: true,
+      get() {
+        getterReads += 1;
+        return 64;
+      },
+    });
+    const getterInput = new PassThrough();
+    expect(() => serveStdio(getterDeps, getterInput, new PassThrough())).toThrow(/own data property/);
+    expect(getterReads).toBe(0);
+    expect(getterInput.listenerCount('data')).toBe(0);
+
+    const { maxSpecBytes: _ignoredInherited, ...inheritedRest } = stubDeps;
+    const inheritedDeps = Object.assign(Object.create({ maxSpecBytes: 64 }), inheritedRest) as McpServerDeps;
+    const inheritedInput = new PassThrough();
+    expect(() => serveStdio(inheritedDeps, inheritedInput, new PassThrough())).toThrow(/own data property/);
+    expect(inheritedInput.listenerCount('data')).toBe(0);
+  });
+
+  it('bounds extreme safe maxSpecBytes without overflowing the line limit', () => {
+    expect(mcpLineByteLimitForSpecBytes(Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => mcpLineByteLimitForSpecBytes(bad)).toThrow(RangeError);
+    }
+  });
 });
 
 describe('genui-audit-mcp (end-to-end via bin launcher)', () => {

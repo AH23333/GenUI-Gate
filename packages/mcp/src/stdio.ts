@@ -14,7 +14,27 @@ const MAX_SPEC_ARGUMENTS_PER_FRAME = 3;
  * the JSON-RPC envelope and smaller arguments.
  */
 export function mcpLineByteLimitForSpecBytes(maxSpecBytes: number): number {
-  return maxSpecBytes * JSON_STRING_ESCAPE_FACTOR * MAX_SPEC_ARGUMENTS_PER_FRAME + LINE_BYTE_OVERHEAD;
+  if (typeof maxSpecBytes !== 'number' || !Number.isSafeInteger(maxSpecBytes) || maxSpecBytes <= 0) {
+    throw new RangeError('mcp stdio maxSpecBytes must be a positive safe integer');
+  }
+  const limit = maxSpecBytes * JSON_STRING_ESCAPE_FACTOR * MAX_SPEC_ARGUMENTS_PER_FRAME + LINE_BYTE_OVERHEAD;
+  return limit > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : limit;
+}
+
+function readMaxLineBytes(deps: McpServerDeps): number {
+  if (deps === null || typeof deps !== 'object') {
+    throw new RangeError('mcp stdio deps.maxSpecBytes must be an own data property');
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(deps as object, 'maxSpecBytes');
+  } catch {
+    throw new RangeError('mcp stdio deps.maxSpecBytes must be an own data property');
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError('mcp stdio deps.maxSpecBytes must be an own data property');
+  }
+  return mcpLineByteLimitForSpecBytes(descriptor.value as number);
 }
 
 /**
@@ -29,7 +49,7 @@ export function serveStdio(
   input: NodeJS.ReadableStream,
   output: NodeJS.WritableStream,
 ): void {
-  const maxLineBytes = mcpLineByteLimitForSpecBytes(deps.maxSpecBytes);
+  const maxLineBytes = readMaxLineBytes(deps);
   const decoder = new StringDecoder('utf8');
   let current = '';
   let currentBytes = 0;
