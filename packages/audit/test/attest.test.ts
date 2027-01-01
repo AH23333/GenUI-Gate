@@ -707,6 +707,28 @@ describe('audit attestation bundles', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects non-plain verify options instead of silently skipping inherited policy expectations', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const policy = () => ({ entries: [], fixRequests: [] });
+    const inherited = Object.create({
+      policy,
+      policyMeta: { policyHash: 'a'.repeat(64), ruleCount: 1 },
+    }) as Record<string, unknown>;
+    inherited['publicKeyPem'] = pair.publicKeyPem;
+    inherited['rawSpec'] = PASSING_SPEC;
+    expect(() => verifyAuditBundle(bundle, inherited as never)).toThrow(/verify options must be a plain object/);
+    const hostileProto = new Proxy({}, {
+      getPrototypeOf(): never {
+        throw new Error('proto trap');
+      },
+    });
+    expect(() => verifyAuditBundle(bundle, hostileProto as never)).toThrow(/verify options must be an object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['publicKeyPem'] = pair.publicKeyPem;
+    nullProto['rawSpec'] = PASSING_SPEC;
+    expect(verifyAuditBundle(bundle, nullProto as never)).toMatchObject({ ok: true });
+  });
+
   it('rejects wrongly typed verify policyMeta fields even when no rawSpec is supplied', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     for (const badMeta of [
