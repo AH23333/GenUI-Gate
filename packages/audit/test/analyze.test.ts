@@ -315,6 +315,44 @@ describe('audit: report totals', () => {
     ).toThrow(/unknown key/);
   });
 
+  it('rejects forged verdict/rule-hit enum strings in exit-code validation', () => {
+    const passing = audit(readOfficial('basic-v1', '00_simple-text.json'));
+    const clone = (): AuditReport => JSON.parse(JSON.stringify(passing)) as AuditReport;
+
+    const unknownVerdict = clone();
+    unknownVerdict.surfaces[0]!.verdict = 'wat' as never;
+    unknownVerdict.surfaces[0]!.ruleHits = [
+      { ruleId: 'rule', severity: 'critical', action: 'block', count: 1, samples: [] },
+    ];
+    expect(() => auditExitCode(unknownVerdict)).toThrow(/verdict must be pass/);
+
+    const unknownAction = clone();
+    unknownAction.surfaces[0]!.ruleHits = [
+      { ruleId: 'rule', severity: 'critical', action: 'BLOCK' as never, count: 1, samples: [] },
+    ];
+    expect(() => auditExitCode(unknownAction)).toThrow(/action must be pass/);
+
+    const unknownSeverity = clone();
+    unknownSeverity.surfaces[0]!.ruleHits = [
+      { ruleId: 'rule', severity: 'fatal' as never, action: 'pass', count: 1, samples: [] },
+    ];
+    expect(() => auditExitCode(unknownSeverity)).toThrow(/severity must be info/);
+
+    const unknownShadowAction = clone();
+    unknownShadowAction.surfaces[0]!.ruleHits = [
+      {
+        ruleId: 'rule',
+        severity: 'warn',
+        action: 'pass',
+        shadow: true,
+        shadowAction: 'BLOCK' as never,
+        count: 1,
+        samples: [],
+      },
+    ];
+    expect(() => auditExitCode(unknownShadowAction)).toThrow(/shadowAction must be pass/);
+  });
+
   it('rejects non-string rawInput before touching its properties', () => {
     let reads = 0;
     const hostile = {

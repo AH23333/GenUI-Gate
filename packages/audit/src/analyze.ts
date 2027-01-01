@@ -389,11 +389,48 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
  *   protocol outcome, not a failure).
  * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
  */
+/**
+ * Renderers deliberately sanitize forged enum strings for display; the exit
+ * code path must still fail closed on them. An unknown verdict makes
+ * snapshotAuditReport's stronger-rule guard skip (rank lookup is undefined),
+ * and an unknown ruleHit action or severity skips the rank comparison or
+ * misreports the outcome, letting malformed reports exit 0.
+ */
+function assertKnownReportOutcomes(report: AuditReport): void {
+  for (let surfaceIndex = 0; surfaceIndex < report.surfaces.length; surfaceIndex += 1) {
+    const surface = report.surfaces[surfaceIndex]!;
+    if (!Object.hasOwn(ACTION_RANK, surface.verdict)) {
+      throw new RangeError(
+        `audit report.surfaces[${surfaceIndex}].verdict must be pass, transform, requireApproval, or block`,
+      );
+    }
+    for (let hitIndex = 0; hitIndex < surface.ruleHits.length; hitIndex += 1) {
+      const hit = surface.ruleHits[hitIndex]!;
+      if (!Object.hasOwn(SEVERITY_RANK, hit.severity)) {
+        throw new RangeError(
+          `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].severity must be info, warn, error, or critical`,
+        );
+      }
+      if (!Object.hasOwn(ACTION_RANK, hit.action)) {
+        throw new RangeError(
+          `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].action must be pass, transform, requireApproval, or block`,
+        );
+      }
+      if (hit.shadowAction !== undefined && !Object.hasOwn(ACTION_RANK, hit.shadowAction)) {
+        throw new RangeError(
+          `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].shadowAction must be pass, transform, requireApproval, or block`,
+        );
+      }
+    }
+  }
+}
+
 export function auditExitCode(report: AuditReport): 0 | 2 {
   // Validate the whole report, not just three fields: a tampered/desynced
   // report (e.g. blockedSurfaceCount 0 beside a blocked surface, or a
   // parse-error issue group with parseError false) must not yield PASS.
   const snapshot = snapshotAuditReport(report);
+  assertKnownReportOutcomes(snapshot);
   if (snapshot.parseError) return 2;
   if (snapshot.surfaceCount === 0) return 2;
   if (snapshot.blockedSurfaceCount > 0) return 2;
