@@ -391,6 +391,24 @@ describe('TxSession.commit（单笔）', () => {
     expect(spies.applyCalls).toBe(0);
   });
 
+  it('stage rejects a describe record with a listed vanished descriptor before snapshotting a smaller action', async () => {
+    const { action, spies } = makeAction({ requiresConfirmation: true });
+    const describeTarget = {
+      ...(action.describe as Record<string, unknown>),
+      hidden: 'delete-all',
+    };
+    const describe = new Proxy(describeTarget, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'hidden' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    const hostile = { ...action, describe } as TxAction;
+    const session = new TxSession();
+    expect(() => session.stage(hostile)).toThrow(RangeError);
+    expect(session.getStaged()).toBeNull();
+    expect(spies.applyCalls).toBe(0);
+  });
+
   it('确认把门：confirmation-required 落账、staged 保留，confirmed=true 后过', async () => {
     const session = new TxSession();
     const { action } = makeAction({ requiresConfirmation: true });

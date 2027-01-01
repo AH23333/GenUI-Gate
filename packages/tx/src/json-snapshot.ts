@@ -95,7 +95,8 @@ function cloneValue(value: unknown, depth: number, active: Set<object>): JsonVal
       } catch {
         throw new RangeError('value must be a JSON value');
       }
-      if (descriptor === undefined || !descriptor.enumerable) continue;
+      if (descriptor === undefined) throw new RangeError('value must be a JSON value');
+      if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) throw new RangeError('value must be a JSON value');
       entries.push({ key, value: descriptor.value });
     }

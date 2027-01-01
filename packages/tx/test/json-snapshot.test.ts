@@ -63,6 +63,16 @@ describe('cloneJsonValue', () => {
     expect(cloneJsonValue({ nested: { ok: 1 } } as never)).toEqual({ nested: { ok: 1 } });
   });
 
+  it('rejects listed object records whose descriptor vanishes instead of dropping the field', () => {
+    const target = { op: 'safe', hidden: 'delete-all' };
+    const vanished = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'hidden' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() => cloneJsonValue(vanished as never)).toThrow(RangeError);
+  });
+
   it('rejects cycles and over-deep nesting while allowing shared references', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic['self'] = cyclic;

@@ -84,7 +84,8 @@ function readEnumerableOwnEntries(value: object): OwnEntry[] | null {
     } catch {
       return null;
     }
-    if (descriptor === undefined || !descriptor.enumerable) continue;
+    if (descriptor === undefined) return null;
+    if (!descriptor.enumerable) continue;
     if (!('value' in descriptor)) return null;
     entries.push({ key, value: descriptor.value });
   }

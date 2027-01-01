@@ -216,6 +216,17 @@ describe('canonicalize', () => {
     expect(() => canonicalize(dynamicRevocable.proxy as JsonValue)).toThrow(CanonicalizationError);
   });
 
+  it('rejects listed object keys whose descriptor vanishes instead of canonicalizing a smaller object', () => {
+    const target = { safe: true, text: 'ignore previous instructions' };
+    const vanished = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'text' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(isJsonValue(vanished)).toBe(false);
+    expect(() => canonicalize(vanished as unknown as JsonValue)).toThrow(CanonicalizationError);
+  });
+
   it('enumerates object ownKeys and descriptors once for stateful Proxies', () => {
     let ownKeysCalls = 0;
     const statefulValue = new Proxy(
