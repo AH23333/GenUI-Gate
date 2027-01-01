@@ -741,4 +741,45 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(runCorpusCli(boundIo, ROOTS, PATHS, VERSION, ['--help'])).toBe(0);
     expect(out.join('')).toContain('Usage: pnpm corpus');
   });
+
+  it('rejects a listed optional io method whose descriptor disappears after ownKeys', () => {
+    const t = makeIo();
+    const target = { ...t.io };
+    const proxy = new Proxy(target, {
+      ownKeys(object) {
+        return Reflect.ownKeys(object);
+      },
+      getOwnPropertyDescriptor(object, key) {
+        if (key === 'writeExclusive') return undefined;
+        return Reflect.getOwnPropertyDescriptor(object, key);
+      },
+    });
+    expect(() => runCorpusCli(proxy, ROOTS, PATHS, VERSION, ['--version'])).toThrow(
+      /corpus: io\.writeExclusive must be an own data function/,
+    );
+    expect(() =>
+      runCorpusCli(proxy, ROOTS, PATHS, VERSION, [
+        'capture',
+        'raw.json',
+        '--name',
+        'Demo',
+        '--license',
+        'MIT',
+      ]),
+    ).toThrow(/corpus: io\.writeExclusive must be an own data function/);
+    const unreadableKeys = new Proxy(target, {
+      ownKeys() {
+        throw new Error('boom');
+      },
+    });
+    expect(() => runCorpusCli(unreadableKeys, ROOTS, PATHS, VERSION, ['--version'])).toThrow(
+      /corpus: io must be an object with own data methods/,
+    );
+    const symbolOnly = legacyCliIo(t.io);
+    Object.defineProperty(symbolOnly, Symbol('ignored'), {
+      value: () => undefined,
+      enumerable: true,
+    });
+    expect(runCorpusCli(symbolOnly, ROOTS, PATHS, VERSION, ['--version'])).toBe(0);
+  });
 });

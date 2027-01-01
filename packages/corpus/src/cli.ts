@@ -132,6 +132,20 @@ function snapshotCliArgv(args: string[]): string[] {
   return snapshot;
 }
 
+function snapshotCliIoKeys(io: CliIo): ReadonlySet<string> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(io as object);
+  } catch {
+    throw new RangeError('corpus: io must be an object with own data methods');
+  }
+  const listed = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listed.add(key);
+  }
+  return listed;
+}
+
 function snapshotCliIo(io: CliIo): CliIo {
   if (io === null || typeof io !== 'object') {
     throw new RangeError('corpus: io must be an object with own data methods');
@@ -145,6 +159,7 @@ function snapshotCliIo(io: CliIo): CliIo {
   if (isArrayIo) {
     throw new RangeError('corpus: io must be an object with own data methods');
   }
+  const listedIoKeys = snapshotCliIoKeys(io);
   const readMethod = (key: keyof CliIo): ((...args: unknown[]) => unknown) => {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -164,7 +179,11 @@ function snapshotCliIo(io: CliIo): CliIo {
   let writeExclusive: ((...args: unknown[]) => unknown) | undefined;
   try {
     const descriptor = Object.getOwnPropertyDescriptor(io as object, 'writeExclusive');
-    if (descriptor !== undefined) {
+    if (descriptor === undefined) {
+      if (listedIoKeys.has('writeExclusive')) {
+        throw new RangeError('corpus: io.writeExclusive must be an own data function');
+      }
+    } else {
       if (!('value' in descriptor) || typeof descriptor.value !== 'function') {
         throw new RangeError('corpus: io.writeExclusive must be an own data function');
       }
