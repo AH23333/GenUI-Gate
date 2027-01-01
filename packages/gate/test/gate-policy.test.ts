@@ -934,6 +934,42 @@ describe('hostile policy evaluation results', () => {
     expect(legalShadow.trace[0]).toMatchObject({ shadowAction: 'block', severity: 'error', action: 'pass' });
   });
 
+  it('rejects optional policy trace fields whose descriptor vanishes instead of dropping shadowAction and evidence', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const cases: Array<{ field: 'shadowAction' | 'before' | 'after'; target: Record<string, unknown> }> = [
+      {
+        field: 'shadowAction',
+        target: { ...validEntry, severity: 'error', action: 'pass', shadowAction: 'block' },
+      },
+      { field: 'before', target: { ...validEntry, before: 'old', after: 'new' } },
+      { field: 'after', target: { ...validEntry, before: 'old', after: 'new' } },
+    ];
+    for (const { field, target } of cases) {
+      const vanished = new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === field ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+      const result = gate(tree(), {
+        policy: () => ({ entries: [vanished as never], fixRequests: [] }),
+      });
+      expect(result.verdict, field).toBe('block');
+      expect(result.trace).toHaveLength(1);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'policy.unreadable-result',
+        severity: 'critical',
+        action: 'block',
+      });
+      expect((vanished as Record<string, unknown>)[field], field).toBe(target[field]);
+    }
+  });
+
   it('rejects unknown keys and array records in policy evaluation results', () => {
     const validEntry = {
       ruleId: 'policy.test',

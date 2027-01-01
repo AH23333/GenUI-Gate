@@ -288,12 +288,14 @@ function cloneOwnRecord(
   } catch {
     return { ok: false, detail: `${label} is not readable` };
   }
+  const listedKeys = new Set<string>();
   for (const key of recordKeys) {
     // A misspelled optional field (shadowActoin) must not silently disappear
     // from the policy evaluation that the gate reports and replays.
     if (typeof key !== 'string' || (!requiredKeys.includes(key) && !optionalKeys.includes(key))) {
       return { ok: false, detail: `${label} has unknown key "${String(key)}"` };
     }
+    listedKeys.add(key);
   }
   const copy: Record<string, unknown> = {};
   for (const key of requiredKeys) {
@@ -305,7 +307,7 @@ function cloneOwnRecord(
   }
   for (const key of optionalKeys) {
     const read = readOwnField(raw, key);
-    if (!read.ok) {
+    if (!read.ok || (!read.present && listedKeys.has(key))) {
       return { ok: false, detail: `${label}.${key} must be an own data property` };
     }
     if (read.present) copy[key] = read.value;
