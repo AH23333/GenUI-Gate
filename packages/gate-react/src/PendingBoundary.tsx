@@ -21,6 +21,20 @@ function swallow(event: SyntheticEvent): void {
  *   focus 落入 pending 子树时同步 blur，`document.activeElement` 不停留在 pending 子树；
  * - e2e 判定（v2 §5.2.3）：pending 期间 activeElement 不进入 pending 子树、零事件派发。
  */
+function snapshotPendingPropKeys(props: object): ReadonlySet<string> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(props);
+  } catch {
+    throw new RangeError('pending-boundary: props must be an object with own data properties');
+  }
+  const listedKeys = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listedKeys.add(key);
+  }
+  return listedKeys;
+}
+
 function snapshotPendingProps(props: PendingBoundaryProps): { children: ReactNode; badge: string } {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('pending-boundary: props must be an object with own data properties');
@@ -34,25 +48,34 @@ function snapshotPendingProps(props: PendingBoundaryProps): { children: ReactNod
   if (isArray) {
     throw new RangeError('pending-boundary: props must be an object with own data properties');
   }
-  const readProp = (key: string): unknown => {
+  const listedKeys = snapshotPendingPropKeys(props);
+  const readProp = (key: string, required: boolean): unknown => {
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(props, key);
     } catch {
       throw new RangeError(`pending-boundary: props.${key} must be an own data property`);
     }
-    if (descriptor === undefined) return undefined;
+    if (descriptor === undefined) {
+      // A stateful Proxy that lists a prop in ownKeys and then hides its
+      // descriptor must fail loud instead of rendering empty children or
+      // silently falling back to the default badge text.
+      if (required || listedKeys.has(key)) {
+        throw new RangeError(`pending-boundary: props.${key} must be an own data property`);
+      }
+      return undefined;
+    }
     if (!('value' in descriptor)) {
       throw new RangeError(`pending-boundary: props.${key} must be an own data property`);
     }
     return descriptor.value;
   };
-  const badge = readProp('badge');
+  const badge = readProp('badge', false);
   if (badge !== undefined && typeof badge !== 'string') {
     throw new RangeError('pending-boundary: props.badge must be an own data string');
   }
   return {
-    children: readProp('children') as ReactNode,
+    children: readProp('children', true) as ReactNode,
     badge: badge === undefined ? 'Pending review' : badge,
   };
 }

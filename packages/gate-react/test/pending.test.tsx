@@ -262,6 +262,24 @@ describe('pending 渲染态（v2 §5.2）', () => {
     });
     fc.assert(prop, { numRuns: 100 });
   }, 30_000);
+  it('rejects listed props whose descriptors disappear after ownKeys', () => {
+    const hideDescriptor = <T extends object>(target: T, hiddenKey: string): T =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === hiddenKey ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+    expect(() =>
+      PendingBoundary(hideDescriptor({ children: null, badge: '待审' }, 'badge') as never),
+    ).toThrow(/pending-boundary: props\.badge must be an own data property/);
+    expect(() =>
+      PendingBoundary(hideDescriptor({ children: null, badge: '待审' }, 'children') as never),
+    ).toThrow(/pending-boundary: props\.children must be an own data property/);
+    expect(() => PendingBoundary({ badge: '待审' } as never)).toThrow(
+      /pending-boundary: props\.children must be an own data property/,
+    );
+  });
+
   it('reads props via own data descriptors without running getters', () => {
     let reads = 0;
     const badgeGetter: Record<string, unknown> = { children: null };

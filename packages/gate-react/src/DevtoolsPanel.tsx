@@ -301,10 +301,25 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
   }
 }
 
+function snapshotPanelPropKeys(props: unknown): ReadonlySet<string> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(props as object);
+  } catch {
+    throw new RangeError('devtools props must be an object with own data properties');
+  }
+  const listedKeys = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listedKeys.add(key);
+  }
+  return listedKeys;
+}
+
 function readOwnField(
   target: unknown,
   key: string,
   label: string,
+  listedKeys: ReadonlySet<string>,
 ): { present: true; value: unknown } | { present: false } {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -312,7 +327,15 @@ function readOwnField(
   } catch {
     throw new RangeError(`${label}.${key} must be an own data property`);
   }
-  if (descriptor === undefined) return { present: false };
+  if (descriptor === undefined) {
+    // A stateful Proxy that lists an optional prop in ownKeys and then hides
+    // its descriptor must fail loud rather than dropping the surface line or
+    // silently rendering every event past eventLimit.
+    if (listedKeys.has(key)) {
+      throw new RangeError(`${label}.${key} must be an own data property`);
+    }
+    return { present: false };
+  }
   if (!('value' in descriptor)) throw new RangeError(`${label}.${key} must be an own data property`);
   return { present: true, value: descriptor.value };
 }
@@ -447,6 +470,7 @@ interface SnapshotPanelProps {
 }
 
 function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
+  const listedKeys = snapshotPanelPropKeys(props);
   const rawSnapshot = readOwnDataField(props, 'snapshot', 'devtools props');
   if (rawSnapshot === null || typeof rawSnapshot !== 'object') {
     throw new RangeError('devtools props.snapshot must be an object');
@@ -473,12 +497,12 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   const eventLog = eventLogValue as readonly EventLogEntry[];
   const global = globalValue as ZoneReport;
   const zones = zonesValue as readonly ZoneReport[];
-  const rawSurface = readOwnField(props, 'surface', 'devtools props');
+  const rawSurface = readOwnField(props, 'surface', 'devtools props', listedKeys);
   let surface: SnapshotSurface | null = null;
   if (rawSurface.present && rawSurface.value !== undefined && rawSurface.value !== null) {
     surface = snapshotSurface(rawSurface.value);
   }
-  const rawLimit = readOwnField(props, 'eventLimit', 'devtools props');
+  const rawLimit = readOwnField(props, 'eventLimit', 'devtools props', listedKeys);
   let eventLimit: number | undefined;
   if (rawLimit.present && rawLimit.value !== undefined) {
     if (typeof rawLimit.value !== 'number') throw new RangeError('devtools props.eventLimit must be a number');

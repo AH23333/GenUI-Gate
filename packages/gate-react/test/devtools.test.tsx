@@ -203,6 +203,24 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       return html;
     }
   });
+  it('rejects listed optional props whose descriptors disappear after ownKeys', () => {
+    const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot();
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const hideDescriptor = <T extends object>(target: T, hiddenKey: string): T =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === hiddenKey ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+    expect(() =>
+      call(hideDescriptor({ snapshot: snap, surface: SURFACE, eventLimit: 1 }, 'surface') as unknown as Record<string, unknown>),
+    ).toThrow(/devtools props\.surface must be an own data property/);
+    expect(() =>
+      call(hideDescriptor({ snapshot: snap, surface: SURFACE, eventLimit: 1 }, 'eventLimit') as unknown as Record<string, unknown>),
+    ).toThrow(/devtools props\.eventLimit must be an own data property/);
+  });
+
   it('reads props, snapshot, zones, events and surface via own data descriptors without running getters', () => {
     const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot();
     let reads = 0;
