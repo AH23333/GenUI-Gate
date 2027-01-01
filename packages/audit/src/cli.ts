@@ -273,11 +273,13 @@ function findCliMethod(
   target: unknown,
   key: string,
   label: string,
+  listedOwnKeys: ReadonlySet<string>,
 ): { present: false } | { present: true; fn: (...args: unknown[]) => unknown } {
   if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
     throw new RangeError(`${label}.${key} must be a method`);
   }
   let current: object | null = target as object;
+  let isOwnLevel = true;
   while (current !== null) {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -285,7 +287,14 @@ function findCliMethod(
     } catch {
       throw new RangeError(`${label}.${key} must be a readable method`);
     }
-    if (descriptor !== undefined) {
+    if (descriptor === undefined) {
+      // A stateful Proxy that lists a method in ownKeys and then hides its
+      // descriptor must fail loud instead of falling back to a prototype
+      // method (or treating optional writeExclusive/exists/remove as absent).
+      if (isOwnLevel && listedOwnKeys.has(key)) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+    } else {
       if (!('value' in descriptor)) throw new RangeError(`${label}.${key} must be a data method`);
       if (descriptor.value === undefined) return { present: false };
       if (typeof descriptor.value !== 'function') {
@@ -298,24 +307,40 @@ function findCliMethod(
     } catch {
       throw new RangeError(`${label}.${key} must be a readable method`);
     }
+    isOwnLevel = false;
   }
   return { present: false };
 }
 
+function snapshotCliIoKeys(io: unknown): ReadonlySet<string> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(io as object);
+  } catch {
+    throw new RangeError('cli io must be an object with readable own keys');
+  }
+  const listedKeys = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listedKeys.add(key);
+  }
+  return listedKeys;
+}
+
 function snapshotCliIo(io: CliIo): CliIo {
+  const listedOwnKeys = snapshotCliIoKeys(io);
   const requireMethod = (key: string): ((...args: unknown[]) => unknown) => {
-    const found = findCliMethod(io, key, 'cli io');
+    const found = findCliMethod(io, key, 'cli io', listedOwnKeys);
     if (!found.present) throw new RangeError(`cli io.${key} must be a method`);
     return found.fn;
   };
   const sizeFn = requireMethod('size');
   const readFn = requireMethod('read');
   const writeFn = requireMethod('write');
-  const writeExclusive = findCliMethod(io, 'writeExclusive', 'cli io');
+  const writeExclusive = findCliMethod(io, 'writeExclusive', 'cli io', listedOwnKeys);
   const stdoutFn = requireMethod('stdout');
   const stderrFn = requireMethod('stderr');
-  const exists = findCliMethod(io, 'exists', 'cli io');
-  const remove = findCliMethod(io, 'remove', 'cli io');
+  const exists = findCliMethod(io, 'exists', 'cli io', listedOwnKeys);
+  const remove = findCliMethod(io, 'remove', 'cli io', listedOwnKeys);
   return {
     size: (path: string) => sizeFn.call(io, path) as number,
     read: (path: string) => readFn.call(io, path) as string,

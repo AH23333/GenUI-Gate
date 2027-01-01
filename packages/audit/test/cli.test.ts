@@ -1372,6 +1372,37 @@ describe('audit CLI descriptor boundaries', () => {
     expect(io.out).toEqual([]);
   });
 
+  it('rejects listed optional io methods whose descriptors disappear after ownKeys', () => {
+    const io: CliIo = {
+      size: () => 0,
+      read: () => '',
+      write: () => {},
+      stdout: () => {},
+      stderr: () => {},
+      exists: () => false,
+      remove: () => {},
+      writeExclusive: () => {},
+    };
+    for (const key of ['exists', 'remove', 'writeExclusive'] as const) {
+      const hidden = new Proxy(io, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, prop) =>
+          prop === key ? undefined : Reflect.getOwnPropertyDescriptor(value, prop),
+      });
+      expect(() => runCli(['--version'], hidden, 'v-test')).toThrow(
+        new RegExp(`cli io\\.${key} must be an own data property`),
+      );
+    }
+    const throwingKeys = new Proxy(io, {
+      ownKeys() {
+        throw new Error('hostile keys');
+      },
+    });
+    expect(() => runCli(['--version'], throwingKeys, 'v-test')).toThrow(RangeError);
+    const withSymbol = { ...io, [Symbol('meta')]: true } as CliIo;
+    expect(runCli(['--version'], withSymbol, 'v-test')).toBe(0);
+  });
+
   it('reads argv and io methods via descriptors without running getters', () => {
     const io = new RecordingIo();
     let reads = 0;
