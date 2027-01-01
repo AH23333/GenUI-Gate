@@ -364,6 +364,9 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
     if (copy.action !== 'pass') {
       throw new RangeError(`${label}.shadowAction is only valid on pass entries`);
     }
+    if (!isValidVerdictCombo(copy.severity as Severity, copy.shadowAction as VerdictAction)) {
+      throw new RangeError(`${label}.severity/shadowAction combination is not legal`);
+    }
   } else if (!isValidVerdictCombo(copy.severity as Severity, copy.action as VerdictAction)) {
     throw new RangeError(`${label}.severity/action combination is not legal`);
   }

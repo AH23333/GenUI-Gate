@@ -156,6 +156,40 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(trace).toHaveLength(5);
   });
 
+  it('rejects shadow trace entries with illegal severity/shadowAction pairs (KAN-469)', () => {
+    const badEntries: unknown[] = [
+      { ruleId: 'r', severity: 'info', action: 'pass', shadowAction: 'block', nodePath: '<root>', message: 'm' },
+      { ruleId: 'r', severity: 'info', action: 'pass', shadowAction: 'transform', nodePath: '<root>', message: 'm' },
+      { ruleId: 'r', severity: 'warn', action: 'pass', shadowAction: 'block', nodePath: '<root>', message: 'm' },
+      { ruleId: 'r', severity: 'critical', action: 'pass', shadowAction: 'pass', nodePath: '<root>', message: 'm' },
+    ];
+    for (const entry of badEntries) {
+      const { session, events } = newSession();
+      expect(() => session.stage('z', mkGate(T1, 'pass', [entry as never]))).toThrow(
+        /severity\/shadowAction combination is not legal/,
+      );
+      expect(session.getZones()).toEqual([]);
+      expect(session.getStaged('z')).toBeNull();
+      expect(events).toEqual([]);
+    }
+    const legal = {
+      ruleId: 'r',
+      severity: 'error',
+      action: 'pass',
+      shadowAction: 'block',
+      nodePath: '<root>',
+      message: 'm',
+    } as unknown as TraceEntry;
+    const result = new ProposalSession().stage('z', mkGate(T1, 'pass', [legal]));
+    expect(result.status).toBe('staged');
+    expect(result.proposal!.trace[0]).toMatchObject({
+      ruleId: 'r',
+      severity: 'error',
+      action: 'pass',
+      shadowAction: 'block',
+    });
+  });
+
   it('gate block verdict → denied-blocked, nothing staged, seq not consumed', () => {
     const { session, events } = newSession();
     const denied = session.stage('z', mkGate(T1, 'block'), {});

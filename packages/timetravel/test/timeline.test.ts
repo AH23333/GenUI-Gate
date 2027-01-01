@@ -476,7 +476,7 @@ describe('buildTimeline', () => {
     const session = new ProposalSession();
     const trace: GateResult['trace'] = [
       { ruleId: 'r-hit', severity: 'error', action: 'block', nodePath: '<root>', message: 'hit' },
-      { ruleId: 'r-shadow', severity: 'warn', action: 'pass', nodePath: '<root>', message: 'shadow', shadowAction: 'block' },
+      { ruleId: 'r-shadow', severity: 'error', action: 'pass', nodePath: '<root>', message: 'shadow', shadowAction: 'block' },
       { ruleId: 'arbitration.user', severity: 'info', action: 'pass', nodePath: '<root>', message: 'arb' },
     ];
     session.stage(ZONE, mkGate(T1, 'pass', trace));
