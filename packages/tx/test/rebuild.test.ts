@@ -736,6 +736,30 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'txId "t1" was already used',
     },
     {
+      name: 'stage-denied 缺 reason',
+      build: (ledger) =>
+        ledger.append('stage-denied', { txId: 't1', unitType: 'single', actionKind: 'a' }),
+      message: 'reason must be one of "locked", "validation", "ledger-depth"',
+    },
+    {
+      name: 'stage-denied reason 伪造',
+      build: (ledger) =>
+        ledger.append('stage-denied', { txId: 't1', reason: 'host-denied', unitType: 'single', actionKind: 'a' }),
+      message: 'reason must be one of "locked", "validation", "ledger-depth"',
+    },
+    {
+      name: 'stage-denied reason 非字符串',
+      build: (ledger) =>
+        ledger.append('stage-denied', { txId: 't1', reason: 5, unitType: 'single', actionKind: 'a' }),
+      message: 'reason must be one of "locked", "validation", "ledger-depth"',
+    },
+    {
+      name: 'stage-denied unitType 非法',
+      build: (ledger) =>
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'mega', actionKind: 'a' }),
+      message: "unitType must be 'single' or 'batch'",
+    },
+    {
       name: 'stage 缺 describe',
       build: (ledger) =>
         ledger.append('stage', { txId: 't1', unitType: 'single', actionKind: 'a', requiresConfirmation: false }),

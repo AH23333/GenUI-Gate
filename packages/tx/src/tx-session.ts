@@ -724,6 +724,20 @@ export class TxSession {
         }
         case 'stage-denied': {
           startTx(payload, seq);
+          if (
+            payload.reason !== 'locked' &&
+            payload.reason !== 'validation' &&
+            payload.reason !== 'ledger-depth'
+          ) {
+            throw new RangeError(
+              `ledger entry ${seq} (stage-denied): reason must be one of "locked", "validation", "ledger-depth"`,
+            );
+          }
+          if (payload.unitType !== 'single' && payload.unitType !== 'batch') {
+            throw new RangeError(
+              `ledger entry ${seq} (stage-denied): unitType must be 'single' or 'batch'`,
+            );
+          }
           break;
         }
         case 'stage-aborted': {
