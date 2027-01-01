@@ -1134,6 +1134,7 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
       violations.push(unreadableNodeTrace(path, 'unreadable slot names'));
       continue;
     }
+    const slotChildGroups: Frame[][] = [];
     for (const slotName of slotNames) {
       if (typeof slotName !== 'string') {
         violations.push(
@@ -1180,6 +1181,7 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
         violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children must not be sparse'));
         continue;
       }
+      const slotFrames: Frame[] = [];
       for (let i = lengthRead.value - 1; i >= 0; i--) {
         const childPath = `${path}/slots.${slotName}[${i}]`;
         const childRead = readOwnField(children as object, String(i));
@@ -1187,8 +1189,12 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
           violations.push(unreadableNodeTrace(childPath, 'unreadable child descriptor'));
           break;
         }
-        stack.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
+        slotFrames.push({ kind: 'enter', node: childRead.value as IRNode, path: childPath });
       }
+      slotChildGroups.push(slotFrames);
+    }
+    for (let groupIndex = slotChildGroups.length - 1; groupIndex >= 0; groupIndex--) {
+      for (const childFrame of slotChildGroups[groupIndex]!) stack.push(childFrame);
     }
   }
 

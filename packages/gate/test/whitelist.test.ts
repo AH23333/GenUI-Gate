@@ -24,6 +24,23 @@ describe('checkWhitelist', () => {
     expect(checkWhitelist(ir, catalog)).toEqual([]);
   });
 
+  it('walks multiple slots and children in document order for deterministic whitelist trace', () => {
+    const ir: IRNode = {
+      id: 'root',
+      type: 'Row',
+      props: {},
+      slots: {
+        alpha: [leaf('a0', 'UnknownA0'), leaf('a1', 'UnknownA1')],
+        beta: [leaf('b0', 'UnknownB0')],
+      },
+    };
+    expect(checkWhitelist(ir, catalog).map((entry) => entry.nodePath)).toEqual([
+      '<root>/slots.alpha[0]',
+      '<root>/slots.alpha[1]',
+      '<root>/slots.beta[0]',
+    ]);
+  });
+
   it('resolves a component whose type and catalog entry are an own "__proto__" key', () => {
     // Own "__proto__" keys come from JSON.parse (object literals set the prototype).
     const hostileCatalog = JSON.parse(

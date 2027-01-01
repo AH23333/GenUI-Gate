@@ -1207,6 +1207,26 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     expect(result.trace[3]).toMatchObject({ ruleId: 'whitelist.unknown-component', severity: 'critical' });
   });
 
+  it('walks multiple slots and children in document order for schema trace', () => {
+    const ir: IRNode = {
+      id: 'root',
+      type: 'Row',
+      props: { gap: 8 },
+      slots: {
+        alpha: [
+          leaf('a0', 'Text', { content: '123456789' }),
+          leaf('a1', 'Text', {}),
+        ],
+        beta: [leaf('b0', 'Text', { content: '123456789' })],
+      },
+    };
+    expect(checkSchema(ir, catalog).map((entry) => entry.nodePath)).toEqual([
+      '<root>/slots.alpha[0].props.content',
+      '<root>/slots.alpha[1].props.content',
+      '<root>/slots.beta[0].props.content',
+    ]);
+  });
+
   it('blocks prototype-chain component types through the whitelist instead of crashing the schema stage', () => {
     // hostile spec: node.type 命中 Object 原型键——修复前 checkSchema 先于 checkWhitelist
     // 在 catalog[type] 原型链取值上崩溃，绕过 whitelist 的 critical+block 语义
