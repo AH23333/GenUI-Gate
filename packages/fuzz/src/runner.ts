@@ -222,13 +222,14 @@ function snapshotTarget(target: FuzzTarget): SnapshotTarget {
 
 const RUN_OPTION_KEYS = ['seed', 'iterations', 'timeBudgetMs', 'corpusTexts', 'artifactDir'];
 
-function assertKnownRunOptionKeys(options: unknown): void {
+function assertKnownRunOptionKeys(options: unknown): ReadonlySet<string> {
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(options as object);
   } catch {
     throw new RangeError('fuzz options keys are not readable');
   }
+  const listedKeys = new Set<string>();
   for (const key of keys) {
     // A misspelled option key ("corpusText", "artifactDirectory") used to be
     // ignored: the corpus was never consulted and finding artifacts were never
@@ -236,12 +237,30 @@ function assertKnownRunOptionKeys(options: unknown): void {
     if (typeof key !== 'string' || !RUN_OPTION_KEYS.includes(key)) {
       throw new RangeError(`fuzz options has unknown key "${String(key)}" (known: ${RUN_OPTION_KEYS.join(', ')})`);
     }
+    listedKeys.add(key);
   }
+  return listedKeys;
+}
+
+function readListedField(
+  target: object,
+  key: string,
+  label: string,
+  listedKeys: ReadonlySet<string>,
+): OwnField {
+  const field = readOwnField(target, key, label);
+  // A stateful Proxy that lists an optional option in ownKeys and then hides
+  // its descriptor must fail loud instead of silently dropping the corpus or
+  // the artifact directory.
+  if (!field.present && listedKeys.has(key)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return field;
 }
 
 function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
   assertRecordObject(options, 'fuzz options');
-  assertKnownRunOptionKeys(options);
+  const listedKeys = assertKnownRunOptionKeys(options);
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
   const iterations = readRequiredField(options, 'iterations', 'fuzz options');
@@ -262,12 +281,12 @@ function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
   ) {
     throw new RangeError('fuzz options.timeBudgetMs must be a positive safe integer (milliseconds)');
   }
-  const corpusField = readOwnField(options, 'corpusTexts', 'fuzz options');
+  const corpusField = readListedField(options, 'corpusTexts', 'fuzz options', listedKeys);
   const corpusTexts =
     corpusField.present && corpusField.value !== undefined
       ? snapshotStringArray(corpusField.value, 'fuzz options.corpusTexts')
       : undefined;
-  const artifactField = readOwnField(options, 'artifactDir', 'fuzz options');
+  const artifactField = readListedField(options, 'artifactDir', 'fuzz options', listedKeys);
   let artifactDir: string | undefined;
   if (artifactField.present && artifactField.value !== undefined) {
     if (typeof artifactField.value !== 'string') {
@@ -286,10 +305,10 @@ function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
 
 function snapshotDerivationOptions(options: RunOptions): Pick<SnapshotRunOptions, 'seed' | 'corpusTexts'> {
   assertRecordObject(options, 'fuzz options');
-  assertKnownRunOptionKeys(options);
+  const listedKeys = assertKnownRunOptionKeys(options);
   const seed = readRequiredField(options, 'seed', 'fuzz options');
   if (typeof seed !== 'string') throw new RangeError('fuzz options.seed must be a string');
-  const corpusField = readOwnField(options, 'corpusTexts', 'fuzz options');
+  const corpusField = readListedField(options, 'corpusTexts', 'fuzz options', listedKeys);
   const corpusTexts =
     corpusField.present && corpusField.value !== undefined
       ? snapshotStringArray(corpusField.value, 'fuzz options.corpusTexts')

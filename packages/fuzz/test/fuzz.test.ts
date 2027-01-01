@@ -638,6 +638,41 @@ describe('fuzz harness descriptor boundaries', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects listed optional run options whose descriptors disappear', () => {
+    const passive: FuzzTarget = {
+      name: 'vanished-options-canary',
+      description: 'accepts everything',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const baseOptions: RunOptions = { seed: 'vanished', iterations: 1, timeBudgetMs: 60_000 };
+    const hide = <T extends object>(target: T, hidden: string): T =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === hidden ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+
+    for (const field of ['corpusTexts', 'artifactDir'] as const) {
+      const target = {
+        ...baseOptions,
+        ...(field === 'corpusTexts' ? { corpusTexts: ['seed'] } : { artifactDir: '/tmp/unused' }),
+      };
+      const hiddenOptions = hide(target, field);
+      expect(() => runFuzzTarget(passive, hiddenOptions)).toThrow(
+        new RegExp(`fuzz options\\.${field} must be an own data property`),
+      );
+      expect((hiddenOptions as Record<string, unknown>)[field]).toBe(
+        (target as Record<string, unknown>)[field],
+      );
+    }
+    const hiddenCorpus = hide({ ...baseOptions, corpusTexts: ['seed'] }, 'corpusTexts');
+    expect(() => makeIterationInput(passive, hiddenCorpus, 0)).toThrow(
+      /fuzz options\.corpusTexts must be an own data property/,
+    );
+  });
+
   it('rejects non-enumerable unknown run option keys', () => {
     const passive: FuzzTarget = {
       name: 'hidden-keys-canary',
