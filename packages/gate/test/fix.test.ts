@@ -319,6 +319,44 @@ describe('applyFixes', () => {
     expect(result.trace[0]?.message).toContain('fixer "ensureLabel" not applicable');
   });
 
+  it('re-checks the fixer input snapshot against the remaining maxDepth budget after a stateful slots proxy changes views', () => {
+    const leaf = makeNode('leaf', 'Text', { text: 'x' }, {});
+    const child = makeNode('child', 'Row', {}, { content: [leaf] });
+    let slotsReads = 0;
+    const delayedSlots = new Proxy({ content: [child] }, {
+      ownKeys(target) {
+        slotsReads += 1;
+        return slotsReads === 1 ? [] : Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const target = {
+      id: 'target',
+      type: 'Row',
+      props: {},
+      slots: delayedSlots,
+    } as unknown as IRNode;
+    const input = makeNode('r', 'Row', {}, { default: [target] });
+    let fixerCalls = 0;
+    const result = applyFixes(
+      input,
+      [request({ nodePath: '<root>/slots.default[0]' })],
+      {
+        ensureLabel: (node) => {
+          fixerCalls += 1;
+          return ensureLabel(node);
+        },
+      },
+      { maxDepth: 3, maxNodes: 100, maxChildrenPerNode: 10, maxPropBytes: 1000 },
+    );
+    expect(fixerCalls).toBe(0);
+    expect(result.applied).toBe(0);
+    expect(result.ir).toBe(input);
+    expect(result.trace[0]?.message).toContain('fixer "ensureLabel" not applicable');
+  });
+
   it('degrades to error+block for an unknown fixer without touching the tree', () => {
     const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'nope' })], FIXERS);
     expect(result.applied).toBe(0);

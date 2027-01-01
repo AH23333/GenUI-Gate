@@ -349,7 +349,14 @@ function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): 
   return out as unknown as IRNode;
 }
 
-function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer, limits: Limits): Applied | null {
+function applyAtPath(
+  node: IRNode,
+  segments: PathSegment[],
+  fixer: Fixer,
+  limits: Limits,
+  enforceSubtreeDepth: boolean,
+  pathDepth = 0,
+): Applied | null {
   if (segments.length === 0) {
     let rawResult: unknown;
     try {
@@ -358,10 +365,15 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer, limits
       // The clone is a single isolated snapshot of the target node. Re-check it
       // against the same limits so a stateful Proxy cannot pass the global
       // preflight with one view and hand a different oversized/invalid view to
-      // the fixer. The subtree sits `segments.length` levels below the root.
+      // the fixer. When the root input satisfies maxDepth, the subtree sits
+      // pathDepth levels below the root and only the remaining depth budget
+      // applies; legacy direct calls on already-too-deep inputs keep the full
+      // subtree budget so paths within the recursion guard stay addressable.
       const subtreeLimits: Limits = {
         ...limits,
-        maxDepth: Math.max(0, limits.maxDepth - segments.length),
+        maxDepth: enforceSubtreeDepth
+          ? Math.max(1, limits.maxDepth - pathDepth)
+          : limits.maxDepth,
       };
       if (checkLimits(fixerInput as IRNode, subtreeLimits).length > 0) return null;
       rawResult = fixer(fixerInput as IRNode);
@@ -400,7 +412,14 @@ function applyAtPath(node: IRNode, segments: PathSegment[], fixer: Fixer, limits
   if (seg.index >= lengthRead.value) return null;
   const childRead = readOwnField(children as object, String(seg.index));
   if (!childRead.ok || !childRead.present) return null;
-  const appliedNode = applyAtPath(childRead.value as IRNode, segments.slice(1), fixer, limits);
+  const appliedNode = applyAtPath(
+    childRead.value as IRNode,
+    segments.slice(1),
+    fixer,
+    limits,
+    enforceSubtreeDepth,
+    pathDepth + 1,
+  );
   if (appliedNode === null) return null;
   const copied = copyDataArray(children as object, lengthRead.value);
   if (copied === null) return null;
@@ -559,8 +578,10 @@ export function applyFixes(
   // structural and prop-size limits before cloning so a policy mutation or a
   // direct applyFixes call cannot make a sparse hostile array an unbounded walk.
   const resolvedLimits = snapshotLimits(limits);
-  const inputLimitTrace = checkLimits(root, resolvedLimits).filter((entry) => FIXER_INPUT_STOP_RULES.has(entry.ruleId));
+  const inputLimits = checkLimits(root, resolvedLimits);
+  const inputLimitTrace = inputLimits.filter((entry) => FIXER_INPUT_STOP_RULES.has(entry.ruleId));
   if (inputLimitTrace.length > 0) return { ir: root, trace: inputLimitTrace, applied: 0 };
+  const enforceSubtreeDepth = !inputLimits.some((entry) => entry.ruleId === 'limits.tree-depth');
   let ir = root;
   let applied = 0;
 
@@ -575,7 +596,7 @@ export function applyFixes(
       trace.push(degrade(request, `unusable fix path "${request.nodePath}"`));
       continue;
     }
-    const result = applyAtPath(ir, segments, fixer, resolvedLimits);
+    const result = applyAtPath(ir, segments, fixer, resolvedLimits, enforceSubtreeDepth);
     if (result === null) {
       trace.push(degrade(request, `fixer "${request.fixer}" not applicable`));
       continue;
