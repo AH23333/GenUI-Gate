@@ -137,6 +137,27 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     }
   });
 
+  it('rejects explicit undefined schema keywords instead of silently treating them as absent', () => {
+    const schemas: Array<Record<string, unknown>> = [
+      { const: undefined },
+      { type: undefined },
+      { enum: undefined },
+      { required: undefined },
+      { minimum: undefined },
+      { properties: { x: undefined } },
+    ];
+    for (const schema of schemas) {
+      expect(schemaShapeErrors(schema as unknown as JsonSchemaSubset).length, JSON.stringify(Object.keys(schema))).toBeGreaterThan(0);
+      expect(() => validateCatalog({ Bad: { propsSchema: schema as unknown as JsonSchemaSubset } })).toThrow(SchemaManifestError);
+      expect(validateProps(schema as unknown as JsonSchemaSubset, { x: 1, any: 'ok' }).length).toBeGreaterThan(0);
+      expect(() =>
+        gate(leaf('root', 'Bad', { x: 1, any: 'ok' }), {
+          catalog: { Bad: { propsSchema: schema as unknown as JsonSchemaSubset } },
+        }),
+      ).toThrow(SchemaManifestError);
+    }
+  });
+
   it('validateCatalog collects all component errors into one message', () => {
     const catalog: Catalog = {
       Good: { propsSchema: { type: 'object', properties: { a: { type: 'string' } } } },

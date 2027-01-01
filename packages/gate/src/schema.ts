@@ -263,6 +263,10 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
       errors.push(`${path}.${key}: schema keyword must be an own data property`);
       continue;
     }
+    if (read.value === undefined) {
+      errors.push(`${path}.${key}: schema keyword must be a JSON value`);
+      continue;
+    }
     data[key] = read.value;
   }
   checkSchemaKeywords(data as unknown as JsonSchemaSubset, path, errors);
@@ -287,8 +291,8 @@ function checkSchemaShape(schema: JsonSchemaSubset, path: string, depth: number,
           continue;
         }
         const child = readOwnDataField(data.properties, key);
-        if (child.kind !== 'data') {
-          errors.push(`${path}.properties.${key}: schema must be an own data property`);
+        if (child.kind !== 'data' || child.value === undefined) {
+          errors.push(`${path}.properties.${key}: schema must be an own data property with a JSON value`);
           continue;
         }
         checkSchemaShape(child.value as JsonSchemaSubset, `${path}.properties.${key}`, depth + 1, errors);
@@ -592,6 +596,7 @@ function snapshotSchemaNode(value: unknown, label: string, depth = 0): unknown {
   for (const key of ownKeys as string[]) {
     const read = readOwnDataField(value as object, key);
     if (read.kind !== 'data') throw new Error(`schema.${key} must be an own data property`);
+    if (read.value === undefined) throw new Error(`schema.${key} must be a JSON value`);
     let copied: unknown;
     if (key === 'properties' && isPlainObject(read.value)) {
       let propKeys: (string | symbol)[];
@@ -608,8 +613,8 @@ function snapshotSchemaNode(value: unknown, label: string, depth = 0): unknown {
       const properties: Record<string, unknown> = {};
       for (const propKey of propKeys as string[]) {
         const child = readOwnDataField(read.value as object, propKey);
-        if (child.kind !== 'data') {
-          throw new Error(`schema.properties.${propKey} must be an own data property`);
+        if (child.kind !== 'data' || child.value === undefined) {
+          throw new Error(`schema.properties.${propKey} must be an own data property with a JSON value`);
         }
         Object.defineProperty(properties, propKey, {
           value: snapshotSchemaNode(child.value, `${label}.properties.${propKey}`, depth + 1),
