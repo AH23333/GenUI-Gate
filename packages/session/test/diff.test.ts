@@ -223,6 +223,24 @@ describe('diffTrees (v2 §9.1 提案 diff，路径键控)', () => {
     expect(removed.added).toEqual([]);
   });
 
+  it('escapes slot path delimiters so exotic slot names cannot overwrite nested node paths', () => {
+    const tree = (nestedText: string): IRNode =>
+      node('root', 'Column', {}, {
+        a: [node('nested', 'Column', {}, { b: [node('nestedChild', 'Text', { text: nestedText })] })],
+        'a[0]/slots.b': [node('exotic', 'Text', { text: 'same' })],
+      });
+    const fromEmpty = diffTrees(null, tree('new'));
+    expect(fromEmpty.added).toEqual([
+      '<root>',
+      '<root>/slots.a[0]',
+      '<root>/slots.a[0]/slots.b[0]',
+      '<root>/slots.a%5B0%5D%2Fslots.b[0]',
+    ]);
+    const changed = diffTrees(tree('old'), tree('new'));
+    expect(changed.changed).toEqual(['<root>/slots.a[0]/slots.b[0]']);
+    expect(changed.unchangedCount).toBe(3);
+  });
+
   it('确定性 + 划分不变量（200 runs）', () => {
     fc.assert(
       fc.property(treeArbitrary(2), treeArbitrary(2), (previous, next) => {

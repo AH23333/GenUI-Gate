@@ -5,7 +5,8 @@ import type { IRNode } from '@genui/ir';
  * 提案 diff（v2 §9.1：stage 时生成 IR′ + diff）。
  *
  * 语义（MVP，KAN-025）：路径键控的结构 diff——
- * - 路径 = gate nodePath 约定 `<root>/slots.<name>[<idx>]`；
+ * - 路径 = gate nodePath 约定 `<root>/slots.<name>[<idx>]`；槽名中的 `% / [ ]`
+ *   转义为 `%25 %2F %5B %5D`，避免病态槽名与结构分隔符碰撞导致 Map 覆盖丢节点；
  * - added：IR′ 中存在、基线中不存在的路径；
  * - removed：基线中存在、IR′ 中不存在的路径；
  * - changed：同路径但组件 type 或 props 规范化文本不同；
@@ -94,6 +95,15 @@ function scanArrayIndexes(value: object, length: number): ArrayIndexScan | null 
   return { hasExtra: false, isDense: count === length };
 }
 
+/** Encode path delimiters inside slot names so every tree node maps to a unique path. */
+function encodeSlotName(slotName: string): string {
+  return slotName
+    .replace(/%/g, '%25')
+    .replace(/\//g, '%2F')
+    .replace(/\[/g, '%5B')
+    .replace(/\]/g, '%5D');
+}
+
 function collect(root: IRNode, out: Map<string, NodeInfo>): void {
   const onPath = new Set<object>();
   const stack: CollectFrame[] = [{ kind: 'enter', node: root, path: '<root>' }];
@@ -139,7 +149,7 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
       if (typeof slotName !== 'string') {
         throw new RangeError(`diffTrees: ${frame.path}.slots must not carry symbol keys`);
       }
-      const where = `${frame.path}/slots.${slotName}`;
+      const where = `${frame.path}/slots.${encodeSlotName(slotName)}`;
       const children = readOwnData(slotsValue, slotName, `${frame.path}.slots`);
       if (!isArraySafe(children, where)) {
         throw new RangeError(`diffTrees: ${where} must be an array`);
