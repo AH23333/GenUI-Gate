@@ -469,7 +469,8 @@ function actionContainsInjection(action: unknown): boolean {
         // object branch, so an injection string cannot hide off-index.
         keys = Reflect.ownKeys(value as object);
       } catch {
-        continue;
+        // An unreadable ownKeys view cannot prove the array is clean; fail closed.
+        return true;
       }
       if (keys.length > ACTION_SCAN_BUDGET + 1) return true;
       let indexCount = 0;
@@ -504,7 +505,15 @@ function actionContainsInjection(action: unknown): boolean {
         // prompt-injection-action predicate.
         keys = Reflect.ownKeys(value);
       } catch {
-        continue;
+        // A revoked proxy (whose prototype is also unreadable) keeps the
+        // existing unreadable = clean rule. A live object whose ownKeys view
+        // throws must not hide payload content from the scan.
+        try {
+          Object.getPrototypeOf(value);
+        } catch {
+          continue;
+        }
+        return true;
       }
       if (keys.length > ACTION_SCAN_BUDGET) return true;
       for (const key of keys) {
