@@ -364,6 +364,30 @@ describe('audit: report totals', () => {
     expect(audit('{}', { policy: undefined }).surfaceCount).toBe(0);
   });
 
+  it('rejects listed audit option descriptors that vanish instead of skipping policy evaluation', () => {
+    let calls = 0;
+    const target = {
+      policy: () => {
+        calls += 1;
+        return [];
+      },
+      policyMeta: { policyHash: 'a'.repeat(64), ruleCount: 1 },
+    };
+    const hide = (keys: string[]): never =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          keys.includes(String(key)) ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      }) as unknown as never;
+    expect(() => audit('{}', hide(['policy']))).toThrow(
+      /audit options\.policy must be an own data property/,
+    );
+    expect(() => audit('{}', hide(['policyMeta']))).toThrow(
+      /audit options\.policyMeta must be an own data property/,
+    );
+    expect(calls).toBe(0);
+  });
+
   it('rejects non-enumerable unknown audit option and policyMeta keys', () => {
     const hiddenOptions: Record<string, unknown> = {};
     Object.defineProperty(hiddenOptions, 'policiy', {

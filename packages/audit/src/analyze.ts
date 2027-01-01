@@ -72,6 +72,7 @@ function snapshotAuditOptions(options: AuditOptions): {
   } catch {
     throw new RangeError('audit options must be a readable object');
   }
+  const listedOptionKeys = new Set<string>();
   for (const key of optionKeys) {
     // A misspelled option name (policyMetadata / policiy) used to be dropped:
     // the host believed policy evaluation ran while the report showed none.
@@ -80,9 +81,13 @@ function snapshotAuditOptions(options: AuditOptions): {
         `audit options has unknown key "${String(key)}" (known: ${AUDIT_OPTION_KEYS.join(', ')})`,
       );
     }
+    listedOptionKeys.add(key);
   }
   const policyRead = readOwnField(options, 'policy');
-  if (policyRead.kind === 'unreadable') {
+  if (
+    policyRead.kind === 'unreadable' ||
+    (policyRead.kind === 'missing' && listedOptionKeys.has('policy'))
+  ) {
     throw new RangeError('audit options.policy must be an own data property');
   }
   let policy: PolicyEvaluator | undefined;
@@ -93,7 +98,10 @@ function snapshotAuditOptions(options: AuditOptions): {
     policy = policyRead.value as PolicyEvaluator;
   }
   const metaRead = readOwnField(options, 'policyMeta');
-  if (metaRead.kind === 'unreadable') {
+  if (
+    metaRead.kind === 'unreadable' ||
+    (metaRead.kind === 'missing' && listedOptionKeys.has('policyMeta'))
+  ) {
     throw new RangeError('audit options.policyMeta must be an own data property');
   }
   let policyMeta: PolicyMeta | undefined;
