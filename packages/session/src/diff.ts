@@ -43,6 +43,17 @@ function isObjectLike(value: unknown): value is object {
   return value !== null && (typeof value === 'object' || typeof value === 'function');
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
+}
+
 function readOwnData(target: unknown, key: string, where: string): unknown {
   if (!isObjectLike(target)) {
     throw new RangeError(`diffTrees: invalid node at ${where}`);
@@ -114,12 +125,21 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
       continue;
     }
     const rawNode: unknown = frame.node;
+    if (!isPlainRecord(rawNode)) {
+      throw new RangeError(`diffTrees: invalid node at ${frame.path}`);
+    }
     const typeValue = readOwnData(rawNode, 'type', frame.path);
     if (typeof typeValue !== 'string') {
       throw new RangeError(`diffTrees: ${frame.path}.type must be a string`);
     }
     const propsValue = readOwnData(rawNode, 'props', frame.path);
+    if (!isPlainRecord(propsValue)) {
+      throw new RangeError(`diffTrees: ${frame.path}.props must be a plain object`);
+    }
     const slotsValue = readOwnData(rawNode, 'slots', frame.path);
+    if (!isPlainRecord(slotsValue)) {
+      throw new RangeError(`diffTrees: ${frame.path}.slots must be a plain object`);
+    }
     if (onPath.has(rawNode as object)) {
       throw new RangeError(`diffTrees: slot cycle detected at ${frame.path}`);
     }

@@ -298,3 +298,45 @@ describe('diffTrees sparse slot array guard', () => {
     expect(ownKeysCalls).toBe(1);
   });
 });
+
+describe('diffTrees non-plain props/slots guard (KAN-465)', () => {
+  it('rejects primitive, null, and array props instead of hashing them as node props', () => {
+    for (const props of ['hello', 42, null, ['a'], true]) {
+      const root = { id: 'r', type: 'Text', props, slots: {} } as unknown as IRNode;
+      expect(() => diffTrees(null, root)).toThrow(/props must be a plain object/);
+    }
+  });
+
+  it('rejects Date, Map, and class-instance slots even when they expose no keys', () => {
+    class SlotsBox {
+      default = [node('c', 'Text')];
+    }
+    for (const slots of [new Date(), new Map(), new SlotsBox()]) {
+      const root = { id: 'r', type: 'Text', props: {}, slots } as unknown as IRNode;
+      expect(() => diffTrees(null, root)).toThrow(/slots must be a plain object/);
+    }
+  });
+
+  it('rejects non-plain node instances and functions', () => {
+    class NodeBox {
+      id = 'r';
+      type = 'Text';
+      props = {};
+      slots = {};
+    }
+    const box = new NodeBox();
+    expect(() => diffTrees(null, box as unknown as IRNode)).toThrow(/invalid node/);
+    const fn = Object.assign(function nodeFn() {}, { id: 'r', type: 'Text', props: {}, slots: {} });
+    expect(() => diffTrees(null, fn as unknown as IRNode)).toThrow(/invalid node/);
+  });
+
+  it('still accepts null-prototype props and slots records', () => {
+    const props = Object.create(null) as JsonObject;
+    props.text = 'ok';
+    const slots = Object.create(null) as Record<string, IRNode[]>;
+    slots.default = [node('c', 'Text')];
+    const root = { id: 'r', type: 'Row', props, slots } as IRNode;
+    expect(diffTrees(null, root).added).toEqual(['<root>', '<root>/slots.default[0]']);
+  });
+});
+
