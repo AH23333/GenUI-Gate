@@ -124,12 +124,34 @@ function runSelfTest(io: CliIo, tasks: readonly BenchTask[]): number {
   return 1;
 }
 
+function isMissingFileError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  let code: unknown;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
+    if (descriptor !== undefined && 'value' in descriptor) code = descriptor.value;
+  } catch {
+    return false;
+  }
+  if (code === 'ENOENT' || code === 'ENOTDIR') return true;
+  let message: unknown;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(error, 'message');
+    if (descriptor !== undefined && 'value' in descriptor) message = descriptor.value;
+  } catch {
+    return false;
+  }
+  return typeof message === 'string' && /^(?:ENOENT|ENOTDIR)\b/.test(message);
+}
+
 function readSpecFile(io: CliIo, baseName: string): string | undefined {
   for (const ext of SUBMISSION_EXTENSIONS) {
     try {
       return io.read(`${baseName}${ext}`);
-    } catch {
-      // extension not present, try the next one
+    } catch (error) {
+      // Only a missing extension means "try the next one". Permission and I/O
+      // failures must surface instead of silently scoring a lower-priority file.
+      if (!isMissingFileError(error)) throw error;
     }
   }
   return undefined;

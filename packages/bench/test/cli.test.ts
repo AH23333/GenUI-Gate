@@ -206,6 +206,59 @@ describe('genui-bench CLI', () => {
     expect(captured.out).toContain('overall: 2/2 scored passed (score 1.0000), 19 missing, 0 regression(s)');
   });
 
+  it('--dir propagates unreadable .json instead of scoring a fallback extension', () => {
+    const task = CORPUS[0]!;
+    const attempts: string[] = [];
+    const captured: Captured = { out: '', err: '' };
+    const permissionError = Object.assign(
+      new Error(`EACCES: permission denied, open 'subs/${task.id}.json'`),
+      { code: 'EACCES' },
+    );
+    const io: CliIo = {
+      read(path) {
+        attempts.push(path);
+        if (path === `subs/${task.id}.json`) throw permissionError;
+        if (path === `subs/${task.id}.jsonl`) return task.referenceRepair;
+        throw new Error(`ENOENT: no such file or directory, open '${path}'`);
+      },
+      stdout(text) {
+        captured.out += text;
+      },
+      stderr(text) {
+        captured.err += text;
+      },
+    };
+    expect(() => runBenchCli(['--dir', 'subs'], io, VERSION, [task])).toThrow(permissionError);
+    expect(attempts).toContain(`subs/${task.id}.json`);
+    expect(attempts).not.toContain(`subs/${task.id}.jsonl`);
+    expect(attempts).not.toContain(`subs/${task.id}.txt`);
+    expect(captured.out).toBe('');
+    expect(captured.err).toBe('');
+  });
+
+  it('--dir treats only missing-file errors as absent extensions', () => {
+    const task = CORPUS[0]!;
+    const errors = [
+      Object.assign(new Error('permission denied'), { code: 'EACCES' }),
+      Object.assign(new Error('EISDIR: illegal operation on a directory, read'), { code: 'EISDIR' }),
+      new Error('short read'),
+    ];
+    for (const failure of errors) {
+      const attempts: string[] = [];
+      const io: CliIo = {
+        read(path) {
+          attempts.push(path);
+          if (path === `subs/${task.id}.r1.json`) throw failure;
+          throw new Error(`ENOENT: no such file or directory, open '${path}'`);
+        },
+        stdout() {},
+        stderr() {},
+      };
+      expect(() => runBenchCli(['--dir', 'subs'], io, VERSION, [task])).toThrow(failure);
+      expect(attempts).toEqual([`subs/${task.id}.r1.json`]);
+    }
+  });
+
   it('--dir text report shows FAIL reasons for failing submissions', () => {
     const files = referenceFiles();
     files.set('submissions/repair-dark-pattern-urgency.json', CORPUS.find((task) => task.id === 'repair-dark-pattern-urgency')!.seedSpec);
