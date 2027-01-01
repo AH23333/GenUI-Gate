@@ -327,6 +327,38 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(nodesView.container.textContent).toBe('');
   });
 
+  it('KAN-463：IrNodesView 容器畸形时在 IrView 上下文内上报 invalid-node，而非静默空片段', () => {
+    const hostCatalog: ComponentCatalog = {
+      Host: ({ node }) => <IrNodesView nodes={(node.props as unknown as { nodes: IRNode[] }).nodes} />,
+      Label: catalog['Label']!,
+    };
+    const sparse = (() => {
+      const array: unknown[] = [];
+      array.length = 2;
+      array[1] = n('l1', 'Label', { text: 'ok' });
+      return array;
+    })();
+    const extra = [n('l1', 'Label', { text: 'ok' })] as unknown[] & { extra?: number };
+    extra.extra = 1;
+    const accessor: unknown[] = [];
+    Object.defineProperty(accessor, '0', {
+      enumerable: true,
+      configurable: true,
+      get: () => n('l1', 'Label', { text: 'ok' }),
+    });
+    accessor.length = 1;
+    for (const badNodes of ['not-an-array', sparse, extra, accessor]) {
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const { container } = render(
+        <IrView node={n('host', 'Host', { nodes: badNodes as never })} catalog={hostCatalog} onSkip={onSkip} />,
+      );
+      expect(container.textContent).toBe('');
+      expect(onSkip).toHaveBeenCalledTimes(1);
+      expect(onSkip).toHaveBeenCalledWith('invalid-node', badNodes);
+      cleanup();
+    }
+  });
+
   it('renderer 行（v2 §14）：cyclic IR → 拒绝递归渲染（invalid-node），不栈溢出', () => {
     const cyclic = n('loop', 'Panel', {}, {});
     cyclic.slots['default'] = [cyclic];

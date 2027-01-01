@@ -248,25 +248,30 @@ export function IrView(rawProps: IrViewProps): ReactElement {
 export function IrNodesView(rawProps: IrNodesViewProps): ReactElement {
   const listedKeys = snapshotIrViewPropKeys(rawProps);
   const nodes = readIrViewProp(rawProps as object, 'nodes', listedKeys) as readonly IRNode[];
+  const ctx = useContext(IrContext);
+  const skipInvalid = (): ReactElement => {
+    ctx?.onSkip?.('invalid-node', nodes);
+    return <></>;
+  };
   let isArray: boolean;
   try {
     isArray = Array.isArray(nodes);
   } catch {
-    return <></>;
+    return skipInvalid();
   }
-  if (!isArray) return <></>;
+  if (!isArray) return skipInvalid();
   const arrayInfo = readArrayDescriptor(nodes);
-  if (!arrayInfo.ok) return <></>;
+  if (!arrayInfo.ok) return skipInvalid();
   const list: IRNode[] = [];
   for (let i = 0; i < arrayInfo.length; i++) {
     let descriptor: PropertyDescriptor | undefined;
     try {
       descriptor = Object.getOwnPropertyDescriptor(nodes, String(i));
     } catch {
-      return <></>;
+      return skipInvalid();
     }
-    if (descriptor === undefined) return <></>;
-    if (!('value' in descriptor)) return <></>;
+    if (descriptor === undefined) return skipInvalid();
+    if (!('value' in descriptor)) return skipInvalid();
     list.push(descriptor.value as IRNode);
   }
   return (
