@@ -463,7 +463,17 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
   let blockedSurfaces = 0;
   let summedComponents = 0;
   let summedNodes = 0;
+  const seenSurfaceIds = new Set<string>();
   for (const surface of surfaces) {
+    // One row per surface identity: analyze() derives rows from a Map keyed by
+    // surfaceId, so a hand-built report listing the same id twice would let the
+    // duplicate bypass per-surface lookup/render assumptions and inflate totals.
+    if (seenSurfaceIds.has(surface.surfaceId)) {
+      throw new RangeError(
+        `audit report contains duplicate surfaceId "${surface.surfaceId}"`,
+      );
+    }
+    seenSurfaceIds.add(surface.surfaceId);
     if (surface.deleted && surface.blocked) {
       throw new RangeError(
         `audit report surface "${surface.surfaceId}" cannot be both deleted and blocked`,

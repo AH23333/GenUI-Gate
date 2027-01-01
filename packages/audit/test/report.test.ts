@@ -404,6 +404,21 @@ describe('audit report numeric validation', () => {
     expect(() => auditExitCode(forged)).toThrow(/ruleHits/);
   });
 
+  it('rejects reports that list the same surfaceId more than once (KAN-475)', () => {
+    const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    forged.surfaces.push(JSON.parse(JSON.stringify(forged.surfaces[0]!)));
+    forged.surfaceCount = forged.surfaces.length;
+    forged.liveSurfaceCount = forged.surfaces.filter((surface) => !surface.deleted).length;
+    forged.blockedSurfaceCount = forged.surfaces.filter((surface) => surface.blocked).length;
+    forged.totalComponents = forged.surfaces.reduce((sum, surface) => sum + surface.componentCount, 0);
+    forged.totalNodes = forged.surfaces.reduce((sum, surface) => sum + surface.nodeCount, 0);
+    expect(() => renderJson(forged)).toThrow(/duplicate surfaceId/);
+    expect(() => renderText(forged)).toThrow(/duplicate surfaceId/);
+    expect(() => renderHtml(forged)).toThrow(/duplicate surfaceId/);
+    expect(() => renderGithub(forged, 'spec.json')).toThrow(/duplicate surfaceId/);
+    expect(() => auditExitCode(forged)).toThrow(/duplicate surfaceId/);
+  });
+
   it('rejects a passing surface whose ruleHits contain a stronger non-block action', () => {
     for (const action of ['transform', 'requireApproval'] as const) {
       const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
