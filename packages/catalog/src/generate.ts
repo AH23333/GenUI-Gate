@@ -362,6 +362,15 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
     throw new RangeError('catalog options must be an object');
   }
   if (isArray) throw new RangeError('catalog options must be an object');
+  let optionsProto: object | null;
+  try {
+    optionsProto = Object.getPrototypeOf(options);
+  } catch {
+    throw new RangeError('catalog options must be an object');
+  }
+  if (optionsProto !== Object.prototype && optionsProto !== null) {
+    throw new RangeError('catalog options must be a plain object');
+  }
   let optionKeys: (string | symbol)[];
   try {
     optionKeys = Reflect.ownKeys(options);

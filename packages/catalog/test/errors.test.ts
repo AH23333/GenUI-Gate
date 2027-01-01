@@ -131,6 +131,31 @@ describe('catalog generation errors', () => {
     expect(() => generateCatalog(options as unknown as GenerateOptions)).toThrow(RangeError);
   });
 
+  it('rejects non-plain generate options instead of silently ignoring inherited mapName and strictness', () => {
+    const source = `
+      export type GenuiCatalogProps = { Text: { text: string } };
+      export type CustomMap = { Image: { src: string } };
+    `;
+    const inherited = Object.create({ mapName: 'CustomMap', strict: false });
+    inherited.source = source;
+    expect(() => generateCatalog(inherited as GenerateOptions)).toThrow(
+      /catalog options must be a plain object/,
+    );
+    const date = Object.assign(new Date(), { source });
+    expect(() => generateCatalog(date as never)).toThrow(/catalog options must be a plain object/);
+    const hostileProto = new Proxy(
+      { source },
+      {
+        getPrototypeOf(): never {
+          throw new Error('options proto trap');
+        },
+      },
+    );
+    expect(() => generateCatalog(hostileProto as never)).toThrow(/catalog options must be an object/);
+    const nullProto = Object.assign(Object.create(null), { source, mapName: 'CustomMap' });
+    expect(Object.keys(generateCatalog(nullProto as never).catalog)).toEqual(['Image']);
+  });
+
   it('rejects a missing tsconfig', () => {
     expect(() =>
       generateCatalog({ source: 'export type GenuiCatalogProps = {};', tsconfigPath: 'does/not/exist.json' }),
