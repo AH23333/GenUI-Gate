@@ -181,6 +181,26 @@ describe('catalog rendering', () => {
     );
   });
 
+  it('rejects listed object keys whose descriptor vanishes instead of dropping them from the manifest', () => {
+    const target = {
+      Text: { propsSchema: { type: 'object' } },
+      Hidden: { propsSchema: { type: 'object' } },
+    };
+    const vanished = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'Hidden' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() => renderCatalogJson(vanished as unknown as Catalog)).toThrow(RangeError);
+    expect(() =>
+      renderCatalogModule(vanished as unknown as Catalog, {
+        sourceLabel: 'src/props.ts',
+        mapName: DEFAULT_MAP_NAME,
+      }),
+    ).toThrow(/catalog\.Hidden must be an own data property/);
+    expect((vanished as { Hidden?: unknown }).Hidden).toBeDefined();
+  });
+
   it('snapshots a stateful catalog object from a single ownKeys view', () => {
     let ownKeysCalls = 0;
     const catalog = new Proxy(

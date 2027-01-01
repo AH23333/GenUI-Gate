@@ -109,7 +109,10 @@ function snapshotJsonValue(value: unknown, label: string, stack: Set<object>): u
       } catch {
         throw new RangeError(`${label} keys must be readable`);
       }
-      if (descriptor === undefined || !descriptor.enumerable) continue;
+      if (descriptor === undefined) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+      if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) {
         throw new RangeError(`${label}.${key} must be an own data property`);
       }
