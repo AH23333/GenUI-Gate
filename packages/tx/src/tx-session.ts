@@ -237,6 +237,7 @@ function readActionField(
   action: object,
   key: string,
   errorMessage: string,
+  listedKeys: ReadonlySet<string>,
 ): { present: true; value: unknown } | { present: false } {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -244,7 +245,12 @@ function readActionField(
   } catch {
     throw new RangeError(errorMessage);
   }
-  if (descriptor === undefined) return { present: false };
+  if (descriptor === undefined) {
+    if (listedKeys.has(key)) {
+      throw new RangeError(`action.${key} must be an own data property`);
+    }
+    return { present: false };
+  }
   if (!('value' in descriptor)) {
     throw new RangeError(`action.${key} must be an own data property`);
   }
@@ -298,14 +304,21 @@ function snapshotAction(action: unknown): TxAction {
   } catch {
     throw new RangeError('action keys are not readable');
   }
+  const listedActionKeys = new Set<string>();
   for (const key of actionKeys) {
     if (typeof key !== 'string' || !(ACTION_KEYS as readonly string[]).includes(key)) {
       throw new RangeError(
         `action has unknown key "${String(key)}" (known: ${ACTION_KEYS.join(', ')})`,
       );
     }
+    listedActionKeys.add(key);
   }
-  const kindField = readActionField(action, 'kind', 'action.kind must be a non-empty string');
+  const kindField = readActionField(
+    action,
+    'kind',
+    'action.kind must be a non-empty string',
+    listedActionKeys,
+  );
   if (
     !kindField.present ||
     typeof kindField.value !== 'string' ||
@@ -313,7 +326,12 @@ function snapshotAction(action: unknown): TxAction {
   ) {
     throw new RangeError('action.kind must be a non-empty string');
   }
-  const describeField = readActionField(action, 'describe', 'action.describe must be a JSON value');
+  const describeField = readActionField(
+    action,
+    'describe',
+    'action.describe must be a JSON value',
+    listedActionKeys,
+  );
   if (!describeField.present) {
     throw new RangeError('action.describe must be a JSON value');
   }
@@ -327,6 +345,7 @@ function snapshotAction(action: unknown): TxAction {
     action,
     'requiresConfirmation',
     'action.requiresConfirmation must be a data property',
+    listedActionKeys,
   );
   if (
     requiresConfirmationField.present &&
@@ -335,9 +354,24 @@ function snapshotAction(action: unknown): TxAction {
   ) {
     throw new RangeError('action.requiresConfirmation must be a boolean');
   }
-  const validateField = readActionField(action, 'validate', 'action.validate must be a data property');
-  const applyField = readActionField(action, 'apply', 'action.apply must be a data property');
-  const rollbackField = readActionField(action, 'rollback', 'action.rollback must be a data property');
+  const validateField = readActionField(
+    action,
+    'validate',
+    'action.validate must be a data property',
+    listedActionKeys,
+  );
+  const applyField = readActionField(
+    action,
+    'apply',
+    'action.apply must be a data property',
+    listedActionKeys,
+  );
+  const rollbackField = readActionField(
+    action,
+    'rollback',
+    'action.rollback must be a data property',
+    listedActionKeys,
+  );
   if (
     validateField.present &&
     validateField.value !== undefined &&

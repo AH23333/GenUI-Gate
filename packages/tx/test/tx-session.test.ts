@@ -364,6 +364,33 @@ describe('TxSession.commit（单笔）', () => {
     });
   });
 
+  it('stage rejects listed action fields whose descriptors vanish instead of dropping confirmation or validate', async () => {
+    const { action, spies } = makeAction({
+      requiresConfirmation: true,
+      validateThrows: new Error('validation should block'),
+    });
+    const hide = (keys: string[]): TxAction =>
+      new Proxy(action, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          keys.includes(String(key)) ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      }) as unknown as TxAction;
+
+    const session = new TxSession();
+    expect(() => session.stage(hide(['requiresConfirmation']))).toThrow(
+      /action\.requiresConfirmation must be an own data property/,
+    );
+    expect(session.getStaged()).toBeNull();
+
+    const session2 = new TxSession();
+    expect(() => session2.stage(hide(['validate']))).toThrow(
+      /action\.validate must be an own data property/,
+    );
+    expect(session2.getStaged()).toBeNull();
+    expect(spies.validateCalls).toBe(0);
+    expect(spies.applyCalls).toBe(0);
+  });
+
   it('确认把门：confirmation-required 落账、staged 保留，confirmed=true 后过', async () => {
     const session = new TxSession();
     const { action } = makeAction({ requiresConfirmation: true });
