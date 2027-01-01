@@ -1,4 +1,5 @@
 import type { IRNode, JsonValue } from '@genui/ir';
+import { slotNodePath } from './slot-path';
 import type { TraceEntry } from './types';
 
 export interface Budgets {
@@ -469,15 +470,16 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
       if (typeof slotName !== 'string') {
         violations.push(
           unreadableNode(
-            `${path}/slots.${String(slotName)}`,
+            slotNodePath(path, String(slotName)),
             'slot name must be a string (symbol keys are not allowed)',
           ),
         );
         continue;
       }
+      const slotBase = slotNodePath(path, slotName);
       const slotRead = readOwnField(slots, slotName);
       if (!slotRead.ok || !slotRead.present) {
-        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'unreadable slot descriptor'));
+        violations.push(unreadableNode(slotBase, 'unreadable slot descriptor'));
         continue;
       }
       const children = slotRead.value;
@@ -488,7 +490,7 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
         isArray = false;
       }
       if (!isArray) {
-        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'slot value must be an array'));
+        violations.push(unreadableNode(slotBase, 'slot value must be an array'));
         continue;
       }
       const lengthRead = readOwnField(children as object, 'length');
@@ -499,20 +501,20 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
         !Number.isSafeInteger(lengthRead.value) ||
         lengthRead.value < 0
       ) {
-        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
+        violations.push(unreadableNode(slotBase, 'invalid slot length descriptor'));
         continue;
       }
       const childrenScan = scanArrayIndexes(children as object, lengthRead.value);
       if (childrenScan === null || childrenScan.hasExtra) {
-        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'slot children carry extra properties'));
+        violations.push(unreadableNode(slotBase, 'slot children carry extra properties'));
         continue;
       }
       if (!childrenScan.isDense) {
-        violations.push(unreadableNode(`${path}/slots.${slotName}`, 'slot children must not be sparse'));
+        violations.push(unreadableNode(slotBase, 'slot children must not be sparse'));
         continue;
       }
       for (let i = lengthRead.value - 1; i >= 0; i--) {
-        const childPath = `${path}/slots.${slotName}[${i}]`;
+        const childPath = slotNodePath(path, slotName, i);
         const childRead = readOwnField(children as object, String(i));
         if (!childRead.ok || !childRead.present) {
           violations.push(unreadableNode(childPath, 'unreadable child descriptor'));

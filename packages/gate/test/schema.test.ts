@@ -1227,6 +1227,33 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     ]);
   });
 
+  it('encodes exotic slot names in schema trace paths instead of colliding with nested slots', () => {
+    const ir: IRNode = {
+      id: 'root',
+      type: 'Row',
+      props: {},
+      slots: {
+        a: [
+          {
+            id: 'mid',
+            type: 'Row',
+            props: {},
+            slots: { b: [leaf('nestedBad', 'Text', {})] },
+          },
+        ],
+        'a[0]/slots.b': [leaf('exoticBad', 'Text', {})],
+      },
+    };
+    expect(
+      checkSchema(ir, catalog)
+        .filter((entry) => entry.ruleId === 'schema.required')
+        .map((entry) => entry.nodePath),
+    ).toEqual([
+      '<root>/slots.a[0]/slots.b[0].props.content',
+      '<root>/slots.a%5B0%5D%2Fslots.b[0].props.content',
+    ]);
+  });
+
   it('blocks prototype-chain component types through the whitelist instead of crashing the schema stage', () => {
     // hostile spec: node.type 命中 Object 原型键——修复前 checkSchema 先于 checkWhitelist
     // 在 catalog[type] 原型链取值上崩溃，绕过 whitelist 的 critical+block 语义

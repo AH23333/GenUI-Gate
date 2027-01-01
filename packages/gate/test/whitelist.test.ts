@@ -1,6 +1,7 @@
 import type { IRNode } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
 import { gate } from '../src/gate';
+import { parseNodePath } from '../src/fix';
 import type { Catalog } from '../src/schema';
 import { checkWhitelist } from '../src/whitelist';
 
@@ -38,6 +39,35 @@ describe('checkWhitelist', () => {
       '<root>/slots.alpha[0]',
       '<root>/slots.alpha[1]',
       '<root>/slots.beta[0]',
+    ]);
+  });
+
+  it('encodes slot path delimiters so colliding exotic slot names remain distinct and decodable', () => {
+    const ir: IRNode = {
+      id: 'root',
+      type: 'Row',
+      props: {},
+      slots: {
+        a: [
+          {
+            id: 'mid',
+            type: 'Row',
+            props: {},
+            slots: { b: [leaf('nestedBad', 'Missing')] },
+          },
+        ],
+        'a[0]/slots.b': [leaf('exoticBad', 'Missing')],
+      },
+    };
+    const violations = checkWhitelist(ir, { Row: { propsSchema: { type: 'object' } } });
+    const paths = violations.map((entry) => entry.nodePath);
+    expect(paths).toEqual([
+      '<root>/slots.a[0]/slots.b[0]',
+      '<root>/slots.a%5B0%5D%2Fslots.b[0]',
+    ]);
+    expect(paths.map((path) => parseNodePath(path)?.map((segment) => segment.slot))).toEqual([
+      ['a', 'b'],
+      ['a[0]/slots.b'],
     ]);
   });
 

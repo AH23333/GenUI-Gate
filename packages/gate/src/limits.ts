@@ -1,4 +1,5 @@
 import type { IRNode, JsonValue } from '@genui/ir';
+import { slotNodePath } from './slot-path';
 import type { TraceEntry } from './types';
 
 export interface Limits {
@@ -408,14 +409,15 @@ export function checkLimits(
       if (typeof slotName !== 'string') {
         pushUnreadable(
           violations,
-          `${path}/slots.${String(slotName)}`,
+          slotNodePath(path, String(slotName)),
           'slot name must be a string (symbol keys are not allowed)',
         );
         continue;
       }
+      const slotBase = slotNodePath(path, slotName);
       const slotRead = readOwnDataField(slots, slotName);
       if (slotRead.kind !== 'data') {
-        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" at ${path} is not an own data property`);
+        pushUnreadable(violations, slotBase, `slot "${slotName}" at ${path} is not an own data property`);
         continue;
       }
       const children = slotRead.value;
@@ -423,11 +425,11 @@ export function checkLimits(
       try {
         isArray = Array.isArray(children);
       } catch {
-        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" at ${path} is not readable`);
+        pushUnreadable(violations, slotBase, `slot "${slotName}" at ${path} is not readable`);
         continue;
       }
       if (!isArray) {
-        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" at ${path} is not an array`);
+        pushUnreadable(violations, slotBase, `slot "${slotName}" at ${path} is not an array`);
         continue;
       }
       const lengthRead = readOwnDataField(children, 'length');
@@ -437,7 +439,7 @@ export function checkLimits(
         !Number.isSafeInteger(lengthRead.value) ||
         lengthRead.value < 0
       ) {
-        pushUnreadable(violations, `${path}/slots.${slotName}`, `slot "${slotName}" length at ${path} is not readable`);
+        pushUnreadable(violations, slotBase, `slot "${slotName}" length at ${path} is not readable`);
         continue;
       }
       childCount += lengthRead.value;
@@ -455,16 +457,16 @@ export function checkLimits(
       if (childrenScan === null || childrenScan.hasExtra) {
         pushUnreadable(
           violations,
-          `${path}/slots.${slotName}`,
-          `slot children carry extra properties at ${path}/slots.${slotName}`,
+          slotBase,
+          `slot children carry extra properties at ${slotBase}`,
         );
         continue;
       }
       if (!childrenScan.isDense) {
         pushUnreadable(
           violations,
-          `${path}/slots.${slotName}`,
-          `slot children must not be sparse at ${path}/slots.${slotName}`,
+          slotBase,
+          `slot children must not be sparse at ${slotBase}`,
         );
         continue;
       }
@@ -475,7 +477,7 @@ export function checkLimits(
       const slot = resolvedSlots[s]!;
       for (let j = slot.length - 1; j >= 0; j--) {
         const childRead = readOwnDataField(slot.children, String(j));
-        const childPath = `${path}/slots.${slot.name}[${j}]`;
+        const childPath = slotNodePath(path, slot.name, j);
         if (childRead.kind !== 'data') {
           pushUnreadable(violations, childPath, `slot entry at ${childPath} is not an own data property`);
           break;

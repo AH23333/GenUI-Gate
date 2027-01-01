@@ -1,5 +1,6 @@
 import { canonicalize, isJsonValue, type IRNode, type JsonObject, type JsonValue } from '@genui/ir';
 import { cloneJsonValueSnapshot } from './json-clone';
+import { slotNodePath } from './slot-path';
 import type { TraceEntry } from './types';
 
 export type SchemaType = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null';
@@ -1139,15 +1140,16 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
       if (typeof slotName !== 'string') {
         violations.push(
           unreadableNodeTrace(
-            `${path}/slots.${String(slotName)}`,
+            slotNodePath(path, String(slotName)),
             'slot name must be a string (symbol keys are not allowed)',
           ),
         );
         continue;
       }
+      const slotBase = slotNodePath(path, slotName);
       const slotRead = readOwnField(slots, slotName);
       if (!slotRead.ok || !slotRead.present) {
-        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'unreadable slot descriptor'));
+        violations.push(unreadableNodeTrace(slotBase, 'unreadable slot descriptor'));
         continue;
       }
       const children = slotRead.value;
@@ -1158,7 +1160,7 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
         isArray = false;
       }
       if (!isArray) {
-        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot value must be an array'));
+        violations.push(unreadableNodeTrace(slotBase, 'slot value must be an array'));
         continue;
       }
       const lengthRead = readOwnField(children as object, 'length');
@@ -1169,21 +1171,21 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
         !Number.isSafeInteger(lengthRead.value) ||
         lengthRead.value < 0
       ) {
-        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'invalid slot length descriptor'));
+        violations.push(unreadableNodeTrace(slotBase, 'invalid slot length descriptor'));
         continue;
       }
       const slotScan = scanArrayIndexes(children as object, lengthRead.value);
       if (slotScan === null || slotScan.hasExtra) {
-        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children carry extra properties'));
+        violations.push(unreadableNodeTrace(slotBase, 'slot children carry extra properties'));
         continue;
       }
       if (!slotScan.isDense) {
-        violations.push(unreadableNodeTrace(`${path}/slots.${slotName}`, 'slot children must not be sparse'));
+        violations.push(unreadableNodeTrace(slotBase, 'slot children must not be sparse'));
         continue;
       }
       const slotFrames: Frame[] = [];
       for (let i = lengthRead.value - 1; i >= 0; i--) {
-        const childPath = `${path}/slots.${slotName}[${i}]`;
+        const childPath = slotNodePath(path, slotName, i);
         const childRead = readOwnField(children as object, String(i));
         if (!childRead.ok || !childRead.present) {
           violations.push(unreadableNodeTrace(childPath, 'unreadable child descriptor'));
