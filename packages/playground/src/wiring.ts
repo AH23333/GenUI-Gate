@@ -32,6 +32,8 @@ export function wirePlayground(doc: Document): void {
   const verdictLine = required<HTMLElement>(doc, 'verdict-line');
   const reportOutput = required<HTMLElement>(doc, 'report-output');
   const examplesRow = required<HTMLElement>(doc, 'examples-row');
+  if (examplesRow.hasAttribute('data-playground-wired')) return;
+  examplesRow.setAttribute('data-playground-wired', 'true');
 
   for (const preset of POLICY_PRESETS) {
     const option = doc.createElement('option');

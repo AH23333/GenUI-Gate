@@ -53,6 +53,16 @@ describe('playground wiring against the real index.html', () => {
     expect(buttons.map((button) => button.dataset.example)).toEqual(EXAMPLES.map((example) => example.id));
   });
 
+  it('re-wiring the same skeleton is idempotent instead of duplicating options and buttons', () => {
+    wirePlayground(document);
+    const select = document.querySelector('[data-testid="policy-select"]') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(
+      POLICY_PRESETS.map((preset) => preset.id),
+    );
+    const buttons = Array.from(document.querySelectorAll('[data-example]')) as HTMLButtonElement[];
+    expect(buttons.map((button) => button.dataset.example)).toEqual(EXAMPLES.map((example) => example.id));
+  });
+
   it('auditing the empty textarea fails closed to BLOCK (exit 2)', () => {
     click('audit-button');
     const verdict = document.querySelector('[data-testid="verdict-line"]') as HTMLElement;
@@ -171,6 +181,20 @@ describe('playground wiring: HTML report download', () => {
     });
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
     expect(html).toContain('playground-pass');
+  });
+
+  it('re-wiring the same document does not double-register download listeners', () => {
+    wirePlayground(document);
+    stubObjectUrls();
+    const tracker = trackAnchorClicks();
+    try {
+      click('pass');
+      click('download-html-button');
+    } finally {
+      tracker.detach();
+    }
+    expect(created).toHaveLength(1);
+    expect(tracker.downloads).toHaveLength(1);
   });
 
   it('exports the blocked report too, leaving the audit verdict untouched', () => {
