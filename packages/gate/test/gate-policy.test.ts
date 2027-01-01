@@ -366,6 +366,43 @@ describe('gate with policy + fix wiring', () => {
     expect(ir.props['label']).toBeUndefined();
   });
 
+  it('keeps the original IR and skips fixers when whitelist already blocks the pre-fix IR', () => {
+    const ir = makeNode('r', 'Text', { label: 'old' }, {});
+    const catalog = { Row: { propsSchema: { type: 'object' as const } } };
+    let policyCalls = 0;
+    let fixerCalls = 0;
+    const result = gate(ir, {
+      catalog,
+      policy: (current) => {
+        policyCalls += 1;
+        if (current.props['label'] === 'old') {
+          return {
+            entries: [
+              { ruleId: 'label', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'label' },
+            ],
+            fixRequests: [{ ruleId: 'label', severity: 'warn', nodePath: '<root>', fixer: 'label', message: 'label' }],
+          };
+        }
+        return { entries: [], fixRequests: [] };
+      },
+      fixers: {
+        label: (node) => {
+          fixerCalls += 1;
+          return { node: { ...node, props: { ...node.props, label: 'fixed' } }, before: 'old', after: 'fixed' };
+        },
+      },
+    });
+    expect(result.verdict).toBe('block');
+    expect(result.ir).toBe(ir);
+    expect(ir.props['label']).toBe('old');
+    expect(policyCalls).toBe(1);
+    expect(fixerCalls).toBe(0);
+    expect(result.trace.map((entry) => [entry.ruleId, entry.action])).toEqual([
+      ['whitelist.unknown-component', 'block'],
+      ['label', 'transform'],
+    ]);
+  });
+
   it('isolates fixer input from in-place mutation when the fixer rejects', () => {
     const ir = makeNode('r', 'Button', {}, {});
     const result = gate(ir, {

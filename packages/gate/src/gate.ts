@@ -583,6 +583,9 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
     trace.push(...checkSchema(ir, catalogSnapshot));
     trace.push(...checkWhitelist(ir, catalogSnapshot));
   }
+  const prePolicyBlocking = trace.some(
+    (entry) => entry.shadowAction === undefined && entry.action !== 'pass' && entry.action !== 'transform',
+  );
   let workingIr = ir;
   if (policyOption !== undefined) {
     const evaluate = policyOption as PolicyEvaluator;
@@ -625,13 +628,15 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
     if (evaluation.fixRequests.length > 0) {
-      // A fixer is only allowed to complete transform work.  If the same
-      // evaluation also contains an enforce block/approval entry, keep the
-      // original IR so the fixer cannot erase evidence for that decision and
-      // make the next gate pass.
-      const hasNonTransformEnforcement = evaluation.entries.some(
-        (entry) => entry.shadowAction === undefined && entry.action !== 'pass' && entry.action !== 'transform',
-      );
+      // A fixer is only allowed to complete transform work.  If schema or
+      // whitelist already blocks the pre-fix IR, or the same evaluation has an
+      // enforce block/approval entry, keep the original IR so the fixer cannot
+      // erase evidence or mutate the IR behind an already-blocked verdict.
+      const hasNonTransformEnforcement =
+        prePolicyBlocking ||
+        evaluation.entries.some(
+          (entry) => entry.shadowAction === undefined && entry.action !== 'pass' && entry.action !== 'transform',
+        );
       if (hasNonTransformEnforcement) {
         return { ir: workingIr, verdict: aggregate(trace), trace };
       }
