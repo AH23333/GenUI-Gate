@@ -111,6 +111,33 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     expect(() => new RuleProposer([{ ...CHIP_RULE(), description: 1 as unknown as string }])).toThrow(TypeError);
   });
 
+  it('rejects unknown own rule fields instead of silently dropping configuration', () => {
+    const customRule = {
+      id: 'custom-prefix',
+      description: 'uses a prefix field',
+      prefix: 'Hi',
+      instantiate(params: Record<string, unknown>) {
+        return {
+          kind: 'createSurface',
+          surfaceId: 's',
+          payload: { text: `${String((this as { prefix?: unknown }).prefix)}:${String(params['name'] ?? '')}` },
+        };
+      },
+    };
+    expect(() => new RuleProposer([customRule as never])).toThrow(
+      /rule "custom-prefix" has unknown key "prefix"/,
+    );
+    const typoRule = CHIP_RULE();
+    Object.defineProperty(typoRule, 'preifx', { value: 'Hi', enumerable: false });
+    expect(() => new RuleProposer([typoRule])).toThrow(/unknown key "preifx"/);
+    const symbolRule: Record<string | symbol, unknown> = { ...CHIP_RULE() };
+    symbolRule[Symbol('extra')] = true;
+    expect(() => new RuleProposer([symbolRule as unknown as ProposerRule])).toThrow(
+      /unknown key "Symbol\(extra\)"/,
+    );
+    expect(new RuleProposer(createDemoRules()).getRuleIds()).toHaveLength(5);
+  });
+
   it('instantiate 非函数抛 TypeError', () => {
     expect(() => new RuleProposer([{ ...CHIP_RULE(), instantiate: 'nope' as unknown as ProposerRule['instantiate'] }])).toThrow(TypeError);
   });

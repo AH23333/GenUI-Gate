@@ -253,6 +253,19 @@ export class RuleProposer {
       if (!instantiateField.readable || typeof instantiateField.value !== 'function') {
         throw new TypeError(`rule "${id}": instantiate must be a function`);
       }
+      let ruleKeys: (string | symbol)[];
+      try {
+        ruleKeys = Reflect.ownKeys(rule);
+      } catch {
+        throw new TypeError(`rule "${id}" keys are not readable`);
+      }
+      for (const key of ruleKeys) {
+        if (typeof key !== 'string' || (key !== 'id' && key !== 'description' && key !== 'instantiate')) {
+          throw new RangeError(
+            `rule "${id}" has unknown key "${String(key)}" (known: id, description, instantiate)`,
+          );
+        }
+      }
       if (this.rules.has(id)) {
         throw new RangeError(`duplicate rule id "${id}"`);
       }
