@@ -739,6 +739,62 @@ describe('stage (v2 §9.1/§9.2)', () => {
     ).toThrow(/must be a JSON value/);
   });
 
+  it('rejects non-plain gate results, trace entries, and trace JSON objects instead of coercing to empty', () => {
+    const baseEntry = {
+      ruleId: 'r',
+      severity: 'info' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'm',
+    };
+    const { session } = newSession();
+    expect(() =>
+      session.stage('z', mkGate(T1, 'pass', [{ ...baseEntry, before: new Date() } as never]), {}),
+    ).toThrow(/gateResult\.trace\[0\]\.before must be a JSON value/);
+    expect(() =>
+      session.stage('z', mkGate(T1, 'pass', [{ ...baseEntry, after: { nested: new Date() } } as never]), {}),
+    ).toThrow(/gateResult\.trace\[0\]\.after\.nested must be a JSON value/);
+    expect(() => session.stage('z', new Date() as never, {})).toThrow(/gateResult must be a plain object/);
+    const hostileGateProto = new Proxy(
+      { ...mkGate(T1, 'pass') },
+      {
+        getPrototypeOf(): never {
+          throw new Error('gate proto trap');
+        },
+      },
+    );
+    expect(() => session.stage('z', hostileGateProto as never, {})).toThrow(/gateResult is not readable/);
+
+    const customEntry = Object.assign(Object.create({ inherited: 'x' }), baseEntry);
+    expect(() => session.stage('z', mkGate(T1, 'pass', [customEntry as never]), {})).toThrow(
+      /gateResult\.trace\[0\] must be a plain object/,
+    );
+    const hostileEntryProto = new Proxy(
+      { ...baseEntry },
+      {
+        getPrototypeOf(): never {
+          throw new Error('entry proto trap');
+        },
+      },
+    );
+    expect(() => session.stage('z', mkGate(T1, 'pass', [hostileEntryProto as never]), {})).toThrow(
+      /gateResult\.trace\[0\] is not readable/,
+    );
+    const inheritedGate = Object.assign(Object.create({ extra: true }), mkGate(T1, 'pass'));
+    expect(() => session.stage('z', inheritedGate as never, {})).toThrow(/gateResult must be a plain object/);
+    expect(session.getStaged('z')).toBeNull();
+
+    const nullProtoEntry = Object.assign(Object.create(null), { ...baseEntry, before: { ok: 1 } });
+    const nullProtoGate = Object.assign(Object.create(null), {
+      ir: T1,
+      verdict: 'pass',
+      trace: [nullProtoEntry],
+    });
+    const staged = session.stage('z', nullProtoGate as never, {});
+    expect(staged.status).toBe('staged');
+    expect(session.getStaged('z')?.trace[0]?.before).toEqual({ ok: 1 });
+  });
+
   it('invalid confirmation policy fails closed before any state/event mutation', () => {
     const { session, events } = newSession();
     expect(() => session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'AUTO' as never })).toThrow(RangeError);

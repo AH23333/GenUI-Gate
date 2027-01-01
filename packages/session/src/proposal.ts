@@ -225,6 +225,15 @@ function snapshotTraceJson(
       }
       return out;
     }
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value);
+    } catch {
+      throw new RangeError(`${label} is not readable`);
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError(`${label} must be a JSON value`);
+    }
     let ownKeys: (string | symbol)[];
     try {
       ownKeys = Reflect.ownKeys(value as object);
@@ -293,6 +302,15 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
     throw new RangeError(`${label} is not readable`);
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
+  let entryProto: object | null;
+  try {
+    entryProto = Object.getPrototypeOf(raw);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (entryProto !== Object.prototype && entryProto !== null) {
+    throw new RangeError(`${label} must be a plain object`);
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(raw);
@@ -412,6 +430,15 @@ function assertGateResultShape(gateResult: unknown): void {
     throw new RangeError('gateResult must be an object');
   }
   if (isArray) throw new RangeError('gateResult must be an object');
+  let gateProto: object | null;
+  try {
+    gateProto = Object.getPrototypeOf(gateResult);
+  } catch {
+    throw new RangeError('gateResult is not readable');
+  }
+  if (gateProto !== Object.prototype && gateProto !== null) {
+    throw new RangeError('gateResult must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(gateResult);
