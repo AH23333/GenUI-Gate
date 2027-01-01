@@ -80,6 +80,15 @@ function assertRecordObject(value: unknown, label: string): void {
     throw new RangeError(`${label} must be an object`);
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError(`${label} must be an object`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`${label} must be a plain object`);
+  }
 }
 
 function readOwnField(target: unknown, key: string, label: string): OwnField {

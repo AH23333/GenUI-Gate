@@ -705,6 +705,36 @@ describe('fuzz harness descriptor boundaries', () => {
     expect(() => makeIterationInput(passive, options as unknown as RunOptions, 0)).toThrow(RangeError);
   });
 
+  it('rejects non-plain run options instead of silently dropping inherited corpus and artifacts', () => {
+    const passive: FuzzTarget = {
+      name: 'plain-options-canary',
+      description: 'accepts everything',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const baseOptions: RunOptions = { seed: 'plain', iterations: 1, timeBudgetMs: 60_000 };
+    const inherited = Object.assign(
+      Object.create({ corpusTexts: ['seed'], artifactDir: '/tmp/unused' }),
+      baseOptions,
+    ) as RunOptions;
+    expect(() => runFuzzTarget(passive, inherited)).toThrow(/fuzz options must be a plain object/);
+    expect(() => runAllTargets([passive], inherited)).toThrow(/fuzz options must be a plain object/);
+    expect(() => makeIterationInput(passive, inherited, 0)).toThrow(/fuzz options must be a plain object/);
+    const throwingProto = new Proxy(baseOptions, {
+      getPrototypeOf() {
+        throw new Error('boom');
+      },
+    });
+    expect(() => runFuzzTarget(passive, throwingProto)).toThrow(RangeError);
+    expect(() => runFuzzTarget(passive, throwingProto)).toThrow(/fuzz options must be an object/);
+    const nullProto = Object.assign(Object.create(null), baseOptions, { corpusTexts: ['seed'] }) as RunOptions;
+    expect(makeIterationInput(passive, nullProto, 0)).toBe(
+      makeIterationInput(passive, { ...baseOptions, corpusTexts: ['seed'] }, 0),
+    );
+    expect(runFuzzTarget(passive, Object.assign(Object.create(null), baseOptions) as RunOptions).iterations).toBe(1);
+  });
+
   it('rejects target names that could escape artifactDir before writing artifacts', () => {
     const baseTarget: FuzzTarget = {
       name: 'safe-target',
