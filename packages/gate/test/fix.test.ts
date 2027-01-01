@@ -89,6 +89,22 @@ describe('parseNodePath', () => {
     ]);
   });
 
+  it('decodes percent-escaped slot names emitted for path delimiters and percent signs', () => {
+    expect(parseNodePath('<root>/slots.100%25[0]')).toEqual([{ slot: '100%', index: 0 }]);
+    expect(parseNodePath('<root>/slots.a%5B0%5D%2Fslots.b[2]')).toEqual([
+      { slot: 'a[0]/slots.b', index: 2 },
+    ]);
+    expect(parseNodePath('<root>/slots.a%2525[0]')).toEqual([{ slot: 'a%25', index: 0 }]);
+    expect(parseNodePath('<root>/slots.a%2f[0]')).toEqual([{ slot: 'a/', index: 0 }]);
+  });
+
+  it('rejects malformed percent escapes in slot names', () => {
+    expect(parseNodePath('<root>/slots.a%[0]')).toBeNull();
+    expect(parseNodePath('<root>/slots.a%2[0]')).toBeNull();
+    expect(parseNodePath('<root>/slots.a%ZZ[0]')).toBeNull();
+    expect(parseNodePath('<root>/slots.a%41[0]')).toBeNull();
+  });
+
   it('rejects malformed prefixes, indices and slot names', () => {
     expect(parseNodePath('root')).toBeNull();
     expect(parseNodePath('<root>/content[0]')).toBeNull();
@@ -127,6 +143,28 @@ describe('applyFixes', () => {
     expect(result.ir.slots['content']![0]!.props['label']).toBeUndefined();
     // 结构共享：未修改的兄弟子树保持引用相等
     expect(result.ir.slots['content']![0]).toBe(root.slots['content']![0]);
+  });
+
+  it('applies a fixer to slots whose names contain percent signs or path delimiters', () => {
+    const target = makeNode('target', 'Text', {}, {});
+    const encodedRoot = makeNode('root', 'Row', {}, {
+      '100%': [target],
+      'a[0]/slots.b': [makeNode('exotic', 'Text', {}, {})],
+    });
+    const percentResult = applyFixes(
+      encodedRoot,
+      [request({ nodePath: '<root>/slots.100%25[0]' })],
+      FIXERS,
+    );
+    expect(percentResult.applied).toBe(1);
+    expect(percentResult.ir.slots['100%']![0]!.props['label']).toBe('auto');
+    const exoticResult = applyFixes(
+      encodedRoot,
+      [request({ nodePath: '<root>/slots.a%5B0%5D%2Fslots.b[0]' })],
+      FIXERS,
+    );
+    expect(exoticResult.applied).toBe(1);
+    expect(exoticResult.ir.slots['a[0]/slots.b']![0]!.props['label']).toBe('auto');
   });
 
   it('preserves non-enumerable own slots and node fields when rebuilding the fixed path', () => {

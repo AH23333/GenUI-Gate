@@ -54,8 +54,33 @@ interface Applied {
 
 /**
  * 解析 trace nodePath（`<root>/slots.a[0]/slots.b[2]` 形态）。
- * 返回 null 表示不可解析（宿主 slot 名含 `[`/`]`/`/` 等病态字符，或格式非法）。
+ * 槽名中的 `% / [ ]` 按路径约定编码为 `%25 %2F %5B %5D`，解析时还原；
+ * 返回 null 表示不可解析（非法转义、原始病态字符或格式非法）。
  */
+const SLOT_ESCAPES: Readonly<Record<string, string>> = {
+  '%25': '%',
+  '%2F': '/',
+  '%5B': '[',
+  '%5D': ']',
+};
+
+function decodeSlotName(encoded: string): string | null {
+  let decoded = '';
+  for (let i = 0; i < encoded.length; i += 1) {
+    const ch = encoded[i]!;
+    if (ch !== '%') {
+      decoded += ch;
+      continue;
+    }
+    const code = encoded.slice(i, i + 3).toUpperCase();
+    const replacement = SLOT_ESCAPES[code];
+    if (code.length !== 3 || replacement === undefined) return null;
+    decoded += replacement;
+    i += 2;
+  }
+  return decoded;
+}
+
 export function parseNodePath(path: string): PathSegment[] | null {
   const ROOT = '<root>';
   if (path === ROOT) return [];
@@ -65,7 +90,9 @@ export function parseNodePath(path: string): PathSegment[] | null {
   while (rest.length > 0) {
     const match = /^\/slots\.([^\[\]/]+)\[(\d+)\]/.exec(rest);
     if (match === null) return null;
-    segments.push({ slot: match[1]!, index: Number(match[2]) });
+    const slot = decodeSlotName(match[1]!);
+    if (slot === null || slot.length === 0) return null;
+    segments.push({ slot, index: Number(match[2]) });
     rest = rest.slice(match[0].length);
   }
   return segments;
