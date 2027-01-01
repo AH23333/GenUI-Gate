@@ -1351,6 +1351,90 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       },
       message: 'expected an integer',
     },
+    {
+      name: 'revert-failed 缺 error',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'a',
+          actionIndex: 0,
+          remainingActions: 1,
+          remainingSteps: 1,
+        });
+      },
+      message: 'error must be a string',
+    },
+    {
+      name: 'revert-failed error 非字符串',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'a',
+          actionIndex: 0,
+          error: 9,
+          remainingActions: 1,
+          remainingSteps: 1,
+        });
+      },
+      message: 'error must be a string',
+    },
+    {
+      name: 'revert-failed 缺 remainingActions',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'a',
+          actionIndex: 0,
+          error: 'x',
+          remainingSteps: 1,
+        });
+      },
+      message: 'expected an integer',
+    },
+    {
+      name: 'revert-failed remainingSteps 为 0',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'a',
+          actionIndex: 0,
+          error: 'x',
+          remainingActions: 1,
+          remainingSteps: 0,
+        });
+      },
+      message: 'remainingSteps must be a positive integer',
+    },
+    {
+      name: 'revert-failed cancelledInflight 为 0',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert-failed', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'a',
+          actionIndex: 0,
+          error: 'x',
+          remainingActions: 1,
+          remainingSteps: 1,
+          cancelledInflight: 0,
+        });
+      },
+      message: 'cancelledInflight must be a positive integer',
+    },
   ];
 
   for (const forged of cases) {

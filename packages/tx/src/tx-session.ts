@@ -982,6 +982,9 @@ export class TxSession {
               `ledger entry ${seq} (revert-failed): reason must be absent or "commit-atomic"`,
             );
           }
+          if (typeof payload.error !== 'string') {
+            throw new RangeError(`ledger entry ${seq} (revert-failed): error must be a string`);
+          }
           const reason = payload.reason === 'commit-atomic' ? 'commit-atomic' : null;
           if (reason === 'commit-atomic') {
             if (pendingAtomic === null || pendingAtomic.txId !== txId) {
@@ -1048,6 +1051,26 @@ export class TxSession {
           const kind = requireString(payload, 'actionKind', seq);
           if (kind !== top.actions[actionIndex]!.kind) {
             throw new RangeError(`ledger entry ${seq} (revert-failed): actionKind mismatch at index ${actionIndex}`);
+          }
+          const remainingActions = requireInt(payload, 'remainingActions', seq);
+          if (remainingActions < 1) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): remainingActions must be a positive integer`,
+            );
+          }
+          const remainingSteps = requireInt(payload, 'remainingSteps', seq);
+          if (remainingSteps < 1) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): remainingSteps must be a positive integer`,
+            );
+          }
+          if (payload.cancelledInflight !== undefined) {
+            const cancelledInflight = requireInt(payload, 'cancelledInflight', seq);
+            if (cancelledInflight < 1) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert-failed): cancelledInflight must be a positive integer`,
+              );
+            }
           }
           // 失败动作保持未补偿、单元留栈——重试只补未补偿动作（与存活会话语义一致）
           break;
