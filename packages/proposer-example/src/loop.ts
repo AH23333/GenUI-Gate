@@ -1,6 +1,6 @@
 import { A2UISession } from '@genui/adapter-a2ui';
 import type { A2UIMessage, A2UIMessageKind, AdapterResult } from '@genui/adapter-a2ui';
-import { gate } from '@genui/gate';
+import { DEFAULT_BUDGETS, DEFAULT_LIMITS, gate } from '@genui/gate';
 import type { GateOptions, GateResult } from '@genui/gate';
 import type { IRNode, JsonValue } from '@genui/ir';
 import { PendingFrameQueue, ProposalSession, SessionMetrics } from '@genui/session';
@@ -285,7 +285,25 @@ function snapshotGateOptions(value: unknown): GateOptions {
     }
     // Snapshot mutable nested option records at construction: otherwise a host
     // editing limits/budget/fixers after creating the loop changes gating.
-    copy[key] = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
+    const copied = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
+    if (key === 'limits' || key === 'budget') {
+      const defaults = key === 'limits' ? DEFAULT_LIMITS : DEFAULT_BUDGETS;
+      for (const nestedKey of Object.keys(copied)) {
+        if (!Object.hasOwn(defaults, nestedKey)) {
+          throw new RangeError(
+            `options.gateOptions.${key} has unknown key "${nestedKey}" (known: ${Object.keys(defaults).join(', ')})`,
+          );
+        }
+        const nestedValue = copied[nestedKey];
+        if (
+          nestedValue !== undefined &&
+          (typeof nestedValue !== 'number' || !Number.isFinite(nestedValue) || nestedValue < 0)
+        ) {
+          throw new RangeError(`options.gateOptions.${key}.${nestedKey} must be a finite non-negative number`);
+        }
+      }
+    }
+    copy[key] = copied;
   }
   if (copy.catalog !== undefined) {
     const catalog = snapshotCatalogValue(copy.catalog, 'options.gateOptions.catalog');

@@ -269,6 +269,50 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     );
   });
 
+  it('rejects unknown keys and non-finite/negative values in nested limits/budget at construction', () => {
+    const badNestedOptions: Array<[string, unknown, RegExp]> = [
+      [
+        'limits typo',
+        { limits: { maxNode: 1 } },
+        /options\.gateOptions\.limits has unknown key "maxNode" \(known: maxDepth, maxNodes, maxChildrenPerNode, maxPropBytes\)/,
+      ],
+      [
+        'limits negative',
+        { limits: { maxDepth: -1 } },
+        /options\.gateOptions\.limits\.maxDepth must be a finite non-negative number/,
+      ],
+      [
+        'limits NaN',
+        { limits: { maxNodes: Number.NaN } },
+        /options\.gateOptions\.limits\.maxNodes must be a finite non-negative number/,
+      ],
+      [
+        'budget typo',
+        { budget: { maxTextTypo: 10 } },
+        /options\.gateOptions\.budget has unknown key "maxTextTypo" \(known: maxTextLength, maxListLength\)/,
+      ],
+      [
+        'budget Infinity',
+        { budget: { maxListLength: Number.POSITIVE_INFINITY } },
+        /options\.gateOptions\.budget\.maxListLength must be a finite non-negative number/,
+      ],
+    ];
+    for (const [label, gateOptions, expected] of badNestedOptions) {
+      expect(
+        () => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: gateOptions as never }),
+        label,
+      ).toThrow(expected);
+    }
+    expect(
+      () =>
+        new ClosedLoop({
+          rules: [],
+          surfaceId: 'x',
+          gateOptions: { limits: { maxDepth: undefined }, budget: { maxTextLength: undefined } } as never,
+        }),
+    ).not.toThrow();
+  });
+
   it('snapshots gateOptions at construction so caller mutation cannot alter gating', () => {
     const gateOptions: Record<string, unknown> = {};
     const loop = createLoop({ gateOptions: gateOptions as never });
