@@ -164,7 +164,12 @@ function snapshotSpecimenSource(value: unknown, label: string): SnapshotSpecimen
 }
 
 function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
-  assertKnownKeys(value, SPECIMEN_KEYS, label);
+  const listedKeys = assertKnownKeys(value, SPECIMEN_KEYS, label);
+  if (!listedKeys.has('raw')) {
+    throw new RangeError(`${label}.raw must be an own data property`);
+  }
+  const raw = readOwnField(value, 'raw', label);
+  if (typeof raw !== 'string') throw new RangeError(`${label}.raw must be a string`);
   const reportRaw = readOwnField(value, 'report', label);
   return {
     id: readRequiredString(value, 'id', label),

@@ -157,6 +157,25 @@ describe('corpus CLI', () => {
     expect(t.err.join('')).toContain('manifest missing at manifest.json');
   });
 
+  it('reports an unreadable manifest as a read error instead of missing', () => {
+    const t = makeIo();
+    t.files.set(PATHS.manifestPath, '{}');
+    const baseRead = t.io.read.bind(t.io);
+    const io: CliIo = {
+      ...t.io,
+      read(path) {
+        if (path === PATHS.manifestPath) {
+          throw Object.assign(new Error("EACCES: permission denied, open 'manifest.json'"), { code: 'EACCES' });
+        }
+        return baseRead(path);
+      },
+    };
+    const code = runCorpusCli(io, ROOTS, PATHS, VERSION, ['validate']);
+    expect(code).toBe(1);
+    expect(t.err.join('')).toContain('cannot read manifest at manifest.json (EACCES: permission denied');
+    expect(t.err.join('')).not.toContain('manifest missing');
+  });
+
   it('builds manifest.json and the full site deterministically', () => {
     const first = makeIo();
     const codeA = runCorpusCli(legacyCliIo(first.io), ROOTS, PATHS, VERSION, ['build']);

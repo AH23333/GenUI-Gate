@@ -1,6 +1,7 @@
 import { audit } from '../../audit/src/analyze';
 import type { AuditReport } from '../../audit/src/types';
 import { isValidIsoDate } from './capture';
+import { errorMessage } from './io-errors';
 import type { CorpusSpecimen, SpecimenSource } from './types';
 
 /**
@@ -231,14 +232,19 @@ function loadCommunity(io: CorpusIo, roots: CorpusRoots, rel: string): CorpusSpe
       `community specimen ${rel}: missing provenance sidecar ${sidecarRel} (see packages/corpus/corpus/README.md)`,
     );
   }
+  let sidecarText: string;
+  try {
+    sidecarText = io.read(sidecarPath);
+  } catch (error) {
+    throw new Error(`community specimen ${rel}: cannot read sidecar ${sidecarRel} (${errorMessage(error)})`);
+  }
   let sidecarValue: unknown;
   try {
     // Strip a leading UTF-8 BOM: editors on Windows often save JSON with one,
     // and the audit analysis / catalog lint / MCP line reader already tolerate it.
-    const sidecarText = io.read(sidecarPath);
     sidecarValue = JSON.parse(sidecarText.startsWith('\uFEFF') ? sidecarText.slice(1) : sidecarText);
   } catch (error) {
-    throw new Error(`community specimen ${rel}: sidecar ${sidecarRel} is not valid JSON (${String(error)})`);
+    throw new Error(`community specimen ${rel}: sidecar ${sidecarRel} is not valid JSON (${errorMessage(error)})`);
   }
   const meta = parseSidecar(sidecarValue, rel);
   const raw = io.read(`${roots.communityRoot}/${rel}`);

@@ -271,6 +271,36 @@ describe('corpus manifest', () => {
     delete minimal.source.capturedAt;
     expect(buildManifest([minimal])).toEqual(buildManifest([base]));
   });
+
+  it('validates the specimen raw field as an own data string', () => {
+    const base = structuredClone(specimens[0]!);
+    const missingRaw = structuredClone(base) as unknown as Record<string, unknown>;
+    delete missingRaw['raw'];
+    expect(() => buildManifest([missingRaw as unknown as CorpusSpecimen])).toThrow(
+      /specimens\[0\]\.raw must be an own data property/,
+    );
+    expect(() => buildSite([missingRaw as unknown as CorpusSpecimen])).toThrow(
+      /specimens\[0\]\.raw must be an own data property/,
+    );
+
+    const nonStringRaw = structuredClone(base) as unknown as Record<string, unknown>;
+    nonStringRaw['raw'] = 7;
+    expect(() => buildManifest([nonStringRaw as unknown as CorpusSpecimen])).toThrow(
+      /specimens\[0\]\.raw must be a string/,
+    );
+
+    let reads = 0;
+    const accessorRaw = structuredClone(base);
+    Object.defineProperty(accessorRaw, 'raw', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return base.raw;
+      },
+    });
+    expect(() => buildManifest([accessorRaw])).toThrow(/specimens\[0\]\.raw must be an own data property/);
+    expect(reads).toBe(0);
+  });
   it('serializes manifests from own data descriptors without running getters or toJSON', () => {
     const manifest = buildManifest(specimens);
     const expected = renderManifestJson(manifest);
@@ -644,6 +674,29 @@ describe('community sidecar discipline (fail-loud provenance)', () => {
   it('rejects a malformed sidecar (not valid JSON)', () => {
     const io = fakeIo(communityFiles(VALID_SPEC, '{oops'));
     expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/sidecar greeting\.json\.meta\.json is not valid JSON/);
+  });
+
+  it('reports an unreadable sidecar as a read error, not invalid JSON', () => {
+    const base = fakeIo(communityFiles(VALID_SPEC, '{"name":"x","license":"MIT"}'));
+    const io: CorpusIo = {
+      ...base,
+      read(path) {
+        if (path.endsWith('.meta.json')) {
+          throw Object.assign(new Error("EACCES: permission denied, open 'greeting.json.meta.json'"), {
+            code: 'EACCES',
+          });
+        }
+        return base.read(path);
+      },
+    };
+    let message = '';
+    try {
+      loadCorpus(io, FAKE_ROOTS);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain('cannot read sidecar greeting.json.meta.json (EACCES: permission denied');
+    expect(message).not.toContain('not valid JSON');
   });
 
   it('rejects a non-object sidecar', () => {

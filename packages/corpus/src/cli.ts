@@ -3,6 +3,7 @@ import type { AuditReport } from '../../audit/src/types';
 import { captureSpecimen, captureSpecimenId } from './capture';
 import type { CaptureIo, CaptureRequest, CaptureResult } from './capture';
 import { buildManifest, buildSite, renderManifestJson } from './build';
+import { errorMessage, isMissingFileError } from './io-errors';
 import type { CorpusIo, CorpusRoots } from './load';
 import { loadCorpus } from './load';
 import type { CorpusSpecimen } from './types';
@@ -342,8 +343,14 @@ function runValidate(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpeci
   let actual: string;
   try {
     actual = io.read(paths.manifestPath);
-  } catch {
-    io.stderr(`corpus: manifest missing at ${safeText(paths.manifestPath)} - run "pnpm corpus build" to create it\n`);
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      io.stderr(`corpus: manifest missing at ${safeText(paths.manifestPath)} - run "pnpm corpus build" to create it\n`);
+    } else {
+      io.stderr(
+        `corpus: cannot read manifest at ${safeText(paths.manifestPath)} (${safeText(errorMessage(error))})\n`,
+      );
+    }
     return 1;
   }
   if (actual !== expected) {
