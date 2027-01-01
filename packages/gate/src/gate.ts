@@ -282,6 +282,15 @@ function cloneOwnRecord(
     return { ok: false, detail: `${label} is not readable` };
   }
   if (rawIsArray) return { ok: false, detail: `${label} must be an object` };
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(raw);
+  } catch {
+    return { ok: false, detail: `${label} is not readable` };
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    return { ok: false, detail: `${label} must be a plain object` };
+  }
   let recordKeys: (string | symbol)[];
   try {
     recordKeys = Reflect.ownKeys(raw);
@@ -382,6 +391,15 @@ function snapshotPolicyEvaluation(raw: unknown): SnapshotResult<PolicyEvaluation
     return { ok: false, detail: 'evaluation is not readable' };
   }
   if (rawIsArray) return { ok: false, detail: 'evaluation must be an object' };
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(raw);
+  } catch {
+    return { ok: false, detail: 'evaluation is not readable' };
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    return { ok: false, detail: 'evaluation must be a plain object' };
+  }
   let evaluationKeys: (string | symbol)[];
   try {
     evaluationKeys = Reflect.ownKeys(raw);

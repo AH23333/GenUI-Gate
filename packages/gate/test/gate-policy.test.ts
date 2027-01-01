@@ -1048,6 +1048,93 @@ describe('hostile policy evaluation results', () => {
     expect(requestExtra.trace.some((entry) => entry.ruleId === 'policy.unreadable-result')).toBe(true);
   });
 
+  it('rejects non-plain policy evaluation, trace entry, and fix request records', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'shadowed',
+    };
+    const expectUnreadable = (result: ReturnType<typeof gate>, label: string): void => {
+      expect(result.verdict, label).toBe('block');
+      expect(
+        result.trace.some((entry) => entry.ruleId === 'policy.unreadable-result'),
+        label,
+      ).toBe(true);
+    };
+
+    const inheritedEntry = Object.assign(
+      Object.create({ shadowAction: 'block', before: { a: 1 }, after: { a: 2 } }),
+      validEntry,
+    );
+    expectUnreadable(
+      gate(tree(), { policy: () => ({ entries: [inheritedEntry as never], fixRequests: [] }) }),
+      'inherited entry',
+    );
+
+    const inheritedEvaluation = Object.assign(Object.create({ extra: true }), {
+      entries: [],
+      fixRequests: [],
+    });
+    expectUnreadable(
+      gate(tree(), { policy: () => inheritedEvaluation as never }),
+      'inherited evaluation',
+    );
+
+    const inheritedFixRequest = Object.assign(Object.create({ extra: true }), {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      nodePath: '<root>',
+      fixer: 'ensureLabel',
+      message: 'fix',
+    });
+    expectUnreadable(
+      gate(tree(), {
+        policy: () => ({ entries: [], fixRequests: [inheritedFixRequest as never] }),
+        fixers: FIXERS,
+      }),
+      'inherited fix request',
+    );
+
+    class EvaluationRecord {
+      readonly entries: unknown[] = [];
+      readonly fixRequests: unknown[] = [];
+    }
+    expectUnreadable(
+      gate(tree(), { policy: () => new EvaluationRecord() as never }),
+      'class evaluation',
+    );
+
+    const hostilePrototype = new Proxy(
+      { entries: [], fixRequests: [] },
+      {
+        getPrototypeOf() {
+          throw new Error('proto boom');
+        },
+      },
+    );
+    expectUnreadable(
+      gate(tree(), { policy: () => hostilePrototype as never }),
+      'hostile prototype',
+    );
+
+    const nullProtoEntry = Object.assign(Object.create(null), {
+      ruleId: 'policy.test',
+      severity: 'info' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    });
+    const nullProtoEvaluation = Object.assign(Object.create(null), {
+      entries: [nullProtoEntry],
+      fixRequests: [],
+    });
+    const accepted = gate(tree(), { policy: () => nullProtoEvaluation as never });
+    expect(accepted.verdict).toBe('pass');
+    expect(accepted.trace[0]).toMatchObject({ ruleId: 'policy.test', action: 'pass' });
+  });
+
   it('rejects non-enumerable unknown keys in policy evaluation and entry records', () => {
     const validEntry = {
       ruleId: 'policy.test',
