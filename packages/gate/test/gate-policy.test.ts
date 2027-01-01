@@ -971,6 +971,50 @@ describe('hostile policy evaluation results', () => {
     expect(legalShadow.trace[0]).toMatchObject({ shadowAction: 'block', severity: 'error', action: 'pass' });
   });
 
+  it('rejects shadow policy trace entries whose severity/shadowAction pair is illegal (KAN-467)', () => {
+    const validEntry = {
+      ruleId: 'policy.test',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'ok',
+    };
+    const badShadowEntries: unknown[] = [
+      { ...validEntry, severity: 'info', action: 'pass', shadowAction: 'block' },
+      { ...validEntry, severity: 'info', action: 'pass', shadowAction: 'transform' },
+      { ...validEntry, severity: 'warn', action: 'pass', shadowAction: 'block' },
+      { ...validEntry, severity: 'critical', action: 'pass', shadowAction: 'pass' },
+    ];
+    for (const entry of badShadowEntries) {
+      const result = gate(tree(), {
+        policy: () => ({ entries: [entry as never], fixRequests: [] }),
+      });
+      expect(result.verdict, JSON.stringify(entry)).toBe('block');
+      expect(result.trace).toHaveLength(1);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'policy.unreadable-result',
+        severity: 'critical',
+        action: 'block',
+      });
+    }
+    for (const entry of [
+      { ...validEntry, severity: 'warn', action: 'pass', shadowAction: 'requireApproval' },
+      { ...validEntry, severity: 'error', action: 'pass', shadowAction: 'transform' },
+      { ...validEntry, severity: 'info', action: 'pass', shadowAction: 'pass' },
+      { ...validEntry, severity: 'critical', action: 'pass', shadowAction: 'block' },
+    ]) {
+      const result = gate(tree(), {
+        policy: () => ({ entries: [entry as never], fixRequests: [] }),
+      });
+      expect(result.verdict, JSON.stringify(entry)).toBe('pass');
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'policy.test',
+        action: 'pass',
+        shadowAction: entry.shadowAction,
+      });
+    }
+  });
+
   it('rejects optional policy trace fields whose descriptor vanishes instead of dropping shadowAction and evidence', () => {
     const validEntry = {
       ruleId: 'policy.test',

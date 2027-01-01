@@ -349,6 +349,11 @@ function validateTraceEntrySnapshot(record: Record<string, unknown>, label: stri
     if (record.action !== 'pass') {
       return `${label}.shadowAction is only valid on pass entries`;
     }
+    if (
+      !isValidVerdictCombo(record.severity as Severity, record.shadowAction as VerdictAction)
+    ) {
+      return `${label}.severity/shadowAction combination is not legal`;
+    }
   } else if (
     !isValidVerdictCombo(record.severity as Severity, record.action as VerdictAction)
   ) {
