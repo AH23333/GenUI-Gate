@@ -829,6 +829,22 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'no staged transaction matching',
     },
     {
+      name: '非确认 stage 伪造 commit-denied',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-denied', { txId: 't1', reason: 'confirmation-required' });
+      },
+      message: 'does not require confirmation',
+    },
+    {
+      name: '非确认批 stage 伪造 commit-denied',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit-denied', { txId: 't1', reason: 'confirmation-required' });
+      },
+      message: 'does not require confirmation',
+    },
+    {
       name: 'commit-failed 无 staged',
       build: (ledger) =>
         ledger.append('commit-failed', { txId: 't1', unitType: 'single', failedAtIndex: 0, error: 'x', appliedEvidence: [] }),

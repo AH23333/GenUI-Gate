@@ -799,6 +799,11 @@ export class TxSession {
               `ledger entry ${seq} (commit-denied): no staged transaction matching ${JSON.stringify(txId)}`,
             );
           }
+          if (!staged.requiresConfirmation) {
+            throw new RangeError(
+              `ledger entry ${seq} (commit-denied): staged ${txId} does not require confirmation`,
+            );
+          }
           break;
         }
         case 'commit-failed': {
