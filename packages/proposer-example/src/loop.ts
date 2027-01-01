@@ -146,7 +146,9 @@ function readOwnField(record: object, key: string): OwnRead {
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object') return false;
   try {
-    return !Array.isArray(value);
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
   } catch {
     return false;
   }
@@ -179,7 +181,13 @@ function copyOwnDataRecord(value: Record<string, unknown>, label: string): Recor
 }
 
 function snapshotCatalogValue(value: unknown, label: string, active = new Set<object>()): unknown {
-  if (value === null || value === undefined || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new RangeError(label + ' must contain only JSON-like data');
+    }
     return value;
   }
   if (typeof value !== 'object') {
@@ -253,20 +261,38 @@ function snapshotCatalogValue(value: unknown, label: string, active = new Set<ob
   }
 }
 
+const GATE_OPTION_KEYS = ['limits', 'catalog', 'budget', 'policy', 'fixers'] as const;
+
 function snapshotGateOptions(value: unknown): GateOptions {
   if (value === undefined) return {};
-  if (!isObjectRecord(value)) throw new RangeError('options.gateOptions must be an object');
+  if (!isObjectRecord(value)) throw new RangeError('options.gateOptions must be a plain object');
   const copy = copyOwnDataRecord(value, 'options.gateOptions');
-  for (const key of ['limits', 'budget', 'fixers'] as const) {
-    const nested = copy[key];
-    // Snapshot mutable nested option records at construction: otherwise a host
-    // editing limits/budget/fixers after creating the loop changes gating.
-    if (nested !== undefined && isObjectRecord(nested)) {
-      copy[key] = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
+  for (const key of Object.keys(copy)) {
+    if (!(GATE_OPTION_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `options.gateOptions has unknown key "${key}" (known: ${GATE_OPTION_KEYS.join(', ')})`,
+      );
     }
   }
+  if (copy['policy'] !== undefined && typeof copy['policy'] !== 'function') {
+    throw new RangeError('options.gateOptions.policy must be a function');
+  }
+  for (const key of ['limits', 'budget', 'fixers'] as const) {
+    const nested = copy[key];
+    if (nested === undefined) continue;
+    if (!isObjectRecord(nested)) {
+      throw new RangeError(`options.gateOptions.${key} must be a plain object`);
+    }
+    // Snapshot mutable nested option records at construction: otherwise a host
+    // editing limits/budget/fixers after creating the loop changes gating.
+    copy[key] = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
+  }
   if (copy.catalog !== undefined) {
-    copy.catalog = snapshotCatalogValue(copy.catalog, 'options.gateOptions.catalog');
+    const catalog = snapshotCatalogValue(copy.catalog, 'options.gateOptions.catalog');
+    if (!isObjectRecord(catalog)) {
+      throw new RangeError('options.gateOptions.catalog must be a plain object');
+    }
+    copy.catalog = catalog;
   }
   return copy as GateOptions;
 }

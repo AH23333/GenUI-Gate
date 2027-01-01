@@ -203,6 +203,34 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     }
   });
 
+  it('rejects non-plain, unknown, or malformed gateOptions at construction', () => {
+    const inheritedLimits = Object.create({ limits: { maxNodes: 0 } }) as Record<string, unknown>;
+    const badGateOptions: Array<[string, unknown, RegExp]> = [
+      ['inherited limits', inheritedLimits, /options\.gateOptions must be a plain object/],
+      ['Date record', new Date(), /options\.gateOptions must be a plain object/],
+      ['unknown key', { limitz: { maxNodes: 0 } }, /options\.gateOptions has unknown key "limitz"/],
+      ['null limits', { limits: null }, /options\.gateOptions\.limits must be a plain object/],
+      ['array limits', { limits: [] }, /options\.gateOptions\.limits must be a plain object/],
+      ['primitive budget', { budget: 42 }, /options\.gateOptions\.budget must be a plain object/],
+      ['array fixers', { fixers: [] }, /options\.gateOptions\.fixers must be a plain object/],
+      ['invalid policy', { policy: 'never' }, /options\.gateOptions\.policy must be a function/],
+      ['array catalog', { catalog: [] }, /options\.gateOptions\.catalog must be a plain object/],
+      ['null catalog', { catalog: null }, /options\.gateOptions\.catalog must be a plain object/],
+    ];
+    for (const [label, gateOptions, expected] of badGateOptions) {
+      expect(
+        () => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: gateOptions as never }),
+        label,
+      ).toThrow(expected);
+    }
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', metricsOptions: new Date() as never })).toThrow(
+      /options\.metricsOptions must be an object/,
+    );
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', arbitration: new Date() as never })).toThrow(
+      /options\.arbitration must be an object/,
+    );
+  });
+
   it('snapshots gateOptions at construction so caller mutation cannot alter gating', () => {
     const gateOptions: Record<string, unknown> = {};
     const loop = createLoop({ gateOptions: gateOptions as never });
@@ -251,6 +279,24 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     const state = loop.propose({ ruleId: 'text' });
     expect(state.denied).toEqual({ reason: 'blocked', message: 'proposal blocked by gate' });
     expect(state.staged).toBeNull();
+  });
+
+  it('rejects non-JSON catalog values at construction instead of deferring to gate-error', () => {
+    const badSchemas = [
+      { type: 'object', properties: { text: { const: undefined } } },
+      { type: 'object', properties: { text: { const: Number.NaN } } },
+      { type: 'object', enum: [Number.POSITIVE_INFINITY] },
+      { type: 'object', enum: [Number.NEGATIVE_INFINITY] },
+      { type: 'object', required: [undefined] },
+    ];
+    for (const propsSchema of badSchemas) {
+      const catalog = { Text: { propsSchema } } as unknown as Catalog;
+      expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: { catalog } })).toThrow(
+        /must contain only JSON-like data/,
+      );
+    }
+    const valid = { Text: { propsSchema: { type: 'object', enum: [{ ok: 1 }] } } } as unknown as Catalog;
+    expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: { catalog: valid } })).not.toThrow();
   });
 
   it('preserves own __proto__ catalog keys during the snapshot', () => {
