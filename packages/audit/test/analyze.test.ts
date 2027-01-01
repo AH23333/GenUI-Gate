@@ -496,6 +496,35 @@ describe('audit: report totals', () => {
     ).toThrow(/policyMeta must be an object/);
   });
 
+  it('rejects non-plain audit options records instead of silently skipping policy evaluation', () => {
+    const spec = createSurface('s', [{ id: 'root', component: 'Text', text: 'hi' }]);
+    const policy = () => ({
+      entries: [
+        { ruleId: 'audit.probe', severity: 'error', action: 'block', nodePath: '<root>', message: 'blocked' },
+      ],
+      fixRequests: [],
+    });
+    expect(() => audit(spec, new Date() as never)).toThrow(/audit options must be a plain object/);
+    const hostileProto = new Proxy({}, {
+      getPrototypeOf(): never {
+        throw new Error('proto trap');
+      },
+    });
+    expect(() => audit(spec, hostileProto as never)).toThrow(/audit options must be an object/);
+    const inherited = Object.create({ policy }) as Record<string, unknown>;
+    expect(() => audit(spec, inherited as never)).toThrow(/audit options must be a plain object/);
+    const ownOnCustomProto = Object.create(
+      { policy },
+      { policy: { value: policy, enumerable: true, configurable: true, writable: true } },
+    ) as Record<string, unknown>;
+    expect(() => audit(spec, ownOnCustomProto as never)).toThrow(/audit options must be a plain object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['policy'] = policy;
+    const report = audit(spec, nullProto as never);
+    expect(report.surfaces[0]?.ruleHits.map((hit) => hit.ruleId)).toEqual(['audit.probe']);
+    expect(report.surfaces[0]?.verdict).toBe('block');
+  });
+
   it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);

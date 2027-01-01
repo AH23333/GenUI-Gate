@@ -66,6 +66,15 @@ function snapshotAuditOptions(options: AuditOptions): {
     throw new RangeError('audit options must be an object');
   }
   if (optionsIsArray) throw new RangeError('audit options must be an object');
+  let optionsProto: object | null;
+  try {
+    optionsProto = Object.getPrototypeOf(options);
+  } catch {
+    throw new RangeError('audit options must be an object');
+  }
+  if (optionsProto !== Object.prototype && optionsProto !== null) {
+    throw new RangeError('audit options must be a plain object');
+  }
   let optionKeys: (string | symbol)[];
   try {
     optionKeys = Reflect.ownKeys(options);
