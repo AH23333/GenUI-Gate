@@ -221,6 +221,26 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     ).toThrow(/devtools props\.eventLimit must be an own data property/);
   });
 
+  it('rejects non-plain props instead of dropping inherited surface and eventLimit', () => {
+    const snap = drive(staged(1, 'pass')).snapshot();
+    const call = (props: unknown): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const inherited = Object.assign(
+      Object.create({ surface: SURFACE, eventLimit: 0 }),
+      { snapshot: snap },
+    );
+    expect(() => call(inherited)).toThrow(
+      /devtools props must be an object with own data properties/,
+    );
+    class PanelProps {
+      readonly snapshot = snap;
+      readonly surface = SURFACE;
+    }
+    expect(() => call(new PanelProps())).toThrow(
+      /devtools props must be an object with own data properties/,
+    );
+  });
+
   it('reads props, snapshot, zones, events and surface via own data descriptors without running getters', () => {
     const snap = drive(staged(1, 'pass'), committed(1, true)).snapshot();
     let reads = 0;

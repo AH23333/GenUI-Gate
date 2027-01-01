@@ -304,7 +304,14 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
 function snapshotPanelPropKeys(props: unknown): ReadonlySet<string> {
   let keys: (string | symbol)[];
   try {
-    keys = Reflect.ownKeys(props as object);
+    if (props === null || typeof props !== 'object' || Array.isArray(props)) {
+      throw new RangeError('devtools props must be an object with own data properties');
+    }
+    const proto = Object.getPrototypeOf(props);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('devtools props must be an object with own data properties');
+    }
+    keys = Reflect.ownKeys(props);
   } catch {
     throw new RangeError('devtools props must be an object with own data properties');
   }

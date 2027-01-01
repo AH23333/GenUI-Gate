@@ -280,6 +280,20 @@ describe('pending 渲染态（v2 §5.2）', () => {
     );
   });
 
+  it('rejects non-plain props instead of dropping inherited badge', () => {
+    const inherited = Object.assign(Object.create({ badge: 'Inherited badge' }), { children: null });
+    expect(() => PendingBoundary(inherited as never)).toThrow(
+      /pending-boundary: props must be an object with own data properties/,
+    );
+    class PropsRecord {
+      readonly children = null;
+      readonly badge = 'Inherited badge';
+    }
+    expect(() => PendingBoundary(new PropsRecord() as never)).toThrow(
+      /pending-boundary: props must be an object with own data properties/,
+    );
+  });
+
   it('reads props via own data descriptors without running getters', () => {
     let reads = 0;
     const badgeGetter: Record<string, unknown> = { children: null };

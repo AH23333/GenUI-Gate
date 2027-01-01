@@ -92,6 +92,10 @@ function readOptionalProp(props: object, key: string, listedKeys: ReadonlySet<st
 function snapshotSurfacePropKeys(props: object): ReadonlySet<string> {
   let keys: (string | symbol)[];
   try {
+    const proto = Object.getPrototypeOf(props);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('gate-surface: props must be an object with own data properties');
+    }
     keys = Reflect.ownKeys(props);
   } catch {
     throw new RangeError('gate-surface: props must be an object with own data properties');

@@ -388,6 +388,28 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(skips).toEqual([]);
   });
 
+  it('rejects non-plain props on IrView and IrNodesView instead of dropping inherited onSkip', () => {
+    const tree = n('a', 'Label', { text: 'hi' });
+    const inheritedView = Object.assign(Object.create({ onSkip: () => undefined }), {
+      node: tree,
+      catalog,
+    });
+    expect(() => IrView(inheritedView as never)).toThrow(
+      /ir-view: props must be an object with own data properties/,
+    );
+    const inheritedNodes = Object.assign(Object.create({ extra: true }), { nodes: [tree] });
+    expect(() => IrNodesView(inheritedNodes as never)).toThrow(
+      /ir-view: props must be an object with own data properties/,
+    );
+    class ViewProps {
+      readonly node = tree;
+      readonly catalog = catalog;
+    }
+    expect(() => IrView(new ViewProps() as never)).toThrow(
+      /ir-view: props must be an object with own data properties/,
+    );
+  });
+
   it('reads IrView and IrNodesView props via own descriptors without running getters', () => {
     let reads = 0;
     const tree = n('a', 'Label', { text: 'hi' });

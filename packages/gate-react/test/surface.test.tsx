@@ -453,6 +453,25 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     }
   });
 
+  it('rejects non-plain props instead of dropping inherited optional fields', () => {
+    const w = wired();
+    const catalog = makeCatalog(w.onClick);
+    const inherited = Object.assign(Object.create({ fallback: () => null, onSkip: () => undefined }), {
+      controller: w.controller,
+      catalog,
+    });
+    expect(() => GateSurface(inherited as unknown as Parameters<typeof GateSurface>[0])).toThrow(
+      /gate-surface: props must be an object with own data properties/,
+    );
+    class PropsRecord {
+      readonly controller = w.controller;
+      readonly catalog = catalog;
+    }
+    expect(() => GateSurface(new PropsRecord() as unknown as Parameters<typeof GateSurface>[0])).toThrow(
+      /gate-surface: props must be an object with own data properties/,
+    );
+  });
+
   it('rejects invalid staged verdict and denied reason enum values', () => {
     const w = wired();
     const catalog = makeCatalog(w.onClick);

@@ -193,6 +193,10 @@ function snapshotIrViewPropKeys(props: unknown): ReadonlySet<string> {
   if (propsIsArray) throw new RangeError('ir-view: props must be an object with own data properties');
   let keys: (string | symbol)[];
   try {
+    const proto = Object.getPrototypeOf(props);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('ir-view: props must be an object with own data properties');
+    }
     keys = Reflect.ownKeys(props);
   } catch {
     throw new RangeError('ir-view: props must be an object with own data properties');
