@@ -300,4 +300,47 @@ describe('pointerSet', () => {
     expect(Object.prototype).not.toHaveProperty('a');
     expect(pointerGet(doc, '/a/constructor')).toBe('own');
   });
+
+  it('throws without half-splicing when a later array entry is an accessor', () => {
+    let reads = 0;
+    const items: unknown[] = ['a', 'b', 'c', 'd'];
+    Object.defineProperty(items, '3', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        reads += 1;
+        return 'hostile';
+      },
+    });
+    const root: Record<string, unknown> = { items };
+    expect(() => pointerSet(root, '/items/1', null)).toThrow(PointerError);
+    expect(reads).toBe(0);
+    expect(items.length).toBe(4);
+    expect([items[0], items[1], items[2]]).toEqual(['a', 'b', 'c']);
+    const descriptor = Object.getOwnPropertyDescriptor(items, '3');
+    expect(descriptor !== undefined && !('value' in descriptor)).toBe(true);
+  });
+
+  it('throws without half-splicing when a later target slot is non-configurable', () => {
+    const items: unknown[] = ['a', 'b', 'c', 'd'];
+    Object.defineProperty(items, '2', {
+      value: 'c',
+      writable: true,
+      enumerable: true,
+      configurable: false,
+    });
+    const root: Record<string, unknown> = { items };
+    expect(() => pointerSet(root, '/items/1', null)).toThrow(PointerError);
+    expect(items.length).toBe(4);
+    expect([items[0], items[1], items[2], items[3]]).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('throws without half-splicing when the array length cannot be shrunk', () => {
+    const items: unknown[] = ['a', 'b', 'c'];
+    Object.defineProperty(items, 'length', { writable: false });
+    const root: Record<string, unknown> = { items };
+    expect(() => pointerSet(root, '/items/0', null)).toThrow(/cannot shrink array length/);
+    expect(items.length).toBe(3);
+    expect([items[0], items[1], items[2]]).toEqual(['a', 'b', 'c']);
+  });
 });

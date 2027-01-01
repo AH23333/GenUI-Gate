@@ -105,13 +105,77 @@ function arrayLength(container: object): number {
   return length.value;
 }
 
+type ArrayDeleteSource = { readonly kind: 'data'; readonly value: unknown } | { readonly kind: 'missing' };
+
 function deleteArrayEntry(container: object, index: number, length: number): void {
+  // Preflight every source read, overwrite/delete target and the final
+  // length shrink before mutating anything. A hostile accessor or a locked
+  // slot later in the array must throw without shifting earlier elements
+  // into a half-spliced array.
+  const sources: ArrayDeleteSource[] = [];
   for (let i = index; i < length - 1; i++) {
     const next = readOwn(container, String(i + 1));
     if (next.kind === 'hostile') {
       throw new PointerError(`array entry ${i + 1} is not an own data property`);
     }
-    if (next.kind === 'missing') {
+    sources.push(next.kind === 'data' ? { kind: 'data', value: next.value } : { kind: 'missing' });
+  }
+  for (let offset = 0; offset < sources.length; offset++) {
+    const targetKey = String(index + offset);
+    let targetDescriptor: PropertyDescriptor | undefined;
+    try {
+      targetDescriptor = Object.getOwnPropertyDescriptor(container, targetKey);
+    } catch {
+      throw new PointerError(`cannot read array entry ${index + offset}`);
+    }
+    if (targetDescriptor === undefined) {
+      if (sources[offset]!.kind === 'data') {
+        let extensible = false;
+        try {
+          extensible = Object.isExtensible(container);
+        } catch {
+          throw new PointerError(`cannot write property "${targetKey}"`);
+        }
+        if (!extensible) throw new PointerError(`cannot write property "${targetKey}"`);
+      }
+      continue;
+    }
+    if (!('value' in targetDescriptor) || !targetDescriptor.configurable) {
+      throw new PointerError(
+        sources[offset]!.kind === 'missing'
+          ? `cannot delete array entry ${index + offset}`
+          : `cannot write property "${targetKey}"`,
+      );
+    }
+  }
+  let lastDescriptor: PropertyDescriptor | undefined;
+  try {
+    lastDescriptor = Object.getOwnPropertyDescriptor(container, String(length - 1));
+  } catch {
+    throw new PointerError(`cannot delete array entry ${length - 1}`);
+  }
+  if (lastDescriptor !== undefined && !lastDescriptor.configurable) {
+    throw new PointerError(`cannot delete array entry ${length - 1}`);
+  }
+  let lengthDescriptor: PropertyDescriptor | undefined;
+  try {
+    lengthDescriptor = Object.getOwnPropertyDescriptor(container, 'length');
+  } catch {
+    throw new PointerError('cannot shrink array length');
+  }
+  if (
+    lengthDescriptor === undefined ||
+    !('value' in lengthDescriptor) ||
+    lengthDescriptor.writable !== true ||
+    lengthDescriptor.value !== length
+  ) {
+    throw new PointerError('cannot shrink array length');
+  }
+
+  for (let offset = 0; offset < sources.length; offset++) {
+    const i = index + offset;
+    const source = sources[offset]!;
+    if (source.kind === 'missing') {
       try {
         if (!Reflect.deleteProperty(container, String(i))) {
           throw new PointerError(`cannot delete array entry ${i}`);
@@ -121,7 +185,7 @@ function deleteArrayEntry(container: object, index: number, length: number): voi
         throw new PointerError(`cannot delete array entry ${i}`);
       }
     } else {
-      writeOwn(container, String(i), next.value);
+      writeOwn(container, String(i), source.value);
     }
   }
   try {
