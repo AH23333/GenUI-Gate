@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { audit, auditExitCode, runAudit } from '../src/analyze';
 import { renderGithub } from '../src/github';
-import type { AuditReport } from '../src/types';
+import type { AuditReport, RuleHit } from '../src/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const officialFixtures = join(here, '..', '..', 'adapter-a2ui', 'test', 'fixtures', 'official');
@@ -352,6 +352,43 @@ describe('audit: report totals', () => {
       },
     ];
     expect(() => auditExitCode(unknownShadowAction)).toThrow(/shadowAction must be pass/);
+  });
+
+  it('rejects illegal severity/action combinations in exit-code validation (KAN-471)', () => {
+    const passing = audit(readOfficial('basic-v1', '00_simple-text.json'));
+    const clone = (): AuditReport => JSON.parse(JSON.stringify(passing)) as AuditReport;
+    const invalidHits: Array<[RuleHit, RegExp]> = [
+      [
+        { ruleId: 'rule', severity: 'error', action: 'pass', count: 1, samples: [] },
+        /severity\/action combination is not legal/,
+      ],
+      [
+        { ruleId: 'rule', severity: 'critical', action: 'pass', count: 1, samples: [] },
+        /severity\/action combination is not legal/,
+      ],
+      [
+        {
+          ruleId: 'rule',
+          severity: 'info',
+          action: 'pass',
+          shadow: true,
+          shadowAction: 'block',
+          count: 1,
+          samples: [],
+        },
+        /severity\/shadowAction combination is not legal/,
+      ],
+    ];
+    for (const [hit, pattern] of invalidHits) {
+      const forged = clone();
+      forged.surfaces[0]!.ruleHits = [hit];
+      expect(() => auditExitCode(forged)).toThrow(pattern);
+    }
+    const legal = clone();
+    legal.surfaces[0]!.ruleHits = [
+      { ruleId: 'rule', severity: 'warn', action: 'pass', count: 1, samples: [] },
+    ];
+    expect(auditExitCode(legal)).toBe(0);
   });
 
   it('rejects unknown adapter issue codes in exit-code validation', () => {

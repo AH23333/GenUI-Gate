@@ -1,6 +1,6 @@
 import { adaptA2UI } from '@genui/adapter-a2ui';
 import type { AdapterIssue, AdapterIssueCode } from '@genui/adapter-a2ui';
-import { gate } from '@genui/gate';
+import { gate, isValidVerdictCombo } from '@genui/gate';
 import type { GateResult, Severity, TraceEntry, VerdictAction } from '@genui/gate';
 import { sha256Hex, specHash } from '@genui/ir';
 import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
@@ -481,9 +481,27 @@ function assertKnownReportOutcomes(report: AuditReport): void {
           `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].action must be pass, transform, requireApproval, or block`,
         );
       }
-      if (hit.shadowAction !== undefined && !Object.hasOwn(ACTION_RANK, hit.shadowAction)) {
+      if (hit.shadowAction !== undefined) {
+        if (!Object.hasOwn(ACTION_RANK, hit.shadowAction)) {
+          throw new RangeError(
+            `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].shadowAction must be pass, transform, requireApproval, or block`,
+          );
+        }
+        if (hit.action !== 'pass') {
+          throw new RangeError(
+            `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].shadowAction is only valid on pass entries`,
+          );
+        }
+        if (
+          !isValidVerdictCombo(hit.severity as Severity, hit.shadowAction as VerdictAction)
+        ) {
+          throw new RangeError(
+            `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].severity/shadowAction combination is not legal`,
+          );
+        }
+      } else if (!isValidVerdictCombo(hit.severity as Severity, hit.action as VerdictAction)) {
         throw new RangeError(
-          `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].shadowAction must be pass, transform, requireApproval, or block`,
+          `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].severity/action combination is not legal`,
         );
       }
     }
