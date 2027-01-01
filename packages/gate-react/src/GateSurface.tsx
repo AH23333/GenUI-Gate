@@ -70,18 +70,37 @@ function readOwnDataField(target: unknown, key: string, label: string): unknown 
   return descriptor.value;
 }
 
-function readOptionalProp(props: object, key: string): unknown {
+function readOptionalProp(props: object, key: string, listedKeys: ReadonlySet<string>): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {
     descriptor = Object.getOwnPropertyDescriptor(props, key);
   } catch {
     throw new RangeError(`gate-surface: props.${key} must be an own data property`);
   }
-  if (descriptor === undefined) return undefined;
+  if (descriptor === undefined) {
+    if (listedKeys.has(key)) {
+      throw new RangeError(`gate-surface: props.${key} must be an own data property`);
+    }
+    return undefined;
+  }
   if (!('value' in descriptor)) {
     throw new RangeError(`gate-surface: props.${key} must be an own data property`);
   }
   return descriptor.value;
+}
+
+function snapshotSurfacePropKeys(props: object): ReadonlySet<string> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(props);
+  } catch {
+    throw new RangeError('gate-surface: props must be an object with own data properties');
+  }
+  const listedKeys = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listedKeys.add(key);
+  }
+  return listedKeys;
 }
 
 interface SafeGateSurfaceProps {
@@ -119,13 +138,14 @@ function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {
   if (propsIsArray) {
     throw new RangeError('gate-surface: props must be an object with own data properties');
   }
+  const listedKeys = snapshotSurfacePropKeys(props);
   const controller = readOwnDataField(props, 'controller', 'gate-surface: props');
   const catalog = readOwnDataField(props, 'catalog', 'gate-surface: props');
-  const fallback = readOptionalProp(props, 'fallback');
-  const confirmBar = readOptionalProp(props, 'confirmBar');
-  const empty = readOptionalProp(props, 'empty');
-  const pendingBadge = readOptionalProp(props, 'pendingBadge');
-  const onSkip = readOptionalProp(props, 'onSkip');
+  const fallback = readOptionalProp(props, 'fallback', listedKeys);
+  const confirmBar = readOptionalProp(props, 'confirmBar', listedKeys);
+  const empty = readOptionalProp(props, 'empty', listedKeys);
+  const pendingBadge = readOptionalProp(props, 'pendingBadge', listedKeys);
+  const onSkip = readOptionalProp(props, 'onSkip', listedKeys);
   if (fallback !== undefined && !isComponentType(fallback)) {
     throw new RangeError('gate-surface: props.fallback must be a component when provided');
   }

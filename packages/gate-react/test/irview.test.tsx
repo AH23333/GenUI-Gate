@@ -433,6 +433,28 @@ describe('IrView（IR′ → React 渲染）', () => {
     const empty = render(<IrNodesView nodes={[]} />);
     expect(empty.container.textContent).toBe('');
   });
+
+  it('rejects listed props whose descriptors disappear after ownKeys', () => {
+    const tree = n('a', 'Label', { text: 'hi' });
+    const hideKey = (target: Record<string, unknown>, hiddenKey: string): unknown =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === hiddenKey ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+    for (const hiddenKey of ['node', 'catalog', 'onSkip'] as const) {
+      const target = { node: tree, catalog, onSkip: () => undefined };
+      const hidden = hideKey(target, hiddenKey);
+      expect(() => IrView(hidden as never), hiddenKey).toThrow(
+        new RegExp(`props\\.${hiddenKey} must be an own data property`),
+      );
+      expect((hidden as Record<string, unknown>)[hiddenKey]).toBe(target[hiddenKey]);
+    }
+    const hiddenNodes = hideKey({ nodes: [tree] }, 'nodes');
+    expect(() => IrNodesView(hiddenNodes as never)).toThrow(/props\.nodes must be an own data property/);
+    const normal = render(<IrView node={tree} catalog={catalog} />);
+    expect(normal.container.textContent).toContain('hi');
+  });
 });
 
 describe('IrView rejects symbol slot keys', () => {

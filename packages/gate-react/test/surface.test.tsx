@@ -426,6 +426,33 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     expect(fallback.container.querySelector('[data-genui-fallback]')).not.toBeNull();
   });
 
+  it('rejects listed optional props whose descriptors disappear after ownKeys', () => {
+    const w = wired();
+    const catalog = makeCatalog(w.onClick);
+    const optionalValues: Record<string, unknown> = {
+      fallback: () => null,
+      confirmBar: () => null,
+      empty: 'empty',
+      pendingBadge: 'pending',
+      onSkip: () => undefined,
+    };
+    for (const hiddenKey of Object.keys(optionalValues)) {
+      const hiddenProps = new Proxy(
+        { controller: w.controller, catalog, ...optionalValues },
+        {
+          ownKeys: (value) => Reflect.ownKeys(value),
+          getOwnPropertyDescriptor: (value, key) =>
+            key === hiddenKey ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+        },
+      );
+      expect(
+        () => GateSurface(hiddenProps as unknown as Parameters<typeof GateSurface>[0]),
+        hiddenKey,
+      ).toThrow(new RegExp(`props\\.${hiddenKey} must be an own data property`));
+      expect((hiddenProps as unknown as Record<string, unknown>)[hiddenKey]).toBe(optionalValues[hiddenKey]);
+    }
+  });
+
   it('rejects invalid staged verdict and denied reason enum values', () => {
     const w = wired();
     const catalog = makeCatalog(w.onClick);

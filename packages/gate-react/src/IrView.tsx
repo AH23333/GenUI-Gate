@@ -180,7 +180,7 @@ function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
   return out;
 }
 
-function readIrViewProp(props: unknown, key: string): unknown {
+function snapshotIrViewPropKeys(props: unknown): ReadonlySet<string> {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('ir-view: props must be an object with own data properties');
   }
@@ -191,13 +191,32 @@ function readIrViewProp(props: unknown, key: string): unknown {
     throw new RangeError('ir-view: props must be an object with own data properties');
   }
   if (propsIsArray) throw new RangeError('ir-view: props must be an object with own data properties');
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(props);
+  } catch {
+    throw new RangeError('ir-view: props must be an object with own data properties');
+  }
+  const listedKeys = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listedKeys.add(key);
+  }
+  return listedKeys;
+}
+
+function readIrViewProp(props: object, key: string, listedKeys: ReadonlySet<string>): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {
     descriptor = Object.getOwnPropertyDescriptor(props, key);
   } catch {
     throw new RangeError(`ir-view: props.${key} must be an own data property`);
   }
-  if (descriptor === undefined) return undefined;
+  if (descriptor === undefined) {
+    if (listedKeys.has(key)) {
+      throw new RangeError(`ir-view: props.${key} must be an own data property`);
+    }
+    return undefined;
+  }
   if (!('value' in descriptor)) {
     throw new RangeError(`ir-view: props.${key} must be an own data property`);
   }
@@ -206,9 +225,10 @@ function readIrViewProp(props: unknown, key: string): unknown {
 
 /** IR′ → React 渲染入口（v2 §6.3：渲染器只消费 Gate 产物） */
 export function IrView(rawProps: IrViewProps): ReactElement {
-  const node = readIrViewProp(rawProps, 'node') as IRNode;
-  const catalog = readIrViewProp(rawProps, 'catalog') as ComponentCatalog;
-  const onSkipRaw = readIrViewProp(rawProps, 'onSkip');
+  const listedKeys = snapshotIrViewPropKeys(rawProps);
+  const node = readIrViewProp(rawProps as object, 'node', listedKeys) as IRNode;
+  const catalog = readIrViewProp(rawProps as object, 'catalog', listedKeys) as ComponentCatalog;
+  const onSkipRaw = readIrViewProp(rawProps as object, 'onSkip', listedKeys);
   if (onSkipRaw !== undefined && typeof onSkipRaw !== 'function') {
     throw new RangeError('ir-view: props.onSkip must be an own data function');
   }
@@ -222,7 +242,8 @@ export function IrView(rawProps: IrViewProps): ReactElement {
 
 /** 槽位子树渲染（catalog 组件内可用它渲染具名槽位，catalog 经上下文透传） */
 export function IrNodesView(rawProps: IrNodesViewProps): ReactElement {
-  const nodes = readIrViewProp(rawProps, 'nodes') as readonly IRNode[];
+  const listedKeys = snapshotIrViewPropKeys(rawProps);
+  const nodes = readIrViewProp(rawProps as object, 'nodes', listedKeys) as readonly IRNode[];
   let isArray: boolean;
   try {
     isArray = Array.isArray(nodes);
