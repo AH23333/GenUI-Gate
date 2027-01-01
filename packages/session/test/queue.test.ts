@@ -160,6 +160,20 @@ describe('constructor validation', () => {
     expect(() => new PendingFrameQueue([] as never)).toThrow(RangeError);
     expect(() => new PendingFrameQueue(Object.assign([], { maxQueueFrames: 1 }) as never)).toThrow(RangeError);
   });
+
+  it('rejects non-plain options records instead of silently ignoring inherited limits', () => {
+    expect(() => new PendingFrameQueue(new Date() as never)).toThrow(/must be a plain object/);
+    const inherited = Object.create({ maxQueueFrames: 1, maxQueueBytes: 64, maxFrameBytes: 64 }) as Record<string, unknown>;
+    expect(() => new PendingFrameQueue(inherited as never)).toThrow(/must be a plain object/);
+    const ownOnCustomProto = Object.create(
+      { maxQueueFrames: 1 },
+      { maxQueueBytes: { value: 64, enumerable: true, configurable: true, writable: true } },
+    ) as Record<string, unknown>;
+    expect(() => new PendingFrameQueue(ownOnCustomProto as never)).toThrow(/must be a plain object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['maxQueueFrames'] = 1;
+    expect(new PendingFrameQueue(nullProto as never)).toBeInstanceOf(PendingFrameQueue);
+  });
 });
 
 describe('PendingFrameQueue.ingest', () => {

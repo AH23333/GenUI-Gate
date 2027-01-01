@@ -83,6 +83,15 @@ function readLimits(limits: unknown): SessionLimits {
     throw new RangeError('PendingFrameQueue options must be an object');
   }
   if (limitsIsArray) throw new RangeError('PendingFrameQueue options must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(limits);
+  } catch {
+    throw new RangeError('PendingFrameQueue options must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('PendingFrameQueue options must be a plain object');
+  }
   let ownKeys: (string | symbol)[];
   try {
     ownKeys = Reflect.ownKeys(limits);
