@@ -206,6 +206,32 @@ describe('arbitrate (v2 §9.2 fixed evaluation order)', () => {
     ).toThrow(/arbitration inputs must be an object/);
   });
 
+  it('rejects non-plain arbitration inputs instead of silently dropping inherited preferences', () => {
+    const inherited = Object.assign(Object.create({ userPreference: 'auto' }), { userLock: false });
+    expect(() => arbitrate(inherited as unknown as Parameters<typeof arbitrate>[0])).toThrow(
+      /arbitration inputs must be a plain object/,
+    );
+    const date = Object.assign(new Date(), { userLock: false });
+    expect(() => arbitrate(date as unknown as Parameters<typeof arbitrate>[0])).toThrow(
+      /arbitration inputs must be a plain object/,
+    );
+    const hostileProto = new Proxy(
+      { userLock: false },
+      {
+        getPrototypeOf(): never {
+          throw new Error('proto trap');
+        },
+      },
+    );
+    expect(() => arbitrate(hostileProto as unknown as Parameters<typeof arbitrate>[0])).toThrow(
+      /arbitration inputs must be an object/,
+    );
+    const nullProto = Object.assign(Object.create(null), { userLock: false, userPreference: 'auto' });
+    const result = arbitrate(nullProto as unknown as Parameters<typeof arbitrate>[0]);
+    expect(result.confirmation).toBe('auto');
+    expect(result.decidedBy).toBe('user-preference');
+  });
+
   it('rejects symbol own keys on arbitration inputs', () => {
     const inputs: Record<PropertyKey, unknown> = { userLock: false };
     inputs[Symbol('extra')] = 'auto';

@@ -126,6 +126,15 @@ export function arbitrate(inputs: ArbitrationInputs): ArbitrationResult {
     throw new RangeError('arbitration inputs must be an object');
   }
   if (isArray) throw new RangeError('arbitration inputs must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(inputs);
+  } catch {
+    throw new RangeError('arbitration inputs must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('arbitration inputs must be a plain object');
+  }
   let inputKeys: (string | symbol)[];
   try {
     inputKeys = Reflect.ownKeys(inputs);

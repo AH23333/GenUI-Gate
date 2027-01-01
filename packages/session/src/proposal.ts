@@ -102,6 +102,15 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
     throw new RangeError('arbitration request must be an object');
   }
   if (isArray) throw new RangeError('arbitration request must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(request);
+  } catch {
+    throw new RangeError('arbitration request must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('arbitration request must be a plain object');
+  }
   let requestKeys: (string | symbol)[];
   try {
     requestKeys = Reflect.ownKeys(request);

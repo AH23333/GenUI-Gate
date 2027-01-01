@@ -306,6 +306,35 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(session.stage('z', mkGate(T1, 'pass')).status).toBe('staged');
   });
 
+  it('rejects non-plain arbitration requests instead of silently dropping inherited preferences', () => {
+    const { session, events } = newSession();
+    const inherited = Object.create({ userPreference: 'auto' }) as ArbitrationRequest;
+    expect(() => session.stage('z', mkGate(T1, 'pass'), inherited)).toThrow(
+      /arbitration request must be a plain object/,
+    );
+    const date = Object.assign(new Date(), { userPreference: 'auto' });
+    expect(() => session.stage('z', mkGate(T1, 'pass'), date as never)).toThrow(
+      /arbitration request must be a plain object/,
+    );
+    const hostileProto = new Proxy(
+      {},
+      {
+        getPrototypeOf(): never {
+          throw new Error('proto trap');
+        },
+      },
+    );
+    expect(() => session.stage('z', mkGate(T1, 'pass'), hostileProto as never)).toThrow(
+      /arbitration request must be an object/,
+    );
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+    const nullProto = Object.assign(Object.create(null), { userPreference: 'auto' });
+    const staged = session.stage('z', mkGate(T1, 'pass'), nullProto as never);
+    expect(staged.status).toBe('staged');
+    expect(staged.status === 'staged' ? staged.arbitration.confirmation : null).toBe('auto');
+  });
+
   it('同一 zone 至多一个 staged：新 stage 使旧 staged aborted（superseded-by-newer）', () => {
     const { session, events } = newSession();
     const first = session.stage('z', mkGate(T1, 'pass'), {});
