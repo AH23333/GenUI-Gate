@@ -284,10 +284,12 @@ export class RuleProposer {
     } catch {
       throw new TypeError('goal must be a readable object');
     }
+    const listedGoalKeys = new Set<string>();
     for (const key of goalKeys) {
       if (typeof key !== 'string' || (key !== 'ruleId' && key !== 'params')) {
         throw new RangeError(`goal has unknown key "${String(key)}" (known: ruleId, params)`);
       }
+      listedGoalKeys.add(key);
     }
     const ruleIdField = readOwnField(goal, 'ruleId');
     if (!ruleIdField.readable || typeof ruleIdField.value !== 'string' || ruleIdField.value === '') {
@@ -297,6 +299,12 @@ export class RuleProposer {
     const paramsField = readOwnField(goal, 'params');
     if (!paramsField.readable) {
       throw new RangeError('goal.params must be a JSON object when provided');
+    }
+    // A stateful Proxy that lists params in ownKeys and then hides its
+    // descriptor used to look like "params omitted": rules received {} and
+    // params JSON validation was skipped entirely.
+    if (!paramsField.present && listedGoalKeys.has('params')) {
+      throw new RangeError('goal.params must be an own data property');
     }
     let params: JsonObject = {};
     if (paramsField.present && paramsField.value !== undefined) {

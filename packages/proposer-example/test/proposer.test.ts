@@ -90,6 +90,28 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     ).toThrow(RangeError);
   });
 
+  it('rejects a listed goal.params whose descriptor disappears', () => {
+    const proposer = new RuleProposer(createDemoRules());
+    const hideParams = <T extends object>(target: T): T =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === 'params' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+    const chipTarget = { ruleId: 'add-filter-chip', params: { label: 'Open now' } };
+    const hiddenChip = hideParams(chipTarget);
+    expect(() => proposer.propose(hiddenChip as ProposerGoal)).toThrow(
+      /goal\.params must be an own data property/,
+    );
+    expect(chipTarget.params.label).toBe('Open now');
+
+    const blockedTarget = { ruleId: 'blocked-deep-chain', params: { invalid: () => 1 } };
+    expect(() => proposer.propose(hideParams(blockedTarget) as unknown as ProposerGoal)).toThrow(
+      /goal\.params must be an own data property/,
+    );
+    expect(typeof blockedTarget.params.invalid).toBe('function');
+  });
+
   it('rejects goal params arrays carrying extra own named or symbol properties', () => {
     const proposer = new RuleProposer(createDemoRules());
     const decorate = (array: unknown[], kind: 'named' | 'symbol', enumerable = true): void => {
