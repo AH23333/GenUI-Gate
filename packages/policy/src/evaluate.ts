@@ -125,7 +125,11 @@ function snapshotPlainRecordReadOnce(
       } catch {
         throw new RangeError(`policy traversal: node props.${String(key)} is not readable`);
       }
-      if (descriptor === undefined) continue;
+      if (descriptor === undefined) {
+        throw new RangeError(
+          `policy traversal: node props.${String(key)} must be an own data property`,
+        );
+      }
       let value: unknown = 'value' in descriptor ? descriptor.value : undefined;
       if (
         'value' in descriptor &&

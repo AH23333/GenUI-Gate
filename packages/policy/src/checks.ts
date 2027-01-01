@@ -415,6 +415,25 @@ function textHitsPatterns(text: string, patterns: readonly string[]): boolean {
  */
 const ACTION_SCAN_BUDGET = 4096;
 
+/** action 载荷字段：显式 data: undefined 与 accessor/不可读、ownKeys 列出的键 descriptor 消失三种语义。 */
+function readActionOwnData(
+  target: object,
+  key: PropertyKey,
+):
+  | { readonly kind: 'data'; readonly value: unknown }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unreadable' } {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    return { kind: 'unreadable' };
+  }
+  if (descriptor === undefined) return { kind: 'missing' };
+  if (!('value' in descriptor)) return { kind: 'unreadable' };
+  return { kind: 'data', value: descriptor.value };
+}
+
 /** action 载荷内任意字符串命中注入模式表：显式栈 + 预算，深度/环安全。 */
 function actionContainsInjection(action: unknown): boolean {
   let visited = 0;
@@ -462,8 +481,12 @@ function actionContainsInjection(action: unknown): boolean {
       for (let i = keys.length - 1; i >= 0; i -= 1) {
         const key = keys[i]!;
         if (key === 'length') continue;
-        const item = ownDataValue(value as object, key);
-        if (item !== undefined) stack.push(item);
+        const read = readActionOwnData(value as object, key);
+        // A listed key whose descriptor vanished is unscanned content; treat it
+        // as a hit rather than letting injection hide behind the trap. Accessor /
+        // revoked descriptors keep the existing no-getter "unreadable = clean" rule.
+        if (read.kind === 'missing') return true;
+        if (read.kind === 'data' && read.value !== undefined) stack.push(read.value);
       }
     } else if (isPlainObject(value)) {
       let keys: (string | symbol)[];
@@ -475,9 +498,11 @@ function actionContainsInjection(action: unknown): boolean {
       } catch {
         continue;
       }
+      if (keys.length > ACTION_SCAN_BUDGET) return true;
       for (const key of keys) {
-        const item = ownDataValue(value, key);
-        if (item !== undefined) stack.push(item);
+        const read = readActionOwnData(value, key);
+        if (read.kind === 'missing') return true;
+        if (read.kind === 'data' && read.value !== undefined) stack.push(read.value);
       }
     }
   }
