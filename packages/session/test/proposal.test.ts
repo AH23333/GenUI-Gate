@@ -215,6 +215,74 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects listed arbitration request keys whose descriptor vanishes instead of falling back to auto-commit', () => {
+    const { session, events } = newSession();
+    const listedButVanishing = new Proxy(
+      { userPreference: 'user-confirm', platformPolicy: 'auto' },
+      {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === 'userPreference' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      },
+    );
+    expect(() =>
+      session.stage('z', mkGate(T1, 'pass'), listedButVanishing as unknown as ArbitrationRequest),
+    ).toThrow(/arbitration request\.userPreference must be an own data property/);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+  });
+
+  it('rejects listed trace fields whose descriptors vanish in optional or before snapshots', () => {
+    const { session, events } = newSession();
+    const shadowEntry = new Proxy(
+      {
+        ruleId: 'p',
+        severity: 'info',
+        action: 'pass',
+        nodePath: '<root>',
+        message: 'm',
+        shadowAction: 'block',
+      },
+      {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === 'shadowAction' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      },
+    );
+    expect(() =>
+      session.stage('z', mkGate(T1, 'pass', [shadowEntry] as unknown as GateResult['trace']), {
+        platformPolicy: 'auto',
+      }),
+    ).toThrow(/gateResult\.trace\[0\]\.shadowAction must be an own data property/);
+
+    const before = new Proxy(
+      { text: 'before' },
+      {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === 'text' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      },
+    );
+    expect(() =>
+      session.stage(
+        'z',
+        mkGate(T1, 'pass', [
+          {
+            ruleId: 'p',
+            severity: 'info',
+            action: 'pass',
+            nodePath: '<root>',
+            message: 'm',
+            before: before as unknown as JsonObject,
+          },
+        ]),
+        { platformPolicy: 'auto' },
+      ),
+    ).toThrow(/gateResult\.trace\[0\]\.before\.text must be an own data property/);
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+  });
+
   it('rejects unknown arbitration request keys instead of silently dropping host intent', () => {
     const { session, events } = newSession();
     const hostile = { agentRequest: 'auto', userPrefernce: 'never' } as unknown as ArbitrationRequest;

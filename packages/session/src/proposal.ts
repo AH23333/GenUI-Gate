@@ -108,6 +108,7 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
   } catch {
     throw new RangeError('arbitration request must be a readable object');
   }
+  const listedRequestKeys = new Set<string>();
   for (const key of requestKeys) {
     // userLock is tolerated-but-ignored because session lock state is authoritative;
     // any other unknown key (userPrefernce) must not silently fall back to defaults.
@@ -120,6 +121,7 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
     ) {
       throw new RangeError(`arbitration request has unknown key "${String(key)}" (known: userPreference, platformPolicy, agentRequest)`);
     }
+    listedRequestKeys.add(key);
   }
   const snapshot: {
     userPreference?: ConfirmationPolicy;
@@ -128,7 +130,10 @@ function snapshotArbitrationRequest(request: unknown): ArbitrationRequest {
   } = {};
   for (const key of ['userPreference', 'platformPolicy', 'agentRequest'] as const) {
     const read = readOwnField(request, key);
-    if (read.kind === 'unreadable') {
+    if (
+      read.kind === 'unreadable' ||
+      (read.kind === 'missing' && listedRequestKeys.has(key))
+    ) {
       throw new RangeError(`arbitration request.${key} must be an own data property`);
     }
     if (read.kind === 'data' && read.value !== undefined) {
@@ -228,7 +233,10 @@ function snapshotTraceJson(
       } catch {
         throw new RangeError(`${label} keys are not readable`);
       }
-      if (descriptor === undefined || !descriptor.enumerable) continue;
+      if (descriptor === undefined) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+      if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) {
         throw new RangeError(`${label}.${key} must be an own data property`);
       }
@@ -282,6 +290,7 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
   } catch {
     throw new RangeError(`${label} is not readable`);
   }
+  const listedTraceKeys = new Set<string>();
   for (const key of keys) {
     if (
       typeof key !== 'string' ||
@@ -290,6 +299,7 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
     ) {
       throw new RangeError(`${label} has unknown key "${String(key)}"`);
     }
+    listedTraceKeys.add(key);
   }
   const copy: Record<string, unknown> = {};
   for (const key of TRACE_REQUIRED_KEYS) {
@@ -301,7 +311,10 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
   }
   for (const key of TRACE_OPTIONAL_KEYS) {
     const read = readOwnField(raw, key);
-    if (read.kind === 'unreadable') {
+    if (
+      read.kind === 'unreadable' ||
+      (read.kind === 'missing' && listedTraceKeys.has(key))
+    ) {
       throw new RangeError(`${label}.${key} must be an own data property`);
     }
     if (read.kind === 'data' && read.value !== undefined) copy[key] = read.value;
