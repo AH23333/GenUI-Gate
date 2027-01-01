@@ -152,6 +152,83 @@ function snapshotPlainRecordReadOnce(
   return copy;
 }
 
+interface SlotSnapshotEntry {
+  readonly slotName: string;
+  readonly children: readonly unknown[];
+}
+
+function snapshotSlotsReadOnce(
+  slots: Record<string, unknown>,
+  path: string,
+): { view: Record<string, unknown[]>; entries: readonly SlotSnapshotEntry[] } {
+  let slotNames: (string | symbol)[];
+  try {
+    slotNames = Reflect.ownKeys(slots);
+  } catch {
+    throw new RangeError(`policy traversal: slots at ${path} are not readable`);
+  }
+  const entries: SlotSnapshotEntry[] = [];
+  const childrenBySlot = new Map<string, unknown[]>();
+  for (let i = slotNames.length - 1; i >= 0; i--) {
+    const slotName = slotNames[i]!;
+    if (typeof slotName !== 'string') {
+      throw new RangeError(`policy traversal: slots at ${path} must not carry symbol keys`);
+    }
+    const slotRead = readOwnDataField(slots, slotName);
+    if (slotRead.kind !== 'data') {
+      throw new RangeError(`policy traversal: slot "${slotName}" at ${path} is not an own data property`);
+    }
+    let isArray: boolean;
+    try {
+      isArray = Array.isArray(slotRead.value);
+    } catch {
+      throw new RangeError(`policy traversal: slot "${slotName}" at ${path} is not readable`);
+    }
+    if (!isArray) {
+      throw new RangeError(`policy traversal: slot "${slotName}" at ${path} is not an array`);
+    }
+    const children = slotRead.value;
+    const lengthRead = readOwnDataField(children, 'length');
+    if (
+      lengthRead.kind !== 'data' ||
+      typeof lengthRead.value !== 'number' ||
+      !Number.isSafeInteger(lengthRead.value) ||
+      lengthRead.value < 0
+    ) {
+      throw new RangeError(`policy traversal: slot "${slotName}" length at ${path} is not readable`);
+    }
+    const childrenScan = scanArrayIndexes(children as object, lengthRead.value);
+    if (childrenScan === null || childrenScan.hasExtra) {
+      throw new RangeError(`policy traversal: slot "${slotName}" at ${path} carries extra properties`);
+    }
+    if (!childrenScan.isDense) {
+      throw new RangeError(`policy traversal: slot "${slotName}" at ${path} must not be sparse`);
+    }
+    const childrenSnapshot: unknown[] = new Array(lengthRead.value);
+    for (let j = lengthRead.value - 1; j >= 0; j--) {
+      const childRead = readOwnDataField(children, String(j));
+      if (childRead.kind !== 'data') {
+        throw new RangeError(
+          `policy traversal: slot "${slotName}[${j}]" at ${path} is not an own data property`,
+        );
+      }
+      childrenSnapshot[j] = childRead.value;
+    }
+    childrenBySlot.set(slotName, childrenSnapshot);
+    entries.push({ slotName, children: childrenSnapshot });
+  }
+  const view: Record<string, unknown[]> = {};
+  for (const slotName of slotNames as string[]) {
+    Object.defineProperty(view, slotName, {
+      value: childrenBySlot.get(slotName)!,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  return { view, entries };
+}
+
 function walkTree(
   root: IRNode,
   visit: (
@@ -195,6 +272,7 @@ function walkTree(
     // type/slots view than traversal matched and context collection observed.
     const idRead = readOwnDataField(rawNode, 'id');
     const propsSnapshot = snapshotPropsReadOnce(propsRead.value as Record<string, unknown>);
+    const slotsSnapshot = snapshotSlotsReadOnce(slotsRead.value as Record<string, unknown>, frame.path);
     const view: Record<string, unknown> = {};
     Object.defineProperties(view, {
       id: {
@@ -216,7 +294,7 @@ function walkTree(
         configurable: true,
       },
       slots: {
-        value: slotsRead.value,
+        value: slotsSnapshot.view,
         writable: true,
         enumerable: true,
         configurable: true,
@@ -224,64 +302,12 @@ function walkTree(
     });
     visit(view as unknown as IRNode, frame.path, typeRead.value as string, propsSnapshot, frame.depth);
     stack.push({ node: frame.node, path: frame.path, exit: true, depth: frame.depth });
-    const slots = slotsRead.value;
-    let slotNames: (string | symbol)[];
-    try {
-      slotNames = Reflect.ownKeys(slots);
-    } catch {
-      throw new RangeError(`policy traversal: slots at ${frame.path} are not readable`);
-    }
-    for (let i = slotNames.length - 1; i >= 0; i--) {
-      const slotName = slotNames[i]!;
-      if (typeof slotName !== 'string') {
-        throw new RangeError(
-          `policy traversal: slots at ${frame.path} must not carry symbol keys`,
-        );
-      }
-      const slotRead = readOwnDataField(slots, slotName);
-      if (slotRead.kind !== 'data') {
-        throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not an own data property`);
-      }
-      let isArray: boolean;
-      try {
-        isArray = Array.isArray(slotRead.value);
-      } catch {
-        throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not readable`);
-      }
-      if (!isArray) {
-        throw new RangeError(`policy traversal: slot "${slotName}" at ${frame.path} is not an array`);
-      }
-      const children = slotRead.value;
-      const lengthRead = readOwnDataField(children, 'length');
-      if (
-        lengthRead.kind !== 'data' ||
-        typeof lengthRead.value !== 'number' ||
-        !Number.isSafeInteger(lengthRead.value) ||
-        lengthRead.value < 0
-      ) {
-        throw new RangeError(`policy traversal: slot "${slotName}" length at ${frame.path} is not readable`);
-      }
-      const childrenScan = scanArrayIndexes(children as object, lengthRead.value);
-      if (childrenScan === null || childrenScan.hasExtra) {
-        throw new RangeError(
-          `policy traversal: slot "${slotName}" at ${frame.path} carries extra properties`,
-        );
-      }
-      if (!childrenScan.isDense) {
-        throw new RangeError(
-          `policy traversal: slot "${slotName}" at ${frame.path} must not be sparse`,
-        );
-      }
-      for (let j = lengthRead.value - 1; j >= 0; j--) {
-        const childRead = readOwnDataField(children, String(j));
-        if (childRead.kind !== 'data') {
-          throw new RangeError(
-            `policy traversal: slot "${slotName}[${j}]" at ${frame.path} is not an own data property`,
-          );
-        }
+    for (const entry of slotsSnapshot.entries) {
+      const children = entry.children;
+      for (let j = children.length - 1; j >= 0; j--) {
         stack.push({
-          node: childRead.value as IRNode,
-          path: `${frame.path}/slots.${slotName}[${j}]`,
+          node: children[j] as IRNode,
+          path: `${frame.path}/slots.${entry.slotName}[${j}]`,
           exit: false,
           depth: frame.depth + 1,
         });

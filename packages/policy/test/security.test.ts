@@ -157,6 +157,48 @@ describe('prompt-injection-text', () => {
     expect(labelReads).toBe(0);
   });
 
+  it('snapshots slots once so custom checks and traversal see the same children without get traps', () => {
+    const childA = text('a', 'A');
+    const childB = text('b', 'B');
+    let getReads = 0;
+    const slots = new Proxy({ main: [childA] } as Record<string, unknown>, {
+      get(target, prop, receiver) {
+        getReads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'main') {
+          return { value: [childB], writable: true, enumerable: true, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    const root = makeNode('r', 'Column', {}, slots as unknown as Record<string, IRNode[]>);
+    const seen: Array<[string, unknown]> = [];
+    const compiled = compilePolicy(
+      { baseline: [{ id: 'probe', check: 'probe', severity: 'info', action: 'pass', message: 'probe' }] },
+      {
+        checks: {
+          probe(node, path) {
+            if (path === '<root>') {
+              seen.push([path, node.slots['main']?.[0]?.id]);
+            } else {
+              seen.push([path, node.props['text']]);
+            }
+            return true;
+          },
+        },
+      },
+    );
+    const result = evaluatePolicy(compiled, root);
+    expect(getReads).toBe(0);
+    expect(seen).toEqual([
+      ['<root>', 'b'],
+      ['<root>/slots.main[0]', 'B'],
+    ]);
+    expect(result.entries.map((entry) => entry.nodePath)).toEqual(['<root>', '<root>/slots.main[0]']);
+  });
+
   it('uses one captured node descriptor view so a stateful proxy cannot swap type before image-alt check', () => {
     const altDoc: PolicyDocument = {
       baseline: [{ id: 'alt', check: 'image-alt', severity: 'error', action: 'block', message: 'missing alt' }],
