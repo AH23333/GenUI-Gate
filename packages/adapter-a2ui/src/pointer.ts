@@ -206,7 +206,7 @@ function deleteArrayEntry(container: object, index: number, length: number): voi
  * intermediate containers, and intermediates are created via defineProperty
  * so an "__proto__" token becomes an own JSON key, never a prototype swap.
  */
-function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
+function resolve(root: Record<string, unknown>, tokens: string[], createMissing: boolean): Cursor | null {
   let container: Record<string, unknown> | unknown[] = root;
   for (let i = 0; i < tokens.length - 1; i++) {
     const token = tokens[i]!;
@@ -224,7 +224,7 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
         throw new PointerError(`array index "${token}" exceeds the pointer array limit ${POINTER_MAX_ARRAY_LENGTH}`);
       }
       const length = arrayLength(container);
-      if (index > length) {
+      if (createMissing && index > length) {
         for (let pad = length; pad < index; pad++) writeOwn(container, String(pad), null);
       }
       const existing = readOwn(container, String(index));
@@ -232,6 +232,7 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
         throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not an own data property`);
       }
       if (existing.kind === 'missing' || existing.value === undefined || existing.value === null) {
+        if (!createMissing) return null;
         writeOwn(container, String(index), {});
       }
       const ensuredRead = readOwn(container, String(index));
@@ -245,6 +246,7 @@ function resolve(root: Record<string, unknown>, tokens: string[]): Cursor {
         throw new PointerError(`path segment ${tokens.slice(0, i + 1).join('/')} is not an own data property`);
       }
       if (existing.kind === 'missing' || existing.value === undefined || existing.value === null) {
+        if (!createMissing) return null;
         writeOwn(container, token, {});
       }
       const ensuredRead = readOwn(container, token);
@@ -310,7 +312,9 @@ export function pointerSet(root: Record<string, unknown>, pointer: string, value
   if (tokens.length === 0) {
     throw new PointerError('cannot replace the whole document through pointerSet');
   }
-  const { container, key } = resolve(root, tokens);
+  const cursor = resolve(root, tokens, value !== null);
+  if (cursor === null) return;
+  const { container, key } = cursor;
   const kind = classifyArray(container);
   if (kind === 'hostile') {
     throw new PointerError('pointer container is not readable');

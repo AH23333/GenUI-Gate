@@ -217,6 +217,33 @@ describe('pointerSet', () => {
     expect(items[0]).toEqual({ id: 2, label: 'two' });
   });
 
+  it('deleting through missing or null ancestors is a no-op without creating containers or padding arrays', () => {
+    const empty: Record<string, unknown> = {};
+    pointerSet(empty, '/a/b', null);
+    expect(empty).toEqual({});
+
+    const nullParent: Record<string, unknown> = { a: null };
+    pointerSet(nullParent, '/a/b/c', null);
+    expect(nullParent).toEqual({ a: null });
+
+    const emptyItems: Record<string, unknown> = { items: [] };
+    pointerSet(emptyItems, '/items/0/x', null);
+    pointerSet(emptyItems, '/items/2/x', null);
+    expect(emptyItems).toEqual({ items: [] });
+
+    const nullItem: Record<string, unknown> = { items: [null] };
+    pointerSet(nullItem, '/items/0/x', null);
+    expect(nullItem).toEqual({ items: [null] });
+
+    const existingItem: Record<string, unknown> = { items: [{ x: 1, y: 2 }] };
+    pointerSet(existingItem, '/items/0/x', null);
+    expect(existingItem).toEqual({ items: [{ y: 2 }] });
+
+    const scalar: Record<string, unknown> = { a: 1 };
+    expect(() => pointerSet(scalar, '/a/b', null)).toThrow(PointerError);
+    expect(scalar).toEqual({ a: 1 });
+  });
+
   it('creates intermediate containers over nulls', () => {
     const root: Record<string, unknown> = { a: null };
     pointerSet(root, '/a/b/c', 1);
