@@ -82,6 +82,20 @@ describe('pointerGet', () => {
     expect(pointerGet(model(), '/user/name/deep')).toBeUndefined();
   });
 
+  it('returns undefined for array indexes at or past a forged array length', () => {
+    const forged = new Proxy([] as unknown[], {
+      getOwnPropertyDescriptor(target, key) {
+        if (key === '5') {
+          return { value: 'smuggled', writable: true, enumerable: true, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    expect(pointerGet({ arr: forged }, '/arr/5')).toBeUndefined();
+    expect(pointerGet({ arr: forged }, '/arr/0')).toBeUndefined();
+    expect(pointerGet({ arr: ['present'] }, '/arr/0')).toBe('present');
+  });
+
   it('fails closed on hostile accessors and revoked proxies without invoking getters', () => {
     let reads = 0;
     const accessor: Record<string, unknown> = {};

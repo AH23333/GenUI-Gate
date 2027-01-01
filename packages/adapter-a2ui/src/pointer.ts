@@ -210,8 +210,17 @@ export function pointerGet(root: Record<string, unknown>, pointer: string): unkn
     const kind = classifyArray(current);
     if (kind === 'hostile') return undefined;
     if (kind === 'array') {
+      const length = readOwn(current, 'length');
+      if (
+        length.kind !== 'data' ||
+        typeof length.value !== 'number' ||
+        !Number.isSafeInteger(length.value) ||
+        length.value < 0
+      ) {
+        return undefined;
+      }
       const index = toIndex(token);
-      if (index === undefined) return undefined;
+      if (index === undefined || index >= length.value) return undefined;
       const entry = readOwn(current, String(index));
       if (entry.kind !== 'data') return undefined;
       current = entry.value;
