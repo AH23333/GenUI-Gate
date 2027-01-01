@@ -1265,6 +1265,56 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       },
       message: 'reason must be absent or "commit-atomic"',
     },
+    {
+      name: '普通 revert unitType 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'batch', actionKind: 'a', actionIndex: 0, step: 1 });
+      },
+      message: 'unitType mismatch for t1',
+    },
+    {
+      name: '普通 revert-failed unitType 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'single', actionKind: 'b1', actionIndex: 1, error: 'x' });
+      },
+      message: 'unitType mismatch for t1',
+    },
+    {
+      name: '原子 revert unitType 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH_3);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'b1',
+          actionIndex: 1,
+          reason: 'commit-atomic',
+          step: 1,
+        });
+      },
+      message: 'unitType mismatch for t1',
+    },
+    {
+      name: '原子 revert-failed unitType 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH_3);
+        ledger.append('commit-failed', COMMIT_FAILED_BATCH);
+        ledger.append('revert-failed', {
+          txId: 't1',
+          unitType: 'single',
+          actionKind: 'b1',
+          actionIndex: 1,
+          error: 'x',
+          reason: 'commit-atomic',
+        });
+      },
+      message: 'unitType mismatch for t1',
+    },
   ];
 
   for (const forged of cases) {

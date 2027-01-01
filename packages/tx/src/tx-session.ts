@@ -649,7 +649,12 @@ export class TxSession {
     let replayedEntries = 0;
     const orphaned: RebuildOrphan[] = [];
     // 批 commit 原子撤销上下文：补偿失败或中途崩溃时，未补偿前缀 = 孤儿
-    let pendingAtomic: { txId: string; kinds: readonly string[]; remaining: number } | null = null;
+    let pendingAtomic: {
+      txId: string;
+      unitType: 'single' | 'batch';
+      kinds: readonly string[];
+      remaining: number;
+    } | null = null;
 
     const trackTx = (payload: Record<string, JsonValue>, seq: number): string => {
       const txId = requireString(payload, 'txId', seq);
@@ -882,6 +887,7 @@ export class TxSession {
             appliedKinds.length > 0
               ? {
                   txId,
+                  unitType: staged.unitType,
                   kinds: appliedKinds,
                   remaining: appliedKinds.length,
                 }
@@ -902,6 +908,9 @@ export class TxSession {
               throw new RangeError(
                 `ledger entry ${seq} (revert): no pending commit-atomic undo matching ${JSON.stringify(txId)}`,
               );
+            }
+            if (payload.unitType !== pendingAtomic.unitType) {
+              throw new RangeError(`ledger entry ${seq} (revert): unitType mismatch for ${txId}`);
             }
             const actionIndex = requireInt(payload, 'actionIndex', seq);
             if (actionIndex !== pendingAtomic.remaining - 1) {
@@ -927,6 +936,9 @@ export class TxSession {
             throw new RangeError(
               `ledger entry ${seq} (revert): no committed unit matching ${JSON.stringify(txId)} at stack top`,
             );
+          }
+          if (payload.unitType !== top.unitType) {
+            throw new RangeError(`ledger entry ${seq} (revert): unitType mismatch for ${txId}`);
           }
           const actionIndex = requireInt(payload, 'actionIndex', seq);
           if (actionIndex < 0 || actionIndex >= top.actions.length) {
@@ -973,6 +985,9 @@ export class TxSession {
                 `ledger entry ${seq} (revert-failed): no pending commit-atomic undo matching ${JSON.stringify(txId)}`,
               );
             }
+            if (payload.unitType !== pendingAtomic.unitType) {
+              throw new RangeError(`ledger entry ${seq} (revert-failed): unitType mismatch for ${txId}`);
+            }
             const actionIndex = requireInt(payload, 'actionIndex', seq);
             if (actionIndex !== pendingAtomic.remaining - 1) {
               throw new RangeError(
@@ -999,6 +1014,9 @@ export class TxSession {
             throw new RangeError(
               `ledger entry ${seq} (revert-failed): no committed unit matching ${JSON.stringify(txId)} at stack top`,
             );
+          }
+          if (payload.unitType !== top.unitType) {
+            throw new RangeError(`ledger entry ${seq} (revert-failed): unitType mismatch for ${txId}`);
           }
           const actionIndex = requireInt(payload, 'actionIndex', seq);
           if (actionIndex < 0 || actionIndex >= top.actions.length) {
