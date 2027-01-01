@@ -847,6 +847,14 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'staged t1 was not aborted before locking',
     },
     {
+      name: 'lock 后伪造 stage',
+      build: (ledger) => {
+        ledger.append('lock', {});
+        ledger.append('stage', STAGE_SINGLE);
+      },
+      message: 'staged t1 while locked',
+    },
+    {
       name: '原子撤销被 lock 打断',
       build: (ledger) => {
         ledger.append('stage', STAGE_BATCH);

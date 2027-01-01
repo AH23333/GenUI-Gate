@@ -681,6 +681,9 @@ export class TxSession {
       switch (entry.kind) {
         case 'stage': {
           const txId = startTx(payload, seq);
+          if (locked) {
+            throw new RangeError(`ledger entry ${seq} (stage): staged ${txId} while locked`);
+          }
           const unitType = payload.unitType;
           if (unitType !== 'single' && unitType !== 'batch') {
             throw new RangeError(`ledger entry ${seq} (stage): unitType must be 'single' or 'batch'`);
