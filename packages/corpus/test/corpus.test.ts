@@ -534,6 +534,31 @@ describe('corpus site', () => {
     expect(buildSite([proxied])).toEqual(buildSite([base]));
     expect(gets).toBe(0);
   });
+
+  it('rejects source provenance optional keys whose descriptor vanishes instead of dropping them from specimen pages', () => {
+    const base = structuredClone(specimens[0]!);
+    const sourceTarget = {
+      ...base.source,
+      url: 'https://example.com/transcript',
+      capturedAt: '2026-12-16',
+    };
+    for (const field of ['url', 'capturedAt'] as const) {
+      const vanished = new Proxy(sourceTarget, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === field ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+      const specimen = { ...base, source: vanished } as unknown as CorpusSpecimen;
+      expect(() => buildSite([specimen]), field).toThrow(
+        `corpus specimens[0].source.${field} must be an own data property`,
+      );
+    }
+    const explicitUndefined = {
+      ...base,
+      source: { ...base.source, url: undefined, capturedAt: undefined },
+    } as unknown as CorpusSpecimen;
+    expect(() => buildSite([explicitUndefined])).not.toThrow();
+  });
   it('is deterministic and script-free: byte-reproducible, zero <script>', () => {
     expect(buildSite(specimens)).toEqual(files);
     for (const file of files) {

@@ -79,8 +79,14 @@ function readRequiredString(value: unknown, key: string, label: string): string 
   return field;
 }
 
-function readOptionalString(value: unknown, key: string, label: string): string | undefined {
-  const field = readOwnField(value, key, label, true);
+function readOptionalString(
+  value: unknown,
+  key: string,
+  label: string,
+  listed: boolean,
+): string | undefined {
+  if (!listed) return undefined;
+  const field = readOwnField(value, key, label);
   if (field === undefined) return undefined;
   if (typeof field !== 'string') throw new RangeError(`${label}.${key} must be a string`);
   return field;
@@ -95,7 +101,7 @@ function assertKnownKeys(
   allowed: readonly string[],
   label: string,
   allowHiddenToJSON = false,
-): void {
+): Set<string> {
   if (value === null || typeof value !== 'object') {
     throw new RangeError(`${label} must be an object`);
   }
@@ -112,6 +118,7 @@ function assertKnownKeys(
   } catch {
     throw new RangeError(`${label} must be a readable object`);
   }
+  const listedKeys = new Set<string>();
   for (const key of keys) {
     // A hidden non-enumerable toJSON helper is allowed on the manifest itself
     // and must never be invoked; it is not part of the JSON shape. Check its
@@ -131,7 +138,9 @@ function assertKnownKeys(
     if (typeof key !== 'string' || !allowed.includes(key)) {
       throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
     }
+    listedKeys.add(key);
   }
+  return listedKeys;
 }
 
 function readSourceKind(value: unknown, label: string): CorpusSpecimen['source']['kind'] {
@@ -142,9 +151,9 @@ function readSourceKind(value: unknown, label: string): CorpusSpecimen['source']
 }
 
 function snapshotSpecimenSource(value: unknown, label: string): SnapshotSpecimenSource {
-  assertKnownKeys(value, SOURCE_KEYS, label);
-  const url = readOptionalString(value, 'url', label);
-  const capturedAt = readOptionalString(value, 'capturedAt', label);
+  const listedKeys = assertKnownKeys(value, SOURCE_KEYS, label);
+  const url = readOptionalString(value, 'url', label, listedKeys.has('url'));
+  const capturedAt = readOptionalString(value, 'capturedAt', label, listedKeys.has('capturedAt'));
   return {
     kind: readSourceKind(readOwnField(value, 'kind', label), label),
     name: readRequiredString(value, 'name', label),
