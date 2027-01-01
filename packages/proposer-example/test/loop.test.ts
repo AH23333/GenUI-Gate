@@ -194,6 +194,44 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
     expect(new ClosedLoop({ surfaceId: 'x', rules: [] })).toBeInstanceOf(ClosedLoop);
   });
 
+  it('rejects non-plain root options instead of silently dropping inherited gateOptions and arbitration', () => {
+    const inherited = Object.create({
+      gateOptions: { limits: { maxNodes: 1 } },
+      arbitration: { userPreference: 'auto' },
+      metricsOptions: { maxEventLog: 1 },
+      ringSize: 1,
+    }) as Record<string, unknown>;
+    inherited['surfaceId'] = DEMO_SURFACE_ID;
+    inherited['rules'] = createDemoRules(DEMO_SURFACE_ID);
+    expect(() => new ClosedLoop(inherited as never)).toThrow(/options must be a plain object/);
+
+    expect(() => new ClosedLoop(new Date() as never)).toThrow(/options must be a plain object/);
+
+    const ownOnCustomProto = Object.create(
+      { gateOptions: { limits: { maxNodes: 1 } } },
+      {
+        surfaceId: { value: DEMO_SURFACE_ID, enumerable: true, configurable: true, writable: true },
+        rules: { value: createDemoRules(DEMO_SURFACE_ID), enumerable: true, configurable: true, writable: true },
+      },
+    ) as Record<string, unknown>;
+    expect(() => new ClosedLoop(ownOnCustomProto as never)).toThrow(/options must be a plain object/);
+
+    const hostileProto = new Proxy(
+      { surfaceId: DEMO_SURFACE_ID, rules: [] },
+      {
+        getPrototypeOf(): never {
+          throw new Error('proto trap');
+        },
+      },
+    );
+    expect(() => new ClosedLoop(hostileProto as never)).toThrow(RangeError);
+
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['surfaceId'] = DEMO_SURFACE_ID;
+    nullProto['rules'] = createDemoRules(DEMO_SURFACE_ID);
+    expect(new ClosedLoop(nullProto as never)).toBeInstanceOf(ClosedLoop);
+  });
+
   it('rejects explicit null or invalid optional options instead of falling back', () => {
     expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: null as never })).toThrow(RangeError);
     for (const bad of [null, 42, 'auto', []]) {
