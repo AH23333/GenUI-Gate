@@ -230,7 +230,9 @@ function collectBindings(value: unknown, source: string, out: BindingRef[]): voi
     if (current === null) continue;
     if (typeof current !== 'object') continue;
     if (Array.isArray(current)) {
-      for (const item of current) stack.push(item);
+      for (let i = current.length - 1; i >= 0; i--) {
+        stack.push(current[i]);
+      }
       continue;
     }
     const record = current as Record<string, unknown>;

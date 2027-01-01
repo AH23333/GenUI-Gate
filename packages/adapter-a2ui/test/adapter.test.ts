@@ -180,6 +180,23 @@ describe('A2UISession', () => {
     ]);
   });
 
+  it('collects @path bindings across array elements in document order', () => {
+    const result = adaptA2UI(
+      '{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
+        '{"id":"root","component":"TextField","label":{"@path":"/label"},' +
+        '"checks":[{"condition":{"@path":"/first"}},{"condition":{"@path":"/second"}}],' +
+        '"items":[{"@path":"/a"},{"@path":"/b"}]}]}}',
+    );
+    expect(result.surfaces[0]!.ir!.bindings).toEqual([
+      { source: 's', path: '/label' },
+      { source: 's', path: '/first' },
+      { source: 's', path: '/second' },
+      { source: 's', path: '/a' },
+      { source: 's', path: '/b' },
+    ]);
+    expect(result.issues).toEqual([]);
+  });
+
   it('upserts components across updates and replaces definitions wholesale', () => {
     const session = new A2UISession();
     session.applyAll([
