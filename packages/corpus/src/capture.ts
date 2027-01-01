@@ -60,6 +60,18 @@ export function isValidIsoDate(value: string): boolean {
   return day <= daysInMonth[month - 1]!;
 }
 
+function assertPlainRequestPrototype(request: object): void {
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(request);
+  } catch {
+    throw new Error('capture: request must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error('capture: request must be a plain object');
+  }
+}
+
 /**
  * The corpus id a capture request will load under, without touching the
  * filesystem (same slug rule as the loader: path separators become dashes).
@@ -99,6 +111,7 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   if (groupField === MISSING_OPTIONAL && requestKeys.includes('group')) {
     throw new Error('capture: request.group must be an own data property');
   }
+  assertPlainRequestPrototype(request);
   const group = groupField === MISSING_OPTIONAL ? undefined : (groupField as string | undefined);
   if (!FILE_RE.test(file)) {
     throw new Error('capture: file must be a safe lowercase .json or .jsonl name');
@@ -293,6 +306,7 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
       throw new Error(`capture: request.${field} must be an own data property`);
     }
   }
+  assertPlainRequestPrototype(request);
   const safeGroup = group === MISSING_OPTIONAL ? undefined : group;
   const safeUrl = url === MISSING_OPTIONAL ? undefined : url;
   const safeCapturedAt = capturedAt === MISSING_OPTIONAL ? undefined : capturedAt;

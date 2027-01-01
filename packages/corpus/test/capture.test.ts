@@ -516,6 +516,28 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(files).toEqual({});
   });
 
+  it('rejects non-plain request objects instead of silently dropping inherited group and provenance', () => {
+    const { io, files } = makeIo();
+    const inherited = Object.assign(
+      Object.create({ group: 'ui', url: 'https://example.com/transcript', capturedAt: '2026-12-16' }),
+      makeRequest(),
+    ) as CaptureRequest;
+    expect(() => captureSpecimenId(inherited)).toThrow(/capture: request must be a plain object/);
+    expect(() => captureSpecimen(io, ROOTS, inherited)).toThrow(/capture: request must be a plain object/);
+    expect(Object.keys(files)).toEqual([]);
+    const throwingProto = new Proxy(makeRequest(), {
+      getPrototypeOf() {
+        throw new Error('boom');
+      },
+    });
+    expect(() => captureSpecimenId(throwingProto)).toThrow(/capture: request must be an object/);
+    expect(() => captureSpecimen(io, ROOTS, throwingProto)).toThrow(/capture: request must be an object/);
+    const nullProto = Object.assign(Object.create(null), makeRequest(), { group: 'v0' }) as CaptureRequest;
+    expect(captureSpecimenId(nullProto)).toBe('v0-agent-run');
+    const nullProtoIo = makeIo();
+    expect(captureSpecimen(nullProtoIo.io, ROOTS, nullProto).id).toBe('v0-agent-run');
+  });
+
   it('rejects symbol own request keys in captureSpecimen and captureSpecimenId', () => {
     const { io, files } = makeIo();
     const request = { ...makeRequest() } as Record<PropertyKey, unknown>;
