@@ -935,6 +935,38 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(session.snapshot().surfaces.map((surface) => surface.surfaceId)).toEqual(['ok']);
   });
 
+  it('rejects stateful envelope proxies that hide listed version/messageIndex descriptors', () => {
+    const hideDescriptor = <T extends object>(target: T, hidden: string): T =>
+      new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === hidden ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+
+    const versionTarget = {
+      kind: 'createSurface',
+      payload: { surfaceId: 's', components: [{ id: 'root', component: 'Text' }] },
+      version: '1.0',
+    };
+    const versionMessage = hideDescriptor(versionTarget, 'version');
+    const versionSession = new A2UISession();
+    expect(() => versionSession.apply(versionMessage as unknown as A2UIMessage)).not.toThrow();
+    expect(versionSession.snapshot().surfaces).toEqual([]);
+    expect(versionSession.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: 'message.version must be an own data property' },
+    ]);
+    expect((versionMessage as { version?: string }).version).toBe('1.0');
+
+    const indexTarget = { kind: 'deleteSurface', payload: { surfaceId: 'ghost' }, messageIndex: 7 };
+    const indexMessage = hideDescriptor(indexTarget, 'messageIndex');
+    const indexSession = new A2UISession();
+    expect(() => indexSession.apply(indexMessage as unknown as A2UIMessage)).not.toThrow();
+    expect(indexSession.snapshot().issues).toEqual([
+      { code: 'invalid-message-payload', message: 'message.messageIndex must be an own data property' },
+    ]);
+    expect((indexMessage as { messageIndex?: number }).messageIndex).toBe(7);
+  });
+
   it('flags non-enumerable unexpected own envelope keys in session.apply', () => {
     const session = new A2UISession();
     const message: Record<string, unknown> = {

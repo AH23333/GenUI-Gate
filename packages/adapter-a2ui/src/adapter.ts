@@ -618,8 +618,33 @@ export class A2UISession {
         return;
       }
     }
-    const kind = readOwnData(message, 'kind');
-    const rawPayload = readOwnData(message, 'payload');
+    // Snapshot every listed envelope field from the same ownKeys view. A
+    // stateful Proxy can list version/messageIndex in ownKeys and then hide
+    // their descriptors; falling back to undefined silently dropped the
+    // recorded protocol version and diagnostic message index.
+    const envelope = new Map<string, unknown>();
+    for (const key of messageKeys as string[]) {
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(message, key);
+      } catch {
+        this.issues.push({
+          code: 'invalid-message-payload',
+          message: `message.${key} could not be read safely`,
+        });
+        return;
+      }
+      if (descriptor === undefined || !('value' in descriptor)) {
+        this.issues.push({
+          code: 'invalid-message-payload',
+          message: `message.${key} must be an own data property`,
+        });
+        return;
+      }
+      envelope.set(key, descriptor.value);
+    }
+    const kind = envelope.get('kind');
+    const rawPayload = envelope.get('payload');
     const knownKind =
       kind === 'createSurface' ||
       kind === 'updateComponents' ||
@@ -644,8 +669,8 @@ export class A2UISession {
       return;
     }
     const payload: unknown = payloadSnapshot;
-    const version = readOwnData(message, 'version');
-    const messageIndex = readOwnData(message, 'messageIndex');
+    const version = envelope.get('version');
+    const messageIndex = envelope.get('messageIndex');
     const safeMessageIndex =
       typeof messageIndex === 'number' && Number.isSafeInteger(messageIndex) && messageIndex >= 0
         ? messageIndex
