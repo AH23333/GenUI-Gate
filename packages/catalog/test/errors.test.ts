@@ -60,6 +60,33 @@ describe('catalog generation errors', () => {
     expect(reads).toBe(0);
     expect(generateCatalog(options as unknown as GenerateOptions).catalog.Text).toBeDefined();
   });
+  it('rejects listed generate option keys whose descriptor vanishes instead of defaulting', () => {
+    const source = 'export type GenuiCatalogProps = { Text: { text: string } };';
+    const values: Record<string, unknown> = {
+      source,
+      entryPath: 'unused-entry.ts',
+      mapName: 'GenuiCatalogProps',
+      strict: false,
+      tsconfigPath: 'does/not/exist.json',
+    };
+    for (const field of ['source', 'entryPath', 'mapName', 'strict', 'tsconfigPath'] as const) {
+      const vanished = new Proxy(values, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === field ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+      expect(() => generateCatalog(vanished as unknown as GenerateOptions), field).toThrow(
+        `catalog options.${field} must be an own data property`,
+      );
+    }
+    const explicitUndefined = generateCatalog({
+      source,
+      strict: undefined,
+      tsconfigPath: undefined,
+    } as unknown as GenerateOptions);
+    expect(explicitUndefined.catalog.Text).toBeDefined();
+  });
+
   it('rejects null and wrong-typed option values instead of defaulting or coercing', () => {
     const source = 'export type GenuiCatalogProps = { Text: { text: string } };';
     const cases: Array<[Record<string, unknown>, RegExp]> = [

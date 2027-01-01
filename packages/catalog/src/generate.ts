@@ -369,12 +369,14 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
     throw new RangeError('catalog options keys are not readable');
   }
   const knownOptionKeys = ['entryPath', 'source', 'mapName', 'strict', 'tsconfigPath'];
+  const listedKeys = new Set<string>();
   for (const key of optionKeys) {
     // A misspelled option key ("tsconfig", "strictMode") used to be ignored:
     // generation silently dropped the tsconfig or kept the default strictness.
     if (typeof key !== 'string' || !knownOptionKeys.includes(key)) {
       throw new RangeError(`catalog options has unknown key "${String(key)}" (known: ${knownOptionKeys.join(', ')})`);
     }
+    listedKeys.add(key);
   }
   const read = (key: keyof GenerateOptions): unknown => {
     let descriptor: PropertyDescriptor | undefined;
@@ -383,7 +385,12 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
     } catch {
       throw new RangeError(`catalog options.${key} must be an own data property`);
     }
-    if (descriptor === undefined) return undefined;
+    if (descriptor === undefined) {
+      if (listedKeys.has(key)) {
+        throw new RangeError(`catalog options.${key} must be an own data property`);
+      }
+      return undefined;
+    }
     if (!('value' in descriptor)) {
       throw new RangeError(`catalog options.${key} must be an own data property`);
     }
