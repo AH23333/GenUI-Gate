@@ -389,16 +389,24 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
  *   protocol outcome, not a failure).
  * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
  */
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
 /**
- * Renderers deliberately sanitize forged enum strings for display; the exit
- * code path must still fail closed on them. An unknown verdict makes
+ * Renderers deliberately sanitize forged enum/hash strings for display; the
+ * exit code path must still fail closed on them. An unknown verdict makes
  * snapshotAuditReport's stronger-rule guard skip (rank lookup is undefined),
- * and an unknown ruleHit action or severity skips the rank comparison or
- * misreports the outcome, letting malformed reports exit 0.
+ * and malformed hashes must not masquerade as present content bindings
+ * (e.g. an empty irHash counts as present, so a live surface is not blocked).
  */
 function assertKnownReportOutcomes(report: AuditReport): void {
+  if (!SHA256_HEX_PATTERN.test(report.inputSha256)) {
+    throw new RangeError('audit report.inputSha256 must be a 64-hex sha256 string');
+  }
   for (let surfaceIndex = 0; surfaceIndex < report.surfaces.length; surfaceIndex += 1) {
     const surface = report.surfaces[surfaceIndex]!;
+    if (surface.irHash !== undefined && !SHA256_HEX_PATTERN.test(surface.irHash)) {
+      throw new RangeError(`audit report.surfaces[${surfaceIndex}].irHash must be a 64-hex sha256 string`);
+    }
     if (!Object.hasOwn(ACTION_RANK, surface.verdict)) {
       throw new RangeError(
         `audit report.surfaces[${surfaceIndex}].verdict must be pass, transform, requireApproval, or block`,

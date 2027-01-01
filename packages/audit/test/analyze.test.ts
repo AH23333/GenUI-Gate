@@ -353,6 +353,27 @@ describe('audit: report totals', () => {
     expect(() => auditExitCode(unknownShadowAction)).toThrow(/shadowAction must be pass/);
   });
 
+  it('rejects empty or malformed content hashes in exit-code validation', () => {
+    const passing = audit(readOfficial('basic-v1', '00_simple-text.json'));
+    const clone = (): AuditReport => JSON.parse(JSON.stringify(passing)) as AuditReport;
+
+    const emptyInputHash = clone();
+    emptyInputHash.inputSha256 = '';
+    expect(() => auditExitCode(emptyInputHash)).toThrow(/inputSha256 must be a 64-hex sha256/);
+
+    const malformedInputHash = clone();
+    malformedInputHash.inputSha256 = 'Z'.repeat(64);
+    expect(() => auditExitCode(malformedInputHash)).toThrow(/inputSha256 must be a 64-hex sha256/);
+
+    const emptyIrHash = clone();
+    emptyIrHash.surfaces[0]!.irHash = '';
+    expect(() => auditExitCode(emptyIrHash)).toThrow(/surfaces\[0\]\.irHash must be a 64-hex sha256/);
+
+    const malformedIrHash = clone();
+    malformedIrHash.surfaces[0]!.irHash = 'not-a-sha256';
+    expect(() => auditExitCode(malformedIrHash)).toThrow(/surfaces\[0\]\.irHash must be a 64-hex sha256/);
+  });
+
   it('rejects non-string rawInput before touching its properties', () => {
     let reads = 0;
     const hostile = {
