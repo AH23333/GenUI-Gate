@@ -529,6 +529,46 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(files).toEqual({});
   });
 
+  it('rejects listed optional request fields whose descriptor vanishes instead of dropping group and provenance', () => {
+    for (const field of ['group', 'url', 'capturedAt'] as const) {
+      const { io, files } = makeIo();
+      const target = {
+        ...makeRequest(),
+        group: 'v0',
+        url: 'https://example.com/transcript',
+        capturedAt: '2026-12-16',
+      };
+      const vanished = new Proxy(target, {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === field ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      });
+      expect(
+        () => captureSpecimen(io, ROOTS, vanished as unknown as CaptureRequest),
+        field,
+      ).toThrow(`capture: request.${field} must be an own data property`);
+      expect(Object.keys(files), field).toEqual([]);
+    }
+  });
+
+  it('captureSpecimenId rejects a listed group whose descriptor vanishes', () => {
+    const target = { file: 'agent-run.json', group: 'v0' };
+    const vanished = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'group' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() =>
+      captureSpecimenId(vanished as unknown as Pick<CaptureRequest, 'file' | 'group'>),
+    ).toThrow(/capture: request\.group must be an own data property/);
+    expect(
+      captureSpecimenId({ file: 'agent-run.json', group: undefined } as unknown as Pick<
+        CaptureRequest,
+        'file' | 'group'
+      >),
+    ).toBe('agent-run');
+  });
+
   it('rejects unknown keys in captureSpecimenId instead of silently dropping a misspelled group', () => {
     // "grop" used to be ignored: callers comparing ids saw an ungrouped slug
     // while the request carried a group name.

@@ -46,6 +46,7 @@ const FILE_RE = /^[a-z0-9][a-z0-9._-]*\.(json|jsonl)$/;
 const GROUP_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CAPTURE_REQUEST_KEYS = ['raw', 'file', 'group', 'name', 'license', 'url', 'capturedAt'] as const;
+const MISSING_OPTIONAL = Symbol('capture: missing optional field');
 
 /** True only for a real calendar date in YYYY-MM-DD form (rejects 2026-02-30, 2026-13-01, ...). */
 export function isValidIsoDate(value: string): boolean {
@@ -78,8 +79,8 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
   if (typeof file !== 'string') {
     throw new Error('capture: file must be a string');
   }
-  const group = readOwnDataField(request, 'group', true);
-  if (group !== undefined && typeof group !== 'string') {
+  const groupField = readOwnDataField(request, 'group', true);
+  if (groupField !== MISSING_OPTIONAL && groupField !== undefined && typeof groupField !== 'string') {
     throw new Error('capture: group must be a string');
   }
   // Checked after the descriptor reads so a revoked proxy still reports the
@@ -95,6 +96,10 @@ export function captureSpecimenId(request: Pick<CaptureRequest, 'file' | 'group'
       throw new Error(`capture: request has unknown key "${String(key)}" (known: ${CAPTURE_REQUEST_KEYS.join(', ')})`);
     }
   }
+  if (groupField === MISSING_OPTIONAL && requestKeys.includes('group')) {
+    throw new Error('capture: request.group must be an own data property');
+  }
+  const group = groupField === MISSING_OPTIONAL ? undefined : (groupField as string | undefined);
   if (!FILE_RE.test(file)) {
     throw new Error('capture: file must be a safe lowercase .json or .jsonl name');
   }
@@ -235,7 +240,7 @@ function readOwnDataField(
     throw new Error(`capture: request.${key} must be an own data property`);
   }
   if (descriptor === undefined) {
-    if (optional) return undefined;
+    if (optional) return MISSING_OPTIONAL;
     return undefined;
   }
   if (!('value' in descriptor)) {
@@ -282,14 +287,23 @@ function snapshotCaptureRequest(request: CaptureRequest): CaptureRequest {
       throw new Error(`capture: request has unknown key "${String(key)}" (known: ${knownRequestKeys.join(', ')})`);
     }
   }
+  const optionalFields = { group, url, capturedAt };
+  for (const field of ['group', 'url', 'capturedAt'] as const) {
+    if (optionalFields[field] === MISSING_OPTIONAL && requestKeys.includes(field)) {
+      throw new Error(`capture: request.${field} must be an own data property`);
+    }
+  }
+  const safeGroup = group === MISSING_OPTIONAL ? undefined : group;
+  const safeUrl = url === MISSING_OPTIONAL ? undefined : url;
+  const safeCapturedAt = capturedAt === MISSING_OPTIONAL ? undefined : capturedAt;
   return {
     raw,
     file,
-    ...(group !== undefined ? { group: group as string } : {}),
+    ...(safeGroup !== undefined ? { group: safeGroup as string } : {}),
     name,
     license,
-    ...(url !== undefined ? { url: url as string } : {}),
-    ...(capturedAt !== undefined ? { capturedAt: capturedAt as string } : {}),
+    ...(safeUrl !== undefined ? { url: safeUrl as string } : {}),
+    ...(safeCapturedAt !== undefined ? { capturedAt: safeCapturedAt as string } : {}),
   };
 }
 
