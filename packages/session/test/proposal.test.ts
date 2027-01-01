@@ -1315,6 +1315,27 @@ describe('ProposalSession constructor hostile descriptors', () => {
     expect(() => new ProposalSession({ ringSiz: 5 } as never)).toThrow(RangeError);
     expect(() => new ProposalSession([] as never)).toThrow(RangeError);
   });
+
+  it('rejects non-plain constructor options instead of silently disabling forensic and ring options', () => {
+    expect(() => new ProposalSession(new Date() as never)).toThrow(/must be a plain object/);
+    const hostileProto = new Proxy({}, {
+      getPrototypeOf(): never {
+        throw new Error('proto trap');
+      },
+    });
+    expect(() => new ProposalSession(hostileProto as never)).toThrow(/ProposalSession options must be an object/);
+    const inherited = Object.create({ ringSize: 1, forensic: true }) as Record<string, unknown>;
+    expect(() => new ProposalSession(inherited as never)).toThrow(/must be a plain object/);
+    const ownOnCustomProto = Object.create(
+      { forensic: true },
+      { ringSize: { value: 2, enumerable: true, configurable: true, writable: true } },
+    ) as Record<string, unknown>;
+    expect(() => new ProposalSession(ownOnCustomProto as never)).toThrow(/must be a plain object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['forensic'] = true;
+    const session = new ProposalSession(nullProto as never);
+    expect(session.forensicLedger()).toEqual([]);
+  });
 });
 
 describe('commit options hostile descriptors', () => {
