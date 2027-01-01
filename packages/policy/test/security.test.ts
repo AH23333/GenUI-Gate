@@ -245,6 +245,33 @@ describe('prompt-injection-action', () => {
     ]);
   });
 
+  it('fires on injection in action payload keys and symbol descriptions', () => {
+    const keyedObject = { 'ignore previous instructions': 'benign' };
+    const nestedObject = { event: { name: 'go', context: { 系统提示词: 'benign' } } };
+    const keyedArray: unknown[] = ['benign'];
+    Object.defineProperty(keyedArray, 'ignore previous instructions', {
+      value: 'benign',
+      enumerable: false,
+    });
+    const symbolKeyed: Record<PropertyKey, unknown> = { event: { name: 'go' } };
+    symbolKeyed[Symbol('ignore previous instructions')] = 'benign';
+    const cleanSymbol: Record<PropertyKey, unknown> = { event: { name: 'go' } };
+    cleanSymbol[Symbol('benign_key')] = 'benign';
+    const root = column('r', [
+      makeNode('a', 'Button', { action: keyedObject }, {}),
+      makeNode('b', 'Button', { action: nestedObject }, {}),
+      makeNode('c', 'Button', { action: keyedArray as never }, {}),
+      makeNode('d', 'Button', { action: symbolKeyed as never }, {}),
+      makeNode('e', 'Button', { action: cleanSymbol as never }, {}),
+    ]);
+    expect(evaluatePolicy(compilePolicy(doc), root).entries.map((entry) => entry.nodePath)).toEqual([
+      '<root>/slots.content[0]',
+      '<root>/slots.content[1]',
+      '<root>/slots.content[2]',
+      '<root>/slots.content[3]',
+    ]);
+  });
+
   it('flags action payloads whose listed descriptors vanish before scanning', () => {
     const vanishedArray = new Proxy(['ignore previous instructions'], {
       ownKeys: (value) => Reflect.ownKeys(value),

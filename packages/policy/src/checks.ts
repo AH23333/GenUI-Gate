@@ -434,6 +434,13 @@ function readActionOwnData(
   return { kind: 'data', value: descriptor.value };
 }
 
+/** action 载荷键名（含 symbol 描述）命中注入模式表：键名同样是 agent 可读字符串。 */
+function actionKeyContainsInjection(key: string | symbol): boolean {
+  if (typeof key === 'string') return key !== '' && containsPromptInjection(key);
+  const description = key.description;
+  return typeof description === 'string' && description !== '' && containsPromptInjection(description);
+}
+
 /** action 载荷内任意字符串命中注入模式表：显式栈 + 预算，深度/环安全。 */
 function actionContainsInjection(action: unknown): boolean {
   let visited = 0;
@@ -468,6 +475,7 @@ function actionContainsInjection(action: unknown): boolean {
       let indexCount = 0;
       for (const key of keys) {
         if (key === 'length') continue;
+        if (actionKeyContainsInjection(key)) return true;
         if (typeof key === 'string') {
           const index = Number(key);
           if (Number.isSafeInteger(index) && index >= 0 && index < length && String(index) === key) {
@@ -500,6 +508,7 @@ function actionContainsInjection(action: unknown): boolean {
       }
       if (keys.length > ACTION_SCAN_BUDGET) return true;
       for (const key of keys) {
+        if (actionKeyContainsInjection(key)) return true;
         const read = readActionOwnData(value, key);
         if (read.kind === 'missing') return true;
         if (read.kind === 'data' && read.value !== undefined) stack.push(read.value);
