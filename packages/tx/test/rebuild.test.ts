@@ -1315,6 +1315,42 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       },
       message: 'unitType mismatch for t1',
     },
+    {
+      name: 'revert 缺 step',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0 });
+      },
+      message: 'expected an integer',
+    },
+    {
+      name: 'revert step 为 0',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, step: 0 });
+      },
+      message: 'step must be a positive integer',
+    },
+    {
+      name: 'revert step 为负',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, step: -2 });
+      },
+      message: 'step must be a positive integer',
+    },
+    {
+      name: 'revert step 非整数',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, step: '1' });
+      },
+      message: 'expected an integer',
+    },
   ];
 
   for (const forged of cases) {

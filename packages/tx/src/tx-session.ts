@@ -902,6 +902,10 @@ export class TxSession {
               `ledger entry ${seq} (revert): reason must be absent or "commit-atomic"`,
             );
           }
+          const step = requireInt(payload, 'step', seq);
+          if (step < 1) {
+            throw new RangeError(`ledger entry ${seq} (revert): step must be a positive integer`);
+          }
           const reason = payload.reason === 'commit-atomic' ? 'commit-atomic' : null;
           if (reason === 'commit-atomic') {
             if (pendingAtomic === null || pendingAtomic.txId !== txId) {
