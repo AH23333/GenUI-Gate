@@ -998,6 +998,18 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
   const onPath = new Set<IRNode>();
   const frozenSchemas = new Map<string, JsonSchemaSubset>();
   const catalogEntryCache = new Map<string, OwnField>();
+  // Distinguish an absent catalog entry (unknown component, whitelist stage
+  // owns it) from an entry that ownKeys lists but whose descriptor vanished.
+  // Treating the latter as absent skipped schema validation for that component.
+  const listedCatalogKeys = new Set<string>();
+  let catalogKeysUnreadable = false;
+  try {
+    for (const key of Reflect.ownKeys(catalog as object)) {
+      if (typeof key === 'string') listedCatalogKeys.add(key);
+    }
+  } catch {
+    catalogKeysUnreadable = true;
+  }
   const stack: Frame[] = [{ kind: 'enter', node: root, path: '<root>' }];
 
   while (stack.length > 0) {
@@ -1044,7 +1056,7 @@ export function checkSchema(root: IRNode, catalog: Catalog): TraceEntry[] {
       entryRead = readOwnField(catalog as object, componentType);
       catalogEntryCache.set(componentType, entryRead);
     }
-    if (!entryRead.ok) {
+    if (!entryRead.ok || (!entryRead.present && (catalogKeysUnreadable || listedCatalogKeys.has(componentType)))) {
       violations.push({
         ruleId: 'schema.unreadable-catalog',
         severity: 'critical',

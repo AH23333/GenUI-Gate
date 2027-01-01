@@ -1378,6 +1378,35 @@ describe('gate pipeline with catalog (limits -> schema -> whitelist)', () => {
     ).toBe(true);
     expect(reads).toBe(0);
   });
+
+  it('fails closed when a catalog proxy lists an entry whose descriptor disappears', () => {
+    const entry = {
+      propsSchema: { type: 'object', properties: { content: { type: 'string' } } },
+    };
+    const hiddenCatalog = new Proxy(
+      { Text: entry },
+      {
+        ownKeys: (value) => Reflect.ownKeys(value),
+        getOwnPropertyDescriptor: (value, key) =>
+          key === 'Text' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+      },
+    );
+    const violations = checkSchema(leaf('r4', 'Text', { content: 42 }), hiddenCatalog as unknown as Catalog);
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: 'schema.unreadable-catalog',
+          severity: 'critical',
+          action: 'block',
+          nodePath: '<root>',
+        }),
+      ]),
+    );
+    expect((hiddenCatalog as unknown as Record<string, unknown>).Text).toBe(entry);
+    // An entry never listed in ownKeys is still an unknown component owned by
+    // the whitelist stage, not an unreadable catalog.
+    expect(checkSchema(leaf('r5', 'Row', { content: 42 }), { Text: entry } as unknown as Catalog)).toEqual([]);
+  });
 });
 
 describe('deep-test properties (fast-check, >=100 runs)', () => {
