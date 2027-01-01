@@ -213,30 +213,44 @@ const ACTION_RANK: Record<VerdictAction, number> = {
 function groupTrace(trace: TraceEntry[]): RuleHit[] {
   const hits: RuleHit[] = [];
   const byRuleId = new Map<string, RuleHit>();
+  const enforcedRules = new Set<string>();
   for (const entry of trace) {
+    const shadowAction = entry.shadowAction;
+    const shadowEntry = shadowAction !== undefined;
     let hit = byRuleId.get(entry.ruleId);
     if (hit === undefined) {
-      const shadow = entry.shadowAction !== undefined;
       hit = {
         ruleId: entry.ruleId,
         severity: entry.severity,
         action: entry.action,
         count: 0,
         samples: [],
-        ...(shadow ? { shadow: true, shadowAction: entry.shadowAction } : {}),
+        ...(shadowAction !== undefined ? { shadow: true, shadowAction } : {}),
       };
       byRuleId.set(entry.ruleId, hit);
       hits.push(hit);
+      if (!shadowEntry) enforcedRules.add(entry.ruleId);
     } else {
       if (SEVERITY_RANK[entry.severity] > SEVERITY_RANK[hit.severity]) hit.severity = entry.severity;
       if (ACTION_RANK[entry.action] > ACTION_RANK[hit.action]) hit.action = entry.action;
-      if (entry.shadowAction !== undefined) {
-        const worstShadow =
-          hit.shadow && hit.shadowAction !== undefined && ACTION_RANK[hit.shadowAction] >= ACTION_RANK[entry.shadowAction]
-            ? hit.shadowAction
-            : entry.shadowAction;
-        hit.shadow = true;
-        hit.shadowAction = worstShadow;
+      if (shadowAction !== undefined) {
+        // A mixed trace for one rule id (custom evaluators can emit both modes)
+        // must not hide an enforced hit: shadow metadata only survives while every
+        // entry for the rule id came from shadow mode.
+        if (!enforcedRules.has(entry.ruleId)) {
+          const worstShadow =
+            hit.shadow && hit.shadowAction !== undefined && ACTION_RANK[hit.shadowAction] >= ACTION_RANK[shadowAction]
+              ? hit.shadowAction
+              : shadowAction;
+          hit.shadow = true;
+          hit.shadowAction = worstShadow;
+        }
+      } else {
+        enforcedRules.add(entry.ruleId);
+        if (hit.shadow !== undefined || hit.shadowAction !== undefined) {
+          delete hit.shadow;
+          delete hit.shadowAction;
+        }
       }
     }
     hit.count += 1;

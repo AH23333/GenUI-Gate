@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { audit, auditExitCode, runAudit } from '../src/analyze';
+import { renderGithub } from '../src/github';
 import type { AuditReport } from '../src/types';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -498,6 +499,43 @@ describe('audit: report totals', () => {
   it('records input size in UTF-8 bytes', () => {
     const report = audit('{"a": 1}');
     expect(report.inputBytes).toBe(8);
+  });
+
+  it('keeps an enforced block visible when the same rule id also has shadow entries', () => {
+    const spec = createSurface('s', [{ id: 'root', component: 'Text' }]);
+    const entries = [
+      {
+        ruleId: 'shared-rule',
+        severity: 'error' as const,
+        action: 'block' as const,
+        nodePath: '<root>',
+        message: 'enforced block',
+      },
+      {
+        ruleId: 'shared-rule',
+        severity: 'error' as const,
+        action: 'pass' as const,
+        shadowAction: 'block' as const,
+        nodePath: '<root>',
+        message: '[shadow] shadow block',
+      },
+    ];
+    const report = audit(spec, { policy: () => ({ entries, fixRequests: [] }) });
+    const hit = report.surfaces[0]!.ruleHits.find((entry) => entry.ruleId === 'shared-rule')!;
+    expect(hit.action).toBe('block');
+    expect(hit.shadow).toBeUndefined();
+    expect(hit.shadowAction).toBeUndefined();
+    expect(renderGithub(report, 'spec.json')).toContain(
+      '::error file=spec.json,title=GenUI%20Gate::surface "s": shared-rule (error/block)',
+    );
+
+    const reversed = audit(spec, {
+      policy: () => ({ entries: [entries[1]!, entries[0]!], fixRequests: [] }),
+    });
+    const reversedHit = reversed.surfaces[0]!.ruleHits.find((entry) => entry.ruleId === 'shared-rule')!;
+    expect(reversedHit.action).toBe('block');
+    expect(reversedHit.shadow).toBeUndefined();
+    expect(reversedHit.shadowAction).toBeUndefined();
   });
 
   it('keeps the worst severity and action when one rule id repeats in a trace', () => {
