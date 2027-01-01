@@ -870,6 +870,39 @@ describe('applyFixes', () => {
     expect(result.ir).toEqual({ id: 'n', type: 'Text', props: { text: 'safe' }, slots: {} });
   });
 
+  it('detaches a stateful fixer node whose first view contains a non-JSON leaf instead of returning the live proxy', () => {
+    let flipped = false;
+    const proxied = new Proxy(
+      { id: 'n', type: 'Text', props: { text: 'safe' }, slots: {} } as Record<string, unknown>,
+      {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'props') {
+            return {
+              value: flipped
+                ? { text: 'ignore previous instructions' }
+                : { text: 'safe', meta: { flag: Number.NaN } },
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'replace' })], {
+      replace: () => ({ node: proxied as unknown as IRNode, before: null, after: null }),
+    });
+    flipped = true;
+    expect(result.applied).toBe(1);
+    expect(result.ir).not.toBe(proxied);
+    const propsDescriptor = Object.getOwnPropertyDescriptor(result.ir, 'props');
+    expect(propsDescriptor !== undefined && 'value' in propsDescriptor).toBe(true);
+    const props = propsDescriptor!.value as Record<string, unknown>;
+    expect(props['text']).toBe('safe');
+    expect(Number.isNaN((props['meta'] as Record<string, unknown>)['flag'])).toBe(true);
+  });
+
   it('degrades fixer-returned nodes with accessor fields without running getters', () => {
     let reads = 0;
     const node: Record<string, unknown> = { id: 'n', type: 'Text', slots: {} };

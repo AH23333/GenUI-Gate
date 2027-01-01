@@ -124,15 +124,22 @@ function cloneFixerInput(
   state: FixerCloneState = { remaining: MAX_FIXER_INPUT_VALUES },
   depth = 0,
   active = new Set<object>(),
+  allowNonJsonLeaves = false,
 ): unknown {
   if (state.remaining <= 0) failFixerInputClone('fixer input exceeds value budget');
   state.remaining -= 1;
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) failFixerInputClone('fixer input contains a non-finite number', false);
+    if (!Number.isFinite(value)) {
+      if (allowNonJsonLeaves) return value;
+      failFixerInputClone('fixer input contains a non-finite number', false);
+    }
     return value;
   }
-  if (typeof value !== 'object') failFixerInputClone('fixer input contains a non-JSON value', false);
+  if (typeof value !== 'object') {
+    if (allowNonJsonLeaves) return value;
+    failFixerInputClone('fixer input contains a non-JSON value', false);
+  }
   if (depth >= MAX_FIXER_INPUT_DEPTH) failFixerInputClone('fixer input exceeds depth budget');
   if (active.has(value)) failFixerInputClone('fixer input contains a cycle');
   active.add(value);
@@ -145,7 +152,14 @@ function cloneFixerInput(
       } catch {
         failFixerInputClone('fixer input has an unreadable prototype');
       }
-      if (proto !== Object.prototype && proto !== null) failFixerInputClone('fixer input contains a non-plain object', false);
+      if (proto !== Object.prototype && proto !== null) {
+        // Snapshot fixer results still detach the JSON-shaped shell around a
+        // non-JSON leaf (Date, Map, class instance) so post-fix limits and
+        // policy checks inspect the same view the fixer returned. The opaque
+        // leaf itself is kept by reference for those checks to reject.
+        if (allowNonJsonLeaves) return value;
+        failFixerInputClone('fixer input contains a non-plain object', false);
+      }
     }
     if (isArray) {
       const length = readOwnField(value, 'length');
@@ -165,7 +179,7 @@ function cloneFixerInput(
       for (let i = 0; i < length.value; i += 1) {
         const item = readOwnField(value, String(i));
         if (!item.ok || !item.present) failFixerInputClone('fixer input has an unreadable array item');
-        copy.push(cloneFixerInput(item.value, state, depth + 1, active));
+        copy.push(cloneFixerInput(item.value, state, depth + 1, active, allowNonJsonLeaves));
       }
       return copy;
     }
@@ -181,7 +195,7 @@ function cloneFixerInput(
       const field = readOwnField(value, key);
       if (!field.ok || !field.present) failFixerInputClone('fixer input has an unreadable field');
       Object.defineProperty(copy, key, {
-        value: cloneFixerInput(field.value, state, depth + 1, active),
+        value: cloneFixerInput(field.value, state, depth + 1, active, allowNonJsonLeaves),
         writable: true,
         enumerable: true,
         configurable: true,
@@ -294,18 +308,20 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   // The returned node is the next IR view handed to post-fix limits, schema,
   // policy recheck and eventually the host. Snapshot it once through the same
   // descriptor-safe cloner used for fixer input so a stateful Proxy/accessor
-  // cannot pass those checks with one view and later render another.
+  // cannot pass those checks with one view and later render another. Non-JSON
+  // leaves (Date, Map, NaN) are preserved inside the detached copy so post-fix
+  // limits still reject them with limits.prop-size instead of bypassing the
+  // snapshot and returning the raw caller-owned node.
   let clonedNode: unknown;
   try {
-    clonedNode = cloneFixerInput(node);
-  } catch (error) {
-    if (error instanceof FixerInputCloneError && !error.structural) {
-      // Preserve non-JSON leaf value cases for the existing post-fix limits
-      // checks (e.g. limits.prop-size on a Date prop) instead of silently
-      // accepting them; valid JSON nodes are detached from fixer references.
-      // Unreadable/accessor/sparse/symbol-key/cycle nodes fail closed above.
-      return { node: node as IRNode, before: before.value, after: after.value };
-    }
+    clonedNode = cloneFixerInput(
+      node,
+      { remaining: MAX_FIXER_INPUT_VALUES },
+      0,
+      new Set<object>(),
+      true,
+    );
+  } catch {
     return null;
   }
   if (clonedNode === null || typeof clonedNode !== 'object' || Array.isArray(clonedNode)) return null;
