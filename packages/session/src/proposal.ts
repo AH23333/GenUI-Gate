@@ -658,6 +658,15 @@ export class ProposalSession {
       throw new RangeError('commit options must be an object');
     }
     if (isArrayOptions) throw new RangeError('commit options must be an object');
+    let commitOptionsProto: object | null;
+    try {
+      commitOptionsProto = Object.getPrototypeOf(options);
+    } catch {
+      throw new RangeError('commit options must be an object');
+    }
+    if (commitOptionsProto !== Object.prototype && commitOptionsProto !== null) {
+      throw new RangeError('commit options must be a plain object');
+    }
     let commitOptionKeys: (string | symbol)[];
     try {
       commitOptionKeys = Reflect.ownKeys(options);

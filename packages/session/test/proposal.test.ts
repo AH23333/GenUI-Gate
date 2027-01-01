@@ -1403,6 +1403,31 @@ describe('commit options hostile descriptors', () => {
     expect(committed.proposal?.focusHint).toBe('ok');
   });
 
+  it('rejects non-plain commit options instead of silently dropping inherited confirmed and focusHint', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'requireApproval'), {});
+    const inherited = Object.create({ confirmed: true, focusHint: 'next-button' });
+    expect(() => session.commit('z', inherited as never)).toThrow(/commit options must be a plain object/);
+    const date = Object.assign(new Date(), { confirmed: true });
+    expect(() => session.commit('z', date as never)).toThrow(/commit options must be a plain object/);
+    const hostileProto = new Proxy(
+      { confirmed: true },
+      {
+        getPrototypeOf(): never {
+          throw new Error('commit options proto trap');
+        },
+      },
+    );
+    expect(() => session.commit('z', hostileProto as never)).toThrow(/commit options must be an object/);
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(session.getApplied('z')).toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+    const nullProto = Object.assign(Object.create(null), { confirmed: true, focusHint: 'next-button' });
+    const committed = session.commit('z', nullProto as never);
+    expect(committed.status).toBe('committed');
+    expect(committed.proposal?.focusHint).toBe('next-button');
+  });
+
   it('rejects commit option keys listed in ownKeys whose descriptors vanish', () => {
     const { session, events } = newSession();
     session.stage('z', mkGate(T1, 'pass'), {});
