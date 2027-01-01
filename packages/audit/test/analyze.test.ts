@@ -567,6 +567,50 @@ describe('audit: report totals', () => {
     expect(reversedHit.shadowAction).toBeUndefined();
   });
 
+  it('isolates shadow entries from enforced rule hit severity, count and samples (KAN-468)', () => {
+    const spec = createSurface('s', [{ id: 'root', component: 'Text' }]);
+    const shadow = {
+      ruleId: 'shared-rule',
+      severity: 'error' as const,
+      action: 'pass' as const,
+      shadowAction: 'block' as const,
+      nodePath: '<root>',
+      message: '[shadow] shadow block',
+    };
+    const enforced = {
+      ruleId: 'shared-rule',
+      severity: 'warn' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'enforced pass',
+    };
+    for (const entries of [[shadow, enforced], [enforced, shadow]]) {
+      const report = audit(spec, { policy: () => ({ entries, fixRequests: [] }) });
+      const hit = report.surfaces[0]!.ruleHits.find((entry) => entry.ruleId === 'shared-rule')!;
+      expect(hit).toEqual({
+        ruleId: 'shared-rule',
+        severity: 'warn',
+        action: 'pass',
+        count: 1,
+        samples: [{ nodePath: '<root>', message: 'enforced pass' }],
+      });
+      expect(hit.shadow).toBeUndefined();
+      expect(hit.shadowAction).toBeUndefined();
+    }
+    const shadowOnly = audit(spec, {
+      policy: () => ({ entries: [shadow], fixRequests: [] }),
+    });
+    expect(shadowOnly.surfaces[0]!.ruleHits[0]).toEqual({
+      ruleId: 'shared-rule',
+      severity: 'error',
+      action: 'pass',
+      count: 1,
+      samples: [{ nodePath: '<root>', message: '[shadow] shadow block' }],
+      shadow: true,
+      shadowAction: 'block',
+    });
+  });
+
   it('keeps the worst severity and action when one rule id repeats in a trace', () => {
     // Gate trace can contain repeated entries for one rule id with different
     // severity/action values. Grouping must keep the worst result instead of

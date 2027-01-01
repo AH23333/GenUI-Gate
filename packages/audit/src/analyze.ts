@@ -219,55 +219,69 @@ const ACTION_RANK: Record<VerdictAction, number> = {
  * entry (requireApproval) for the same rule, and a first-wins group would then
  * contradict the surface verdict in the same report.
  */
+function mergeRuleHit(hit: RuleHit, entry: TraceEntry, shadowAction: VerdictAction | undefined): void {
+  if (SEVERITY_RANK[entry.severity] > SEVERITY_RANK[hit.severity]) hit.severity = entry.severity;
+  if (ACTION_RANK[entry.action] > ACTION_RANK[hit.action]) hit.action = entry.action;
+  if (shadowAction !== undefined) {
+    const worstShadow =
+      hit.shadowAction !== undefined && ACTION_RANK[hit.shadowAction] >= ACTION_RANK[shadowAction]
+        ? hit.shadowAction
+        : shadowAction;
+    hit.shadow = true;
+    hit.shadowAction = worstShadow;
+  }
+  hit.count += 1;
+  if (hit.samples.length < SAMPLES_MAX) {
+    hit.samples.push({ nodePath: entry.nodePath, message: entry.message });
+  }
+}
+
 function groupTrace(trace: TraceEntry[]): RuleHit[] {
-  const hits: RuleHit[] = [];
-  const byRuleId = new Map<string, RuleHit>();
-  const enforcedRules = new Set<string>();
+  // Keep shadow and enforced entries in separate accumulators: once a rule id
+  // has any enforced entry, the reported hit must reflect enforced entries only.
+  // Mixing shadow entries into the same accumulator leaked a shadow rule's
+  // higher severity, count and samples into an enforced pass/approval hit.
+  const groups: Array<{ enforced?: RuleHit; shadow?: RuleHit }> = [];
+  const byRuleId = new Map<string, { enforced?: RuleHit; shadow?: RuleHit }>();
   for (const entry of trace) {
-    const shadowAction = entry.shadowAction;
-    const shadowEntry = shadowAction !== undefined;
-    let hit = byRuleId.get(entry.ruleId);
-    if (hit === undefined) {
-      hit = {
-        ruleId: entry.ruleId,
-        severity: entry.severity,
-        action: entry.action,
-        count: 0,
-        samples: [],
-        ...(shadowAction !== undefined ? { shadow: true, shadowAction } : {}),
-      };
-      byRuleId.set(entry.ruleId, hit);
-      hits.push(hit);
-      if (!shadowEntry) enforcedRules.add(entry.ruleId);
-    } else {
-      if (SEVERITY_RANK[entry.severity] > SEVERITY_RANK[hit.severity]) hit.severity = entry.severity;
-      if (ACTION_RANK[entry.action] > ACTION_RANK[hit.action]) hit.action = entry.action;
-      if (shadowAction !== undefined) {
-        // A mixed trace for one rule id (custom evaluators can emit both modes)
-        // must not hide an enforced hit: shadow metadata only survives while every
-        // entry for the rule id came from shadow mode.
-        if (!enforcedRules.has(entry.ruleId)) {
-          const worstShadow =
-            hit.shadow && hit.shadowAction !== undefined && ACTION_RANK[hit.shadowAction] >= ACTION_RANK[shadowAction]
-              ? hit.shadowAction
-              : shadowAction;
-          hit.shadow = true;
-          hit.shadowAction = worstShadow;
-        }
-      } else {
-        enforcedRules.add(entry.ruleId);
-        if (hit.shadow !== undefined || hit.shadowAction !== undefined) {
-          delete hit.shadow;
-          delete hit.shadowAction;
-        }
-      }
+    let group = byRuleId.get(entry.ruleId);
+    if (group === undefined) {
+      group = {};
+      byRuleId.set(entry.ruleId, group);
+      groups.push(group);
     }
-    hit.count += 1;
-    if (hit.samples.length < SAMPLES_MAX) {
-      hit.samples.push({ nodePath: entry.nodePath, message: entry.message });
+    const shadowAction = entry.shadowAction;
+    if (shadowAction !== undefined) {
+      let hit = group.shadow;
+      if (hit === undefined) {
+        hit = {
+          ruleId: entry.ruleId,
+          severity: entry.severity,
+          action: entry.action,
+          count: 0,
+          samples: [],
+          shadow: true,
+          shadowAction,
+        };
+        group.shadow = hit;
+      }
+      mergeRuleHit(hit, entry, shadowAction);
+    } else {
+      let hit = group.enforced;
+      if (hit === undefined) {
+        hit = {
+          ruleId: entry.ruleId,
+          severity: entry.severity,
+          action: entry.action,
+          count: 0,
+          samples: [],
+        };
+        group.enforced = hit;
+      }
+      mergeRuleHit(hit, entry, undefined);
     }
   }
-  return hits;
+  return groups.map((group) => group.enforced ?? group.shadow!);
 }
 
 function groupIssues(issues: AdapterIssue[]): {
