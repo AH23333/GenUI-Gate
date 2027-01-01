@@ -419,6 +419,16 @@ describe('audit report numeric validation', () => {
     expect(() => auditExitCode(forged)).toThrow(/duplicate surfaceId/);
   });
 
+  it('rejects a surface whose surfaceId is empty (KAN-480)', () => {
+    const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    forged.surfaces[0]!.surfaceId = '';
+    expect(() => renderJson(forged)).toThrow(/surfaceId must be a non-empty string/);
+    expect(() => renderText(forged)).toThrow(/surfaceId must be a non-empty string/);
+    expect(() => renderHtml(forged)).toThrow(/surfaceId must be a non-empty string/);
+    expect(() => renderGithub(forged, 'spec.json')).toThrow(/surfaceId must be a non-empty string/);
+    expect(() => auditExitCode(forged)).toThrow(/surfaceId must be a non-empty string/);
+  });
+
   it('rejects a passing surface whose ruleHits contain a stronger non-block action', () => {
     for (const action of ['transform', 'requireApproval'] as const) {
       const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;

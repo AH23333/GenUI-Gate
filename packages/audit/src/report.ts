@@ -352,6 +352,9 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
     }
   }
   const surfaceId = stringField(value, 'surfaceId', label);
+  if (surfaceId.length === 0) {
+    throw new RangeError(`${label}.surfaceId must be a non-empty string`);
+  }
   const deleted = booleanField(value, 'deleted', label);
   const componentCount = numberField(value, 'componentCount', label);
   const maxDepth = numberField(value, 'maxDepth', label);
