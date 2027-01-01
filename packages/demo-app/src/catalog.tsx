@@ -1,10 +1,25 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { CatalogComponentProps, ComponentCatalog } from '@genui/gate-react';
 
+function snapshotCatalogPropKeys(props: CatalogComponentProps): ReadonlySet<string> {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(props as object);
+  } catch {
+    throw new RangeError('demo-catalog: props must be an object with own data properties');
+  }
+  const listed = new Set<string>();
+  for (const key of keys) {
+    if (typeof key === 'string') listed.add(key);
+  }
+  return listed;
+}
+
 function snapshotCatalogProps(props: CatalogComponentProps): { readonly node: unknown; readonly children: ReactNode } {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('demo-catalog: props must be an object with own data properties');
   }
+  const listedPropKeys = snapshotCatalogPropKeys(props);
   const readProp = (key: string, required: boolean): unknown => {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -13,7 +28,9 @@ function snapshotCatalogProps(props: CatalogComponentProps): { readonly node: un
       throw new RangeError(`demo-catalog: props.${key} must be an own data property`);
     }
     if (descriptor === undefined) {
-      if (required) throw new RangeError(`demo-catalog: props.${key} must be an own data property`);
+      if (required || listedPropKeys.has(key)) {
+        throw new RangeError(`demo-catalog: props.${key} must be an own data property`);
+      }
       return undefined;
     }
     if (!('value' in descriptor)) {

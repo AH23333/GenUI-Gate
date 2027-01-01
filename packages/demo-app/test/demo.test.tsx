@@ -422,4 +422,39 @@ describe('demo catalog props descriptor boundaries', () => {
     const textElement = textComponent({ node, children: null });
     expect((textElement.props as Record<string, unknown>)['data-ir-id']).toBe('n1');
   });
+
+  it('rejects listed optional children whose descriptor disappears after ownKeys', () => {
+    const node = { id: 'n1', type: 'Text', props: { text: 'ok' }, slots: {} } as unknown as IRNode;
+    type DirectComponent = (props: unknown) => ReactElement;
+    for (const name of ['Column', 'Row', 'Card', 'Text'] as const) {
+      const component = demoCatalog[name] as unknown as DirectComponent;
+      const target = { node, children: null };
+      const hidden = new Proxy(target, {
+        ownKeys(object) {
+          return Reflect.ownKeys(object);
+        },
+        getOwnPropertyDescriptor(object, key) {
+          if (key === 'children') return undefined;
+          return Reflect.getOwnPropertyDescriptor(object, key);
+        },
+      });
+      expect(() => component(hidden), name).toThrow(
+        /demo-catalog: props\.children must be an own data property/,
+      );
+      const unreadable = new Proxy(target, {
+        ownKeys() {
+          throw new Error('boom');
+        },
+      });
+      expect(() => component(unreadable), name).toThrow(
+        /demo-catalog: props must be an object with own data properties/,
+      );
+      const symbolKeyed: Record<PropertyKey, unknown> = {
+        node,
+        children: null,
+        [Symbol('ignored')]: true,
+      };
+      expect(() => component(symbolKeyed), name).not.toThrow();
+    }
+  });
 });
