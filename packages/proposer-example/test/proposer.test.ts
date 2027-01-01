@@ -41,6 +41,54 @@ describe('demo 规则目录（1.11 提议源，5 规则）', () => {
   it('DEMO_SURFACE_ID 固定为 restaurant-finder（demo/e2e 契约）', () => {
     expect(DEMO_SURFACE_ID).toBe('restaurant-finder');
   });
+
+  it('demo rule.instantiate snapshots params instead of reading inherited fields or invoking getters', () => {
+    const rules = createDemoRules();
+    const chip = rules.find((rule) => rule.id === 'add-filter-chip')!;
+    const list = rules.find((rule) => rule.id === 'create-restaurant-list')!;
+    const blocked = rules.find((rule) => rule.id === 'blocked-deep-chain')!;
+    const inherited = Object.assign(Object.create({ label: 'inherited-label' }), {});
+    expect(() => chip.instantiate(inherited as never)).toThrow(/params must be a JSON object/);
+
+    let labelGetterCalls = 0;
+    const getterParams: Record<string, unknown> = {};
+    Object.defineProperty(getterParams, 'label', {
+      enumerable: true,
+      get() {
+        labelGetterCalls += 1;
+        return 'getter-label';
+      },
+    });
+    expect(() => chip.instantiate(getterParams as never)).toThrow(/params must be a JSON object/);
+    expect(labelGetterCalls).toBe(0);
+
+    const arrayParams: unknown[] = [];
+    (arrayParams as unknown as Record<string, unknown>)['label'] = 'array-label';
+    expect(() => chip.instantiate(arrayParams as never)).toThrow(/params must be a JSON object/);
+
+    let entryGetterCalls = 0;
+    const arrayWithGetter: unknown[] = [];
+    Object.defineProperty(arrayWithGetter, '0', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        entryGetterCalls += 1;
+        return RESTAURANTS[0]!;
+      },
+    });
+    arrayWithGetter.length = 1;
+    expect(() => list.instantiate({ restaurants: arrayWithGetter } as never)).toThrow(/params must be a JSON object/);
+    expect(entryGetterCalls).toBe(0);
+    expect(() => list.instantiate(Object.create({ restaurants: RESTAURANTS }) as never)).toThrow(
+      /params must be a JSON object/,
+    );
+    expect(() => blocked.instantiate('nope' as never)).toThrow(/params must be a JSON object/);
+
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { label: 'Open now' });
+    const frame = chip.instantiate(nullProto as never);
+    expect(frame.kind).toBe('updateComponents');
+    expect(JSON.stringify(frame)).toContain('Open now');
+  });
 });
 
 describe('RuleProposer 注册期校验（fail-loud）', () => {

@@ -154,7 +154,7 @@ function snapshotJsonValue(
   }
 }
 
-function snapshotJsonObject(value: unknown): JsonObject | null {
+export function snapshotJsonObject(value: unknown): JsonObject | null {
   const snapshot = snapshotJsonValue(value);
   if (!snapshot.ok) return null;
   const result = snapshot.value;

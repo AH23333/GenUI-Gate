@@ -1,5 +1,6 @@
 import type { A2UIMessage } from '@genui/adapter-a2ui';
 import type { JsonObject } from '@genui/ir';
+import { snapshotJsonObject } from './proposer';
 import type { ProposerRule } from './types';
 
 /** demo 面 id（1.11 demo app 沿用；host 可传自己的 surfaceId） */
@@ -19,6 +20,12 @@ function isPlainObject(value: unknown): value is JsonObject {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
+}
+
+function requireSnapshotParams(raw: JsonObject): JsonObject {
+  const params = snapshotJsonObject(raw);
+  if (params === null) throw new RangeError('params must be a JSON object');
+  return params;
 }
 
 function requireString(params: JsonObject, key: string): string {
@@ -69,7 +76,8 @@ function createRestaurantList(surfaceId: string): ProposerRule {
   return {
     id: 'create-restaurant-list',
     description: 'createSurface: restaurant list (root[title, cards, footer], dataModel.restaurants)',
-    instantiate: (params: JsonObject): A2UIMessage => {
+    instantiate: (rawParams: JsonObject): A2UIMessage => {
+      const params = requireSnapshotParams(rawParams);
       const restaurants = parseRestaurants(params);
       const components: RawComponent[] = [
         { id: 'root', component: 'Column', children: ['title', 'cards', 'footer'] },
@@ -111,7 +119,8 @@ function addFilterChip(surfaceId: string): ProposerRule {
   return {
     id: 'add-filter-chip',
     description: 'updateComponents: insert a filter chip above the list (redefines root.children only)',
-    instantiate: (params: JsonObject): A2UIMessage => {
+    instantiate: (rawParams: JsonObject): A2UIMessage => {
+      const params = requireSnapshotParams(rawParams);
       const label = requireString(params, 'label');
       return {
         kind: 'updateComponents',
@@ -136,7 +145,8 @@ function showRestaurantDetails(surfaceId: string): ProposerRule {
   return {
     id: 'show-restaurant-details',
     description: 'updateComponents: mount a restaurant detail card into the footer slot',
-    instantiate: (params: JsonObject): A2UIMessage => {
+    instantiate: (rawParams: JsonObject): A2UIMessage => {
+      const params = requireSnapshotParams(rawParams);
       const name = requireString(params, 'name');
       const rating = requireString(params, 'rating');
       const distance = requireString(params, 'distance');
@@ -173,7 +183,8 @@ function setSortOrder(surfaceId: string): ProposerRule {
   return {
     id: 'set-sort-order',
     description: 'updateDataModel: set /sortOrder (structural no-op; rollback rides on adapter replay)',
-    instantiate: (params: JsonObject): A2UIMessage => {
+    instantiate: (rawParams: JsonObject): A2UIMessage => {
+      const params = requireSnapshotParams(rawParams);
       const field = requireString(params, 'field');
       return {
         kind: 'updateDataModel',
@@ -188,7 +199,8 @@ function blockedDeepChain(surfaceId: string): ProposerRule {
   return {
     id: 'blocked-deep-chain',
     description: `updateComponents: ${BLOCKED_CHAIN_DEPTH}-level chain, always blocked by limits.maxDepth`,
-    instantiate: (_params: JsonObject): A2UIMessage => {
+    instantiate: (rawParams: JsonObject): A2UIMessage => {
+      requireSnapshotParams(rawParams);
       const components: RawComponent[] = [
         { id: 'root', component: 'Column', child: 'chain_1' },
       ];
