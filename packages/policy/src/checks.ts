@@ -441,6 +441,19 @@ function actionKeyContainsInjection(key: string | symbol): boolean {
   return typeof description === 'string' && description !== '' && containsPromptInjection(description);
 }
 
+function isDefaultFunctionPrototype(fn: Function, prototype: unknown): boolean {
+  if (prototype === null || typeof prototype !== 'object') return false;
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(prototype);
+  } catch {
+    return false;
+  }
+  if (keys.length !== 1 || keys[0] !== 'constructor') return false;
+  const ctor = readActionOwnData(prototype, 'constructor');
+  return ctor.kind === 'data' && ctor.value === fn;
+}
+
 /** action 载荷内任意字符串命中注入模式表：显式栈 + 预算，深度/环安全。 */
 function actionContainsInjection(action: unknown): boolean {
   let visited = 0;
@@ -497,7 +510,7 @@ function actionContainsInjection(action: unknown): boolean {
         if (read.kind === 'missing') return true;
         if (read.kind === 'data' && read.value !== undefined) stack.push(read.value);
       }
-    } else if (isPlainObject(value)) {
+    } else if (typeof value === 'function' || isPlainObject(value)) {
       let keys: (string | symbol)[];
       try {
         // Every own key is scanned, including hidden and symbol-keyed payload
@@ -520,6 +533,16 @@ function actionContainsInjection(action: unknown): boolean {
         if (actionKeyContainsInjection(key)) return true;
         const read = readActionOwnData(value, key);
         if (read.kind === 'missing') return true;
+        if (
+          typeof value === 'function' &&
+          key === 'prototype' &&
+          read.kind === 'data' &&
+          isDefaultFunctionPrototype(value, read.value)
+        ) {
+          // A plain function's default prototype points back to the function and
+          // would otherwise look like a cyclic action payload.
+          continue;
+        }
         if (read.kind === 'data' && read.value !== undefined) stack.push(read.value);
       }
     }
