@@ -353,6 +353,20 @@ describe('audit: report totals', () => {
     expect(() => auditExitCode(unknownShadowAction)).toThrow(/shadowAction must be pass/);
   });
 
+  it('rejects unknown adapter issue codes in exit-code validation', () => {
+    const passing = audit(readOfficial('basic-v1', '00_simple-text.json'));
+    for (const code of ['parse_error', 'raw-parse-error', 'not-a-code']) {
+      const forged = {
+        ...passing,
+        adapterIssues: [{ code: code as never, count: 1, samples: ['forged issue'] }],
+        adapterIssueCount: 1,
+      } as AuditReport;
+      expect(() => auditExitCode(forged)).toThrow(
+        /adapterIssues\[0\]\.code must be a known adapter issue code/,
+      );
+    }
+  });
+
   it('rejects empty or malformed content hashes in exit-code validation', () => {
     const passing = audit(readOfficial('basic-v1', '00_simple-text.json'));
     const clone = (): AuditReport => JSON.parse(JSON.stringify(passing)) as AuditReport;

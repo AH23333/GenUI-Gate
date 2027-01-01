@@ -390,6 +390,26 @@ export function audit(rawInput: string, options: AuditOptions = {}): AuditReport
  * Audit-layer policy only; the gate itself stays limits-only (KAN-010).
  */
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+const KNOWN_ADAPTER_ISSUE_CODES: ReadonlySet<string> = new Set<AdapterIssueCode>([
+  'parse-error',
+  'unknown-message-kind',
+  'duplicate-message-key',
+  'unexpected-envelope-key',
+  'invalid-message-payload',
+  'invalid-surface-id',
+  'invalid-components',
+  'invalid-data-model',
+  'surface-already-exists',
+  'unknown-surface',
+  'duplicate-component-id',
+  'missing-component-id',
+  'missing-component-type',
+  'missing-root',
+  'dangling-child-ref',
+  'child-cycle',
+  'invalid-child-ref',
+  'expansion-budget-exceeded',
+]);
 
 /**
  * Renderers deliberately sanitize forged enum/hash strings for display; the
@@ -429,6 +449,14 @@ function assertKnownReportOutcomes(report: AuditReport): void {
           `audit report.surfaces[${surfaceIndex}].ruleHits[${hitIndex}].shadowAction must be pass, transform, requireApproval, or block`,
         );
       }
+    }
+  }
+  for (let groupIndex = 0; groupIndex < report.adapterIssues.length; groupIndex += 1) {
+    const group = report.adapterIssues[groupIndex]!;
+    if (!KNOWN_ADAPTER_ISSUE_CODES.has(group.code)) {
+      throw new RangeError(
+        `audit report.adapterIssues[${groupIndex}].code must be a known adapter issue code`,
+      );
     }
   }
 }
