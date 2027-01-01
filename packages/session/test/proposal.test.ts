@@ -400,6 +400,30 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
   });
 
+  it('rejects invalid verdict before lock short-circuit and does not register zones on rejected stages (KAN-466)', () => {
+    const { session, events } = newSession();
+    const badVerdict = { ...mkGate(T1, 'pass'), verdict: 'typo' } as unknown as GateResult;
+    const badIr = { verdict: 'pass', ir: null, trace: [] } as unknown as GateResult;
+    const badTrace = {
+      verdict: 'pass',
+      ir: T1,
+      trace: [{ ruleId: 'r', severity: 'info', action: 'pass', nodePath: '<root>', message: 'x', bogus: 1 }],
+    } as unknown as GateResult;
+    expect(() => session.stage('ghost', badVerdict)).toThrow(/verdict/);
+    expect(() => session.stage('ghost', badIr)).toThrow(RangeError);
+    expect(() => session.stage('ghost', badTrace)).toThrow(/unknown key "bogus"/);
+    expect(session.getZones()).toEqual([]);
+    expect(events).toEqual([]);
+
+    const locked = newSession();
+    locked.session.lockZone('z');
+    expect(() => locked.session.stage('z', badVerdict, { agentRequest: 'auto' })).toThrow(/verdict/);
+    expect(locked.events.map((e) => e.kind)).toEqual(['zone-locked']);
+    // Valid block while locked must still keep user-lock priority.
+    expect(locked.session.stage('z', mkGate(T1, 'block'), {}).status).toBe('denied-user-lock');
+    expect(locked.events.map((e) => e.kind)).toEqual(['zone-locked', 'stage-denied']);
+  });
+
   it('rejects array-backed and unknown-key gate results before any state/event mutation', () => {
     const { session, events } = newSession();
     const arrayGate = Object.assign([], mkGate(T1, 'pass')) as unknown as GateResult;

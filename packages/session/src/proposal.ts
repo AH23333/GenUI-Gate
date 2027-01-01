@@ -591,14 +591,6 @@ export class ProposalSession {
     assertZone(zone);
     const requestSnapshot = snapshotArbitrationRequest(request);
     assertGateResultShape(gateResult);
-    const state = this.zoneState(zone);
-    // Session 锁状态后置展开 = 权威来源：宿主无法经 request 覆盖 lock（防御性，TS 类型已挡、JS 宿主也挡）
-    const arbitration = arbitrate({ ...requestSnapshot, userLock: state.locked });
-
-    if (!arbitration.allowed) {
-      this.emit({ kind: 'stage-denied', zone, reason: 'user-lock', seq: this.nextSeq });
-      return { status: 'denied-user-lock', proposal: null, abortedPreviousId: null, arbitration };
-    }
     let verdict: unknown = undefined;
     if (gateResult !== null && typeof gateResult === 'object') {
       const verdictRead = readOwnField(gateResult, 'verdict');
@@ -612,7 +604,19 @@ export class ProposalSession {
       // 拼写错误（如 'REQUIRE_APPROVAL'）会绕过 commit 的确认把门。
       throw new RangeError(`gateResult.verdict must be pass, transform, requireApproval, or block; got ${describeInvalidValue(verdict)}`);
     }
+    // 只读当前 zone 状态并完成仲裁：非法 gateResult 必须在注册未知 zone 前失败，
+    // 且锁定时仍要拒绝非法 verdict，不能先短路成 denied-user-lock。
+    const existingState = this.zones.get(zone);
+    // Session 锁状态后置展开 = 权威来源：宿主无法经 request 覆盖 lock（防御性，TS 类型已挡、JS 宿主也挡）
+    const arbitration = arbitrate({ ...requestSnapshot, userLock: existingState?.locked === true });
+
+    if (!arbitration.allowed) {
+      this.emit({ kind: 'stage-denied', zone, reason: 'user-lock', seq: this.nextSeq });
+      return { status: 'denied-user-lock', proposal: null, abortedPreviousId: null, arbitration };
+    }
     if (verdict === 'block') {
+      // 正常的 blocked 拒绝仍保留旧有可观察语义：该 zone 在 getZones 中注册。
+      this.zoneState(zone);
       this.emit({ kind: 'stage-denied', zone, reason: 'blocked', seq: this.nextSeq });
       return { status: 'denied-blocked', proposal: null, abortedPreviousId: null, arbitration };
     }
@@ -631,7 +635,7 @@ export class ProposalSession {
     // 先完成所有可失败计算（specHash/diffTrees/事件组装），再改状态并发事件：
     // 否则非法 gateResult（非 JSON IR / 畸形 IR 形状）抛错时已经发出 staged-aborted
     // 且旧 staged 仍在，状态机与事件流/取证账本不一致。
-    const baseline = this.currentApplied(state)?.irPrime ?? null;
+    const baseline = existingState === undefined ? null : (this.currentApplied(existingState)?.irPrime ?? null);
     const irPrimeHash = specHash(irPrime);
     const diff = diffTrees(baseline, irPrime);
     const trace = Object.freeze(
@@ -653,6 +657,7 @@ export class ProposalSession {
       confirmation: arbitration.confirmation,
       diff,
     });
+    const state = existingState ?? this.zoneState(zone);
     const abortedPrevious = state.staged;
     const abortedPreviousId = abortedPrevious?.id ?? null;
     if (abortedPrevious !== null) {
