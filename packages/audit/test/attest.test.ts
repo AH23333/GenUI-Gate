@@ -553,6 +553,26 @@ describe('audit attestation bundles', () => {
     expect(verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem })).toMatchObject({ ok: true });
   });
 
+  it('returns policy-mismatch when verify policyMeta has a matching hash but omits ruleCount', () => {
+    const compiled = compilePolicy(BASELINE_A11Y);
+    const signedWithPolicy = signRun(
+      runAudit(PASSING_SPEC, {
+        policy: (ir) => evaluatePolicy(compiled, ir),
+        policyMeta: { policyHash: compiled.policyHash, ruleCount: compiled.rules.length },
+      }),
+      compiled.policyHash,
+    );
+    const partialMeta = { policyHash: compiled.policyHash } as unknown as PolicyMeta;
+    expect(
+      verifyAuditBundle(signedWithPolicy, {
+        publicKeyPem: pair.publicKeyPem,
+        rawSpec: PASSING_SPEC,
+        policy: (ir) => evaluatePolicy(compiled, ir),
+        policyMeta: partialMeta,
+      }),
+    ).toMatchObject({ ok: false, reason: 'policy-mismatch' });
+  });
+
   it('rejects unknown verify option keys instead of silently skipping spec re-verification', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     // "rawspec" (typo) used to be ignored, so verifyAuditBundle only checked the

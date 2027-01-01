@@ -749,7 +749,11 @@ export function verifyAuditBundle(value: unknown, options: VerifyBundleOptions):
       message: 'bundle was signed without a policy, expected one',
     };
   }
-  if (safeOptions.policyMeta !== undefined && safeOptions.policyMeta.policyHash !== bundle.policyHash) {
+  if (
+    safeOptions.policyMeta !== undefined &&
+    (safeOptions.policyMeta.policyHash !== bundle.policyHash ||
+      typeof safeOptions.policyMeta.ruleCount !== 'number')
+  ) {
     return { ok: false, reason: 'policy-mismatch', message: 'bundle was signed with a different policy' };
   }
   const run = runAudit(safeOptions.rawSpec, {
