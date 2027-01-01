@@ -12,6 +12,22 @@ function asObject(value: unknown, label: string): object {
   if (value === null || typeof value !== 'object') {
     throw new RangeError(`${label} must be an object`);
   }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} must be an object`);
+  }
+  if (isArray) throw new RangeError(`${label} must be an object`);
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError(`${label} must be an object`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`${label} must be a plain object`);
+  }
   return value;
 }
 

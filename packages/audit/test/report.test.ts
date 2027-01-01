@@ -538,6 +538,44 @@ describe('audit report numeric validation', () => {
 });
 
 describe('audit report key validation', () => {
+  it('rejects non-plain report and nested records instead of dropping inherited fields', () => {
+    const base = audit(official('basic-v1', '06_music-player.json'), {
+      policy: () => ({ entries: [], fixRequests: [] }),
+      policyMeta: { policyHash: 'a'.repeat(64), ruleCount: 1 },
+    });
+    expect(base.policy).toEqual({ policyHash: 'a'.repeat(64), ruleCount: 1 });
+    const { policy, ...own } = base;
+    const inheritedReport = Object.assign(Object.create({ policy }), own) as AuditReport;
+    for (const render of [
+      () => renderJson(inheritedReport),
+      () => renderText(inheritedReport),
+      () => renderHtml(inheritedReport),
+      () => renderGithub(inheritedReport, 'spec.json'),
+      () => auditExitCode(inheritedReport),
+    ]) {
+      expect(render).toThrow(/audit report must be a plain object/);
+    }
+    expect(() =>
+      renderJson({
+        ...base,
+        policy: Object.assign(Object.create({}), base.policy) as AuditReport['policy'],
+      }),
+    ).toThrow(/audit report\.policy must be a plain object/);
+    const nonPlainSurface = Object.assign(Object.create({}), base.surfaces[0]) as AuditReport['surfaces'][number];
+    expect(() =>
+      renderJson({ ...base, surfaces: [nonPlainSurface] } as AuditReport),
+    ).toThrow(/audit report\.surfaces\[0\] must be a plain object/);
+    const throwingProto = new Proxy(base, {
+      getPrototypeOf() {
+        throw new Error('boom');
+      },
+    });
+    expect(() => renderJson(throwingProto)).toThrow(RangeError);
+    expect(() => renderJson(throwingProto)).toThrow(/audit report must be an object/);
+    const nullProto = Object.assign(Object.create(null), base) as AuditReport;
+    expect(JSON.parse(renderJson(nullProto))).toEqual(base);
+  });
+
   it('rejects unknown keys and array records in reports instead of silently dropping them', () => {
     const base = passingReport();
     const surface = base.surfaces[0]!;
