@@ -195,6 +195,58 @@ describe('constructor', () => {
     expect(() => new GateSurfaceController(arrayOptions as unknown as GateSurfaceOptions)).toThrow(TypeError);
   });
 
+  it('rejects non-plain controller options and arbitration instead of dropping inherited policies', () => {
+    const session = new ProposalSession();
+    const base = { zone: 'main', session, evaluate: specEvaluate };
+    const inheritedArbitration = Object.create({ platformPolicy: 'auto' }) as ArbitrationRequest;
+    expect(() => new GateSurfaceController({ ...base, arbitration: inheritedArbitration })).toThrow(
+      /arbitration must be a plain object/,
+    );
+    const dateArbitration = Object.assign(new Date(), { platformPolicy: 'auto' });
+    expect(() =>
+      new GateSurfaceController({ ...base, arbitration: dateArbitration as never }),
+    ).toThrow(/arbitration must be a plain object/);
+    const hostileArbitration = new Proxy(
+      { platformPolicy: 'auto' },
+      {
+        getPrototypeOf(): never {
+          throw new Error('arbitration proto trap');
+        },
+      },
+    );
+    expect(() =>
+      new GateSurfaceController({ ...base, arbitration: hostileArbitration as never }),
+    ).toThrow(/arbitration must be an object/);
+
+    const inheritedOptions = Object.assign(
+      Object.create({ autoCommit: true, arbitration: { platformPolicy: 'auto' } }),
+      base,
+    ) as GateSurfaceOptions;
+    expect(() => new GateSurfaceController(inheritedOptions)).toThrow(/options must be a plain object/);
+    expect(() => new GateSurfaceController(new Date() as never)).toThrow(/options must be a plain object/);
+    const hostileOptions = new Proxy(
+      { ...base },
+      {
+        getPrototypeOf(): never {
+          throw new Error('options proto trap');
+        },
+      },
+    );
+    expect(() => new GateSurfaceController(hostileOptions as never)).toThrow(RangeError);
+
+    const nullProtoOptions = Object.assign(Object.create(null), base) as GateSurfaceOptions;
+    const nullProtoArbitration = Object.assign(Object.create(null), {
+      platformPolicy: 'auto',
+    }) as ArbitrationRequest;
+    const controller = new GateSurfaceController({
+      ...nullProtoOptions,
+      arbitration: nullProtoArbitration,
+    });
+    controller.ingestFrame(frame(1, 'pass'));
+    controller.processQueue();
+    expect(controller.getSnapshot().staged?.confirmation).toBe('auto');
+  });
+
   it('rejects option keys listed in ownKeys whose descriptors vanish instead of dropping autoCommit or arbitration', () => {
     const session = new ProposalSession();
     const target = { zone: 'main', session, evaluate: specEvaluate };

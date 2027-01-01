@@ -191,6 +191,15 @@ function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
     throw new RangeError('arbitration must be an object');
   }
   if (isArray) throw new RangeError('arbitration must be an object');
+  let arbitrationProto: object | null;
+  try {
+    arbitrationProto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError('arbitration must be an object');
+  }
+  if (arbitrationProto !== Object.prototype && arbitrationProto !== null) {
+    throw new RangeError('arbitration must be a plain object');
+  }
   let ownKeys: (string | symbol)[];
   try {
     ownKeys = Reflect.ownKeys(value);
@@ -380,6 +389,15 @@ export class GateSurfaceController implements SurfaceController {
       throw new TypeError('options must be an object');
     }
     if (optionsIsArray) throw new TypeError('options must be an object');
+    let optionsProto: object | null;
+    try {
+      optionsProto = Object.getPrototypeOf(options);
+    } catch {
+      throw new RangeError('options must be an object');
+    }
+    if (optionsProto !== Object.prototype && optionsProto !== null) {
+      throw new RangeError('options must be a plain object');
+    }
     let optionKeys: (string | symbol)[];
     try {
       optionKeys = Reflect.ownKeys(options);
