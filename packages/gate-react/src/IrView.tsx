@@ -156,14 +156,14 @@ function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
   for (const name of names) {
     const group = readOwnData(slots, name);
     if (!group.ok) return null;
-    const arrayInfo = readArrayDescriptor(group.value);
     let isArray: boolean;
     try {
       isArray = Array.isArray(group.value);
     } catch {
       return null;
     }
-    if (!isArray) continue;
+    if (!isArray) return null;
+    const arrayInfo = readArrayDescriptor(group.value);
     if (!arrayInfo.ok) return null;
     for (let i = 0; i < arrayInfo.length; i++) {
       let descriptor: PropertyDescriptor | undefined;

@@ -97,6 +97,26 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip2).toHaveBeenNthCalledWith(2, 'invalid-node', 'garbage');
   });
 
+  it('renderer 行（v2 §14）：非数组槽组 → 整节点 invalid-node，不静默丢弃槽位', () => {
+    for (const badGroup of ['not-an-array', { id: 'x' }, 1, null]) {
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const malformed = {
+        id: 'p-bad-slot',
+        type: 'Panel',
+        props: {},
+        slots: {
+          default: badGroup,
+          kept: [n('l1', 'Label', { text: 'must-not-render' })],
+        },
+      } as unknown as IRNode;
+      const { container } = render(<IrView node={malformed} catalog={catalog} onSkip={onSkip} />);
+      expect(container.textContent).toBe('');
+      expect(onSkip).toHaveBeenCalledTimes(1);
+      expect(onSkip).toHaveBeenCalledWith('invalid-node', malformed);
+      cleanup();
+    }
+  });
+
   it('renderer 行（v2 §14）：missing/non-object props and non-plain slots → invalid-node', () => {
     const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
     const missingProps = { id: 'r', type: 'Label', slots: {} } as unknown as IRNode;
