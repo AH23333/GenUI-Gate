@@ -773,6 +773,30 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'no staged transaction matching',
     },
     {
+      name: 'stage-aborted 缺 reason',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('stage-aborted', { txId: 't1' });
+      },
+      message: 'reason must be one of "locked", "superseded-by-newer", "user-abort"',
+    },
+    {
+      name: 'stage-aborted reason 伪造',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('stage-aborted', { txId: 't1', reason: 'host-abort' });
+      },
+      message: 'reason must be one of "locked", "superseded-by-newer", "user-abort"',
+    },
+    {
+      name: 'stage-aborted reason 非字符串',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('stage-aborted', { txId: 't1', reason: 3 });
+      },
+      message: 'reason must be one of "locked", "superseded-by-newer", "user-abort"',
+    },
+    {
       name: 'commit unitType 失配',
       build: (ledger) => {
         ledger.append('stage', STAGE_SINGLE);

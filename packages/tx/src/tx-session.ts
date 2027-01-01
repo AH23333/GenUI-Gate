@@ -733,6 +733,15 @@ export class TxSession {
               `ledger entry ${seq} (stage-aborted): no staged transaction matching ${JSON.stringify(txId)}`,
             );
           }
+          if (
+            payload.reason !== 'locked' &&
+            payload.reason !== 'superseded-by-newer' &&
+            payload.reason !== 'user-abort'
+          ) {
+            throw new RangeError(
+              `ledger entry ${seq} (stage-aborted): reason must be one of "locked", "superseded-by-newer", "user-abort"`,
+            );
+          }
           staged = null;
           break;
         }
