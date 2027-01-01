@@ -1966,4 +1966,25 @@ describe('TxSession constructor hostile descriptors', () => {
     expect(() => new TxSession({ ledger, extra: true } as unknown as { ledger?: TxLedger })).toThrow(RangeError);
     expect(() => new TxSession([] as unknown as { ledger?: TxLedger })).toThrow(RangeError);
   });
+
+  it('rejects non-plain constructor options instead of silently creating a private ledger', () => {
+    const ledger = new TxLedger();
+    expect(() => new TxSession(new Date() as unknown as { ledger?: TxLedger })).toThrow(/must be a plain object/);
+    const inherited = Object.create({ ledger }) as Record<string, unknown>;
+    expect(() => new TxSession(inherited as never)).toThrow(/must be a plain object/);
+    const ownOnCustomProto = Object.create(
+      { ledger },
+      { ledger: { value: ledger, enumerable: true, configurable: true, writable: true } },
+    ) as Record<string, unknown>;
+    expect(() => new TxSession(ownOnCustomProto as never)).toThrow(/must be a plain object/);
+    const hostileProto = new Proxy({}, {
+      getPrototypeOf(): never {
+        throw new Error('proto trap');
+      },
+    });
+    expect(() => new TxSession(hostileProto as never)).toThrow(/TxSession options must be an object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['ledger'] = ledger;
+    expect(new TxSession(nullProto as never).getLedger()).toBe(ledger);
+  });
 });
