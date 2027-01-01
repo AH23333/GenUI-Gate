@@ -845,6 +845,30 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'does not require confirmation',
     },
     {
+      name: 'commit-denied 缺 reason',
+      build: (ledger) => {
+        ledger.append('stage', { ...STAGE_SINGLE, requiresConfirmation: true });
+        ledger.append('commit-denied', { txId: 't1' });
+      },
+      message: 'reason must be "confirmation-required"',
+    },
+    {
+      name: 'commit-denied reason 伪造',
+      build: (ledger) => {
+        ledger.append('stage', { ...STAGE_SINGLE, requiresConfirmation: true });
+        ledger.append('commit-denied', { txId: 't1', reason: 'host-approved' });
+      },
+      message: 'reason must be "confirmation-required"',
+    },
+    {
+      name: 'commit-denied reason 非字符串',
+      build: (ledger) => {
+        ledger.append('stage', { ...STAGE_SINGLE, requiresConfirmation: true });
+        ledger.append('commit-denied', { txId: 't1', reason: 1 });
+      },
+      message: 'reason must be "confirmation-required"',
+    },
+    {
       name: 'commit-failed 无 staged',
       build: (ledger) =>
         ledger.append('commit-failed', { txId: 't1', unitType: 'single', failedAtIndex: 0, error: 'x', appliedEvidence: [] }),

@@ -804,6 +804,11 @@ export class TxSession {
               `ledger entry ${seq} (commit-denied): staged ${txId} does not require confirmation`,
             );
           }
+          if (payload.reason !== 'confirmation-required') {
+            throw new RangeError(
+              `ledger entry ${seq} (commit-denied): reason must be "confirmation-required"`,
+            );
+          }
           break;
         }
         case 'commit-failed': {
