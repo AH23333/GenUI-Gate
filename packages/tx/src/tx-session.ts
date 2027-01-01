@@ -827,12 +827,24 @@ export class TxSession {
               `ledger entry ${seq} (commit-failed): no staged transaction matching ${JSON.stringify(txId)}`,
             );
           }
+          if (payload.unitType !== staged.unitType) {
+            throw new RangeError(`ledger entry ${seq} (commit-failed): unitType mismatch for ${txId}`);
+          }
+          if (typeof payload.error !== 'string') {
+            throw new RangeError(`ledger entry ${seq} (commit-failed): error must be a string`);
+          }
           const rawApplied = payload.appliedEvidence;
           if (!Array.isArray(rawApplied)) {
             throw new RangeError(`ledger entry ${seq} (commit-failed): appliedEvidence must be an array`);
           }
           if (rawApplied.length > staged.actions.length) {
             throw new RangeError(`ledger entry ${seq} (commit-failed): appliedEvidence exceeds staged actions`);
+          }
+          const failedAtIndex = requireInt(payload, 'failedAtIndex', seq);
+          if (failedAtIndex !== rawApplied.length || failedAtIndex >= staged.actions.length) {
+            throw new RangeError(
+              `ledger entry ${seq} (commit-failed): failedAtIndex must equal appliedEvidence length and precede a staged action`,
+            );
           }
           const rawUnrecordable = payload.unrecordableAction;
           let unrecordableKind: string | undefined;

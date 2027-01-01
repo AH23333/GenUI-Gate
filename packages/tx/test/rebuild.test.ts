@@ -643,6 +643,16 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     ],
     requiresConfirmation: false,
   };
+  const STAGE_BATCH_3 = {
+    txId: 't1',
+    unitType: 'batch',
+    actions: [
+      { actionKind: 'b0', describe: { op: 'b0' } },
+      { actionKind: 'b1', describe: { op: 'b1' } },
+      { actionKind: 'b2', describe: { op: 'b2' } },
+    ],
+    requiresConfirmation: false,
+  };
   const COMMIT_BATCH = {
     txId: 't1',
     unitType: 'batch',
@@ -921,6 +931,74 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: 'exceeds staged actions',
     },
     {
+      name: 'commit-failed unitType 失配',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', {
+          txId: 't1',
+          unitType: 'batch',
+          failedAtIndex: 0,
+          error: 'x',
+          appliedEvidence: [],
+        });
+      },
+      message: 'unitType mismatch for t1',
+    },
+    {
+      name: 'commit-failed 缺 failedAtIndex',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', {
+          txId: 't1',
+          unitType: 'single',
+          error: 'x',
+          appliedEvidence: [],
+        });
+      },
+      message: 'expected an integer',
+    },
+    {
+      name: 'commit-failed failedAtIndex 与 appliedEvidence 不一致',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', {
+          txId: 't1',
+          unitType: 'single',
+          failedAtIndex: 1,
+          error: 'x',
+          appliedEvidence: [],
+        });
+      },
+      message: 'failedAtIndex must equal appliedEvidence length and precede a staged action',
+    },
+    {
+      name: 'commit-failed 缺 error',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', {
+          txId: 't1',
+          unitType: 'single',
+          failedAtIndex: 0,
+          appliedEvidence: [],
+        });
+      },
+      message: 'error must be a string',
+    },
+    {
+      name: 'commit-failed error 非字符串',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit-failed', {
+          txId: 't1',
+          unitType: 'single',
+          failedAtIndex: 0,
+          error: 9,
+          appliedEvidence: [],
+        });
+      },
+      message: 'error must be a string',
+    },
+    {
       name: 'lock 前 staged 未中止',
       build: (ledger) => {
         ledger.append('stage', STAGE_SINGLE);
@@ -939,7 +1017,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: '原子撤销被 lock 打断',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('lock', {});
       },
@@ -957,7 +1035,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'revert 打断原子撤销',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('revert', REVERT_B1);
       },
@@ -1021,7 +1099,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'revert commit-atomic 原子位置失配',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('revert', {
           txId: 't1',
@@ -1037,7 +1115,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'revert commit-atomic actionKind 失配',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('revert', {
           txId: 't1',
@@ -1053,7 +1131,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'revert-failed 原子位置失配',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 7, error: 'x', reason: 'commit-atomic' });
       },
@@ -1062,7 +1140,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'revert-failed commit-atomic actionKind 失配',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('revert-failed', {
           txId: 't1',
@@ -1078,7 +1156,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'revert-failed 打断原子撤销',
       build: (ledger) => {
-        ledger.append('stage', STAGE_BATCH);
+        ledger.append('stage', STAGE_BATCH_3);
         ledger.append('commit-failed', COMMIT_FAILED_BATCH);
         ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, error: 'x' });
       },
