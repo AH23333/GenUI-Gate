@@ -912,6 +912,8 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
             keyword: 'additionalProperties',
             message: `property "${String(key)}" is not allowed`,
           });
+        } else {
+          issues.push({ path: String(key), keyword: 'type', message: 'value is not a JSON value' });
         }
         continue;
       }
@@ -925,6 +927,18 @@ export function validateProps(schema: JsonSchemaSubset, props: JsonObject): Sche
       if (childSchema === undefined) {
         if (schemaAdditionalPropertiesFalse(frozenSchema)) {
           issues.push({ path: key, keyword: 'additionalProperties', message: `property "${key}" is not allowed` });
+          continue;
+        }
+        // Unknown props are allowed by the schema, but props is a JsonObject:
+        // a lax additionalProperties still must not admit non-JSON values.
+        const snapshot = cloneJsonValueSnapshot(read.value, key);
+        if (!snapshot.ok) {
+          const hiddenAccessor = snapshot.reason === 'hidden-accessor' && typeof snapshot.path === 'string';
+          issues.push({
+            path: hiddenAccessor ? snapshot.path! : key,
+            keyword: 'type',
+            message: hiddenAccessor ? 'value is not an own data property' : 'value is not a JSON value',
+          });
         }
         continue;
       }

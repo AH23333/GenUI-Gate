@@ -661,6 +661,35 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(validateProps(lax, { b: 1 })).toEqual([]);
   });
 
+  it('KAN-464：additionalProperties 允许的未知 props 仍然必须是 JSON 值', () => {
+    const lax: JsonSchemaSubset = { type: 'object', properties: { a: { type: 'string' } } };
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    const hiddenAccessor: Record<string, unknown> = {};
+    Object.defineProperty(hiddenAccessor, 'secret', {
+      enumerable: false,
+      configurable: true,
+      get: () => 'must-not-be-invoked',
+    });
+    const symbolProps: Record<PropertyKey, unknown> = { a: 'ok' };
+    symbolProps[Symbol('extra')] = true;
+
+    for (const bad of [undefined, () => 1, 1n, new Date(0), cyclic]) {
+      const issues = validateProps(lax, { a: 'ok', extra: bad } as unknown as JsonObject);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]).toMatchObject({ path: 'extra', keyword: 'type', message: 'value is not a JSON value' });
+    }
+    const hiddenIssues = validateProps(lax, { a: 'ok', extra: hiddenAccessor } as unknown as JsonObject);
+    expect(hiddenIssues).toEqual([
+      { path: 'extra.secret', keyword: 'type', message: 'value is not an own data property' },
+    ]);
+    const symbolIssues = validateProps(lax, symbolProps as JsonObject);
+    expect(symbolIssues).toEqual([
+      { path: 'Symbol(extra)', keyword: 'type', message: 'value is not a JSON value' },
+    ]);
+    expect(validateProps(lax, { a: 'ok', extra: { nested: [1, 'x', null] } })).toEqual([]);
+  });
+
   it('validates nested objects recursively', () => {
     const schema: JsonSchemaSubset = {
       type: 'object',
