@@ -391,6 +391,57 @@ describe('TxSession.commit（单笔）', () => {
     expect(spies.applyCalls).toBe(0);
   });
 
+  it('stage and stageBatch reject non-plain actions instead of dropping inherited confirmation or validate', () => {
+    let inheritedValidateCalls = 0;
+    const inherited = Object.assign(
+      Object.create({
+        requiresConfirmation: true,
+        validate: () => {
+          inheritedValidateCalls += 1;
+        },
+      }),
+      {
+        kind: 'inherited-action',
+        describe: { op: 'delete-all' },
+        apply: async () => ({ done: true }),
+        rollback: async () => {},
+      },
+    );
+    const session = new TxSession();
+    expect(() => session.stage(inherited as unknown as TxAction)).toThrow(/action must be a plain object/);
+    expect(() => session.stageBatch([inherited as unknown as TxAction])).toThrow(/action must be a plain object/);
+    expect(inheritedValidateCalls).toBe(0);
+    expect(session.getLedger().length).toBe(0);
+    expect(session.getStaged()).toBeNull();
+
+    const unreadable = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error('prototype trap');
+        },
+      },
+    );
+    expect(() => session.stage(unreadable as TxAction)).toThrow(/action must be an object/);
+    expect(session.getLedger().length).toBe(0);
+
+    let nullValidateCalls = 0;
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, {
+      kind: 'null-proto-action',
+      describe: { op: 'delete-one' },
+      requiresConfirmation: true,
+      validate: () => {
+        nullValidateCalls += 1;
+      },
+      apply: async () => ({ done: true }),
+      rollback: async () => {},
+    });
+    const staged = session.stage(nullProto as unknown as TxAction);
+    expect(staged.status).toBe('staged');
+    expect(staged.tx?.requiresConfirmation).toBe(true);
+    expect(nullValidateCalls).toBe(1);
+  });
+
   it('stage rejects a describe record with a listed vanished descriptor before snapshotting a smaller action', async () => {
     const { action, spies } = makeAction({ requiresConfirmation: true });
     const describeTarget = {

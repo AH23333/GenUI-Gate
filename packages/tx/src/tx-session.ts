@@ -298,6 +298,15 @@ function snapshotAction(action: unknown): TxAction {
     throw new RangeError('action must be an object');
   }
   if (isArray) throw new RangeError('action must be an object');
+  let actionProto: object | null;
+  try {
+    actionProto = Object.getPrototypeOf(action);
+  } catch {
+    throw new RangeError('action must be an object');
+  }
+  if (actionProto !== Object.prototype && actionProto !== null) {
+    throw new RangeError('action must be a plain object');
+  }
   let actionKeys: (string | symbol)[];
   try {
     actionKeys = Reflect.ownKeys(action);
