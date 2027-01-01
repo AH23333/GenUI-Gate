@@ -618,6 +618,39 @@ describe('GANP verify (genui_verify)', () => {
     expect(observed).toEqual(target);
   });
 
+  it('rejects a listed bundle object key whose descriptor vanishes instead of dropping it from serialization', () => {
+    const target = { formatVersion: 1, attestations: ['signed'], hidden: 'keep-me' };
+    const vanished = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'hidden' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    let verifyCalls = 0;
+    const res = handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: VERIFY_TOOL_NAME,
+          arguments: { bundle: vanished, publicKey: keyPair.publicKeyPem },
+        },
+      },
+      {
+        ...deps,
+        verifyBundle: () => {
+          verifyCalls += 1;
+          return { ok: true, verifiedCount: 0, gateVersion: GATE_VERSION, inputSha256: null, verdictChecked: false };
+        },
+      },
+    );
+    const error = expectError(res);
+    expect(error.error.code).toBe(-32602);
+    expect(error.error.message).toContain('bundle could not be serialized as JSON');
+    expect(verifyCalls).toBe(0);
+    expect((vanished as { hidden?: string }).hidden).toBe('keep-me');
+  });
+
   it('ignores hidden non-enumerable toJSON getters on object bundles', () => {
     const invoke = (bundleArg: Record<string, unknown>): Record<string, unknown> => {
       const response = handleMcpMessage(
