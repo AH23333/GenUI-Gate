@@ -743,6 +743,32 @@ export class TxSession {
               `ledger entry ${seq} (stage-denied): unitType must be 'single' or 'batch'`,
             );
           }
+          if (payload.unitType === 'single') {
+            if (payload.reason === 'locked' || payload.reason === 'validation') {
+              requireString(payload, 'actionKind', seq);
+              if (payload.reason === 'validation' && typeof payload.error !== 'string') {
+                throw new RangeError(`ledger entry ${seq} (stage-denied): error must be a string`);
+              }
+            }
+          } else if (payload.reason === 'locked') {
+            const actionCount = requireInt(payload, 'actionCount', seq);
+            if (actionCount < 1) {
+              throw new RangeError(
+                `ledger entry ${seq} (stage-denied): actionCount must be a positive integer`,
+              );
+            }
+          } else if (payload.reason === 'validation') {
+            const failedActionIndex = requireInt(payload, 'failedActionIndex', seq);
+            if (failedActionIndex < 0) {
+              throw new RangeError(
+                `ledger entry ${seq} (stage-denied): failedActionIndex must be a non-negative integer`,
+              );
+            }
+            requireString(payload, 'actionKind', seq);
+            if (typeof payload.error !== 'string') {
+              throw new RangeError(`ledger entry ${seq} (stage-denied): error must be a string`);
+            }
+          }
           break;
         }
         case 'stage-aborted': {

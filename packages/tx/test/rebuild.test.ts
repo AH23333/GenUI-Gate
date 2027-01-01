@@ -1435,6 +1435,74 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       },
       message: 'cancelledInflight must be a positive integer',
     },
+    {
+      name: 'stage-denied single locked 缺 actionKind',
+      build: (ledger) => {
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'single' });
+      },
+      message: 'expected a non-empty string',
+    },
+    {
+      name: 'stage-denied single validation 缺 error',
+      build: (ledger) => {
+        ledger.append('stage-denied', { txId: 't1', reason: 'validation', unitType: 'single', actionKind: 'a' });
+      },
+      message: 'error must be a string',
+    },
+    {
+      name: 'stage-denied batch locked 缺 actionCount',
+      build: (ledger) => {
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'batch' });
+      },
+      message: 'expected an integer',
+    },
+    {
+      name: 'stage-denied batch locked actionCount 为 0',
+      build: (ledger) => {
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'batch', actionCount: 0 });
+      },
+      message: 'actionCount must be a positive integer',
+    },
+    {
+      name: 'stage-denied batch validation 缺 failedActionIndex',
+      build: (ledger) => {
+        ledger.append('stage-denied', {
+          txId: 't1',
+          reason: 'validation',
+          unitType: 'batch',
+          actionKind: 'a',
+          error: 'x',
+        });
+      },
+      message: 'expected an integer',
+    },
+    {
+      name: 'stage-denied batch validation failedActionIndex 为负',
+      build: (ledger) => {
+        ledger.append('stage-denied', {
+          txId: 't1',
+          reason: 'validation',
+          unitType: 'batch',
+          failedActionIndex: -1,
+          actionKind: 'a',
+          error: 'x',
+        });
+      },
+      message: 'failedActionIndex must be a non-negative integer',
+    },
+    {
+      name: 'stage-denied batch validation 缺 error',
+      build: (ledger) => {
+        ledger.append('stage-denied', {
+          txId: 't1',
+          reason: 'validation',
+          unitType: 'batch',
+          failedActionIndex: 0,
+          actionKind: 'a',
+        });
+      },
+      message: 'error must be a string',
+    },
   ];
 
   for (const forged of cases) {
