@@ -467,6 +467,28 @@ describe('signing options descriptors', () => {
     });
     expect(() => signLedgerAnchor('', 0, arrayAnchorOptions as never)).toThrow(RangeError);
   });
+
+  it('rejects non-plain signing options instead of dropping inherited policyHash bindings', () => {
+    const policyHash = 'a'.repeat(64);
+    const inherited = Object.create({ policyHash }) as Record<string, unknown>;
+    inherited['gateVersion'] = '1.2.3';
+    inherited['privateKeyPem'] = KEY.privateKeyPem;
+    expect(() => signVerdict(gateResult(), inherited as never)).toThrow(/options must be a plain object/);
+    const hostileProto = new Proxy({}, {
+      getPrototypeOf(): never {
+        throw new Error('proto trap');
+      },
+    });
+    expect(() => signVerdict(gateResult(), hostileProto as never)).toThrow(/options must be an object/);
+    const anchorOptions = Object.create({ gateVersion: 'v' }) as Record<string, unknown>;
+    anchorOptions['privateKeyPem'] = KEY.privateKeyPem;
+    expect(() => signLedgerAnchor('', 0, anchorOptions as never)).toThrow(/options must be a plain object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['gateVersion'] = '1.2.3';
+    nullProto['privateKeyPem'] = KEY.privateKeyPem;
+    nullProto['policyHash'] = policyHash;
+    expect(signVerdict(gateResult(), nullProto as never).policyHash).toBe(policyHash);
+  });
 });
 
 describe('verify expectation descriptors', () => {

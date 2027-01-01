@@ -69,6 +69,15 @@ function snapshotSigningOptions(options: unknown, knownKeys: readonly string[]):
     throw new RangeError('options must be an object');
   }
   if (isArray) throw new RangeError('options must be an object');
+  let optionsProto: object | null;
+  try {
+    optionsProto = Object.getPrototypeOf(options);
+  } catch {
+    throw new RangeError('options must be an object');
+  }
+  if (optionsProto !== Object.prototype && optionsProto !== null) {
+    throw new RangeError('options must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(options);
