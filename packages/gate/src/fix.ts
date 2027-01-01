@@ -486,7 +486,6 @@ function degrade(request: FixRequest, reason: string): TraceEntry {
 }
 
 const FIX_REQUEST_KEYS = ['ruleId', 'severity', 'nodePath', 'fixer', 'message'] as const;
-const FIX_REQUEST_SEVERITIES: readonly Severity[] = ['info', 'warn', 'error', 'critical'];
 const FIX_REQUEST_STRING_KEYS = ['ruleId', 'nodePath', 'fixer', 'message'] as const;
 
 /**
@@ -499,7 +498,10 @@ function isUsableFixRequest(copy: Record<string, unknown>): boolean {
   for (const key of FIX_REQUEST_STRING_KEYS) {
     if (typeof copy[key] !== 'string') return false;
   }
-  return FIX_REQUEST_SEVERITIES.includes(copy['severity'] as Severity);
+  // A successful request emits severity/action = <request severity>/transform.
+  // Only warn/transform and error/transform are legal v2 combinations; info and
+  // critical requests would leak an illegal trace entry into downstream consumers.
+  return copy['severity'] === 'warn' || copy['severity'] === 'error';
 }
 
 function snapshotFixRequests(raw: unknown): FixRequest[] | null {

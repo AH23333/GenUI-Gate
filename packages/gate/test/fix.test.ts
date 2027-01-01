@@ -814,6 +814,8 @@ describe('applyFixes', () => {
       { ...valid, ruleId: 1 },
       { ...valid, fixer: {} },
       { ...valid, message: null },
+      { ...valid, severity: 'info' },
+      { ...valid, severity: 'critical' },
     ];
     for (const requestValue of invalid) {
       const result = applyFixes(root, [requestValue as FixRequest], FIXERS);
