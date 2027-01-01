@@ -732,6 +732,24 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       message: '(describe): expected a JSON value',
     },
     {
+      name: 'stage requiresConfirmation 字符串非布尔',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: 'true' }),
+      message: 'requiresConfirmation must be a boolean',
+    },
+    {
+      name: 'stage requiresConfirmation 数字非布尔',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'single', actionKind: 'a', describe: {}, requiresConfirmation: 1 }),
+      message: 'requiresConfirmation must be a boolean',
+    },
+    {
+      name: 'stage 缺 requiresConfirmation',
+      build: (ledger) =>
+        ledger.append('stage', { txId: 't1', unitType: 'single', actionKind: 'a', describe: {} }),
+      message: 'requiresConfirmation must be a boolean',
+    },
+    {
       name: 'stage unitType 非法',
       build: (ledger) =>
         ledger.append('stage', { txId: 't1', unitType: 'mega', actionKind: 'a', describe: {}, requiresConfirmation: false }),

@@ -693,7 +693,12 @@ export class TxSession {
               `ledger entry ${seq} (stage): staged ${staged.txId} was never aborted or committed`,
             );
           }
-          const requiresConfirmation = payload.requiresConfirmation === true;
+          if (typeof payload.requiresConfirmation !== 'boolean') {
+            throw new RangeError(
+              `ledger entry ${seq} (stage): requiresConfirmation must be a boolean`,
+            );
+          }
+          const requiresConfirmation = payload.requiresConfirmation;
           if (unitType === 'batch') {
             const rawActions = payload.actions;
             if (!Array.isArray(rawActions) || rawActions.length === 0) {
