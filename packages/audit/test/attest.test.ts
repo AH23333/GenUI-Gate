@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { generateAttestationKeyPair } from '@genui/attest';
+import { generateAttestationKeyPair, signVerdict } from '@genui/attest';
 import type { AttestationKeyPair } from '@genui/attest';
 import { BASELINE_A11Y, compilePolicy, evaluatePolicy } from '@genui/policy';
 import { runAudit } from '../src/analyze';
@@ -996,6 +996,41 @@ describe('audit attestation bundles', () => {
     }
   });
 
+  it('rejects bundles with duplicate surfaceId entries as bad-format (KAN-476)', () => {
+    const run = runAudit(PASSING_SPEC);
+    const base = signRun(run);
+    const good = base.attestations[0]!;
+    const conflictingAttestation = signVerdict(
+      { ...run.gateResults[0]!, verdict: 'block' },
+      { gateVersion: 'v-test', privateKeyPem: pair.privateKeyPem },
+    );
+    const conflicting: AuditAttestationBundle = {
+      ...base,
+      attestations: [
+        good,
+        { surfaceId: good.surfaceId, irHash: good.irHash, attestation: conflictingAttestation },
+      ],
+    };
+    expect(isAuditBundle(conflicting)).toBe(false);
+    expect(verifyAuditBundle(conflicting, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+    expect(verifyBundleAgainstReport(conflicting, run.report)).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+    const identical = {
+      ...base,
+      attestations: [good, JSON.parse(JSON.stringify(good)) as typeof good],
+    };
+    expect(isAuditBundle(identical)).toBe(false);
+    expect(verifyAuditBundle(identical, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+      ok: false,
+      reason: 'bad-format',
+    });
+  });
+
   it('skips deleted surfaces when verifying coverage against a re-run report', () => {
     const bundle = signRun(runAudit(DELETED_SURFACE_SPEC));
     const check = verifyAuditBundle(bundle, {
@@ -1073,12 +1108,12 @@ describe('audit attestation bundles', () => {
       ok: true,
       verifiedCount: 2,
     });
-    // Extra duplicate attestation for an already-covered IR still fails closed.
+    // Extra duplicate attestation for an already-covered surface is malformed input.
     const extra = JSON.parse(JSON.stringify(bundle)) as AuditAttestationBundle;
     extra.attestations.push(JSON.parse(JSON.stringify(bundle.attestations[0]!)));
     expect(verifyAuditBundle(extra, { publicKeyPem: pair.publicKeyPem, rawSpec: duplicateSpec })).toMatchObject({
       ok: false,
-      reason: 'extra-attestation',
+      reason: 'bad-format',
     });
   });
 

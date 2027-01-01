@@ -239,11 +239,17 @@ function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
   }
   if (!hasOnlyArrayIndexes(items, lengthField.value)) return null;
   const entries: SurfaceAttestationEntry[] = [];
+  const seenSurfaceIds = new Set<string>();
   for (let index = 0; index < lengthField.value; index += 1) {
     const item = ownDataProperty(items, String(index));
     if (!item.present) return null;
     const entry = snapshotEntry(item.value);
     if (entry === null) return null;
+    // A bundle carries exactly one attestation per surface. Duplicate surfaceId
+    // entries (especially conflicting signed verdicts for one surface) must be
+    // rejected as malformed instead of counted as two valid signatures.
+    if (seenSurfaceIds.has(entry.surfaceId)) return null;
+    seenSurfaceIds.add(entry.surfaceId);
     entries.push(entry);
   }
   return {
