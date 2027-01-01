@@ -232,6 +232,15 @@ function snapshotMetricsOptions(options: SessionMetricsOptions): {
     throw new RangeError('SessionMetrics options must be an object');
   }
   if (isArray) throw new RangeError('SessionMetrics options must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(options);
+  } catch {
+    throw new RangeError('SessionMetrics options must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('SessionMetrics options must be a plain object');
+  }
   let ownKeys: (string | symbol)[];
   try {
     ownKeys = Reflect.ownKeys(options);

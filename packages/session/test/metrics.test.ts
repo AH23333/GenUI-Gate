@@ -178,6 +178,20 @@ describe('constructor', () => {
     expect(() => new SessionMetrics({ rollbackThreshold: 0.1, extraOption: true } as never)).toThrow(RangeError);
     expect(() => new SessionMetrics([] as never)).toThrow(RangeError);
   });
+
+  it('rejects non-plain options records instead of silently using defaults or dropping inherited fields', () => {
+    expect(() => new SessionMetrics(new Date() as never)).toThrow(/must be a plain object/);
+    const inherited = Object.create({ engagementThreshold: 0.001 }) as Record<string, unknown>;
+    expect(() => new SessionMetrics(inherited as never)).toThrow(/must be a plain object/);
+    const ownOnCustomProto = Object.create(
+      { rollbackThreshold: 0.1 },
+      { engagementThreshold: { value: 0.5, enumerable: true, configurable: true, writable: true } },
+    ) as Record<string, unknown>;
+    expect(() => new SessionMetrics(ownOnCustomProto as never)).toThrow(/must be a plain object/);
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto['engagementThreshold'] = 0.5;
+    expect(new SessionMetrics(nullProto as never)).toBeInstanceOf(SessionMetrics);
+  });
 });
 
 describe('交互分类（v2 §11.2，反 gaming：不采信 Agent 自评）', () => {
