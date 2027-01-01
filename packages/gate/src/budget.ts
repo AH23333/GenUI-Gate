@@ -98,7 +98,18 @@ function scanProps(
       findings.push({ key: current.key, path: current.path, kind: 'text', size: codePointLength(item) });
       continue;
     }
-    if (item === null || typeof item !== 'object') continue;
+    if (item === null || typeof item === 'boolean') continue;
+  if (typeof item === 'number') {
+    if (!Number.isFinite(item)) {
+      budget.exhausted = true;
+      return;
+    }
+    continue;
+  }
+  if (typeof item !== 'object') {
+    budget.exhausted = true;
+    return;
+  }
     let isArray: boolean;
     try {
       isArray = Array.isArray(item);
@@ -311,7 +322,29 @@ function appendPropBudgetViolations(
     }
     return;
   }
-  if (value === null || typeof value !== 'object') return;
+  if (value === null || typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      violations.push({
+        ruleId: 'budget.scan-budget',
+        severity: 'critical',
+        action: 'block',
+        nodePath: `${path}.props.${key}`,
+        message: `prop "${key}" contains a non-JSON number and cannot be proven within budget`,
+      });
+    }
+    return;
+  }
+  if (typeof value !== 'object') {
+    violations.push({
+      ruleId: 'budget.scan-budget',
+      severity: 'critical',
+      action: 'block',
+      nodePath: `${path}.props.${key}`,
+      message: `prop "${key}" contains a non-JSON value and cannot be proven within budget`,
+    });
+    return;
+  }
 
   const budget = { left: PROP_SCAN_BUDGET, exhausted: false };
   const findings: PropFinding[] = [];

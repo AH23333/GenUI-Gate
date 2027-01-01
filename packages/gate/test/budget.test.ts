@@ -583,6 +583,45 @@ describe('gate pipeline with budget stage', () => {
     }
   });
 
+  it('fails closed on non-JSON scalar prop leaves', () => {
+    const badLeaves: unknown[] = [
+      undefined,
+      () => 'callback',
+      Symbol('x'),
+      1n,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ];
+    for (const bad of badLeaves) {
+      expect(
+        checkBudget(node('n1', { bad: bad as never }), DEFAULT_BUDGETS),
+        String(typeof bad),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ruleId: 'budget.scan-budget',
+            action: 'block',
+            nodePath: '<root>.props.bad',
+          }),
+        ]),
+      );
+      expect(
+        checkBudget(node('n2', { nested: { list: [bad as never] } }), DEFAULT_BUDGETS),
+        `nested ${String(typeof bad)}`,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ruleId: 'budget.scan-budget',
+            action: 'block',
+            nodePath: '<root>.props.nested',
+          }),
+        ]),
+      );
+    }
+    expect(checkBudget(node('ok', { a: null, b: true, c: 1, d: 'ok' }), DEFAULT_BUDGETS)).toEqual([]);
+  });
+
   it('fails closed on symbol prop and slot keys', () => {
     const props: Record<PropertyKey, unknown> = {};
     props[Symbol('extra')] = 'x';
