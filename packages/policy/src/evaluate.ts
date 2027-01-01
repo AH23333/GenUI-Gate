@@ -229,6 +229,15 @@ function snapshotSlotsReadOnce(
   return { view, entries };
 }
 
+/** Encode path delimiters inside slot names so every tree node maps to a unique path. */
+function encodeSlotName(slotName: string): string {
+  return slotName
+    .replace(/%/g, '%25')
+    .replace(/\//g, '%2F')
+    .replace(/\[/g, '%5B')
+    .replace(/\]/g, '%5D');
+}
+
 function walkTree(
   root: IRNode,
   visit: (
@@ -307,7 +316,7 @@ function walkTree(
       for (let j = children.length - 1; j >= 0; j--) {
         stack.push({
           node: children[j] as IRNode,
-          path: `${frame.path}/slots.${entry.slotName}[${j}]`,
+          path: `${frame.path}/slots.${encodeSlotName(entry.slotName)}[${j}]`,
           exit: false,
           depth: frame.depth + 1,
         });

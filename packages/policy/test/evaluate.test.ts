@@ -269,6 +269,36 @@ describe('evaluatePolicy', () => {
     expect(reads).toBe(0);
   });
 
+  it('escapes slot path delimiters so exotic slot names cannot corrupt context maps', () => {
+    const button = makeNode('btn', 'Button', { action: { name: 'submit' } }, {});
+    const ir = makeNode('root', 'Column', {}, {
+      a: [makeNode('col', 'Column', {}, { b: [button] })],
+      'a[0]/slots.b': [makeNode('label', 'Text', { text: 'Visible label' }, {})],
+    });
+    const ctx = computeTreeContext(ir);
+    expect(ctx.subtreeHasText?.get('<root>/slots.a[0]/slots.b[0]')).toBe(false);
+    expect(ctx.subtreeHasText?.get('<root>/slots.a%5B0%5D%2Fslots.b[0]')).toBe(true);
+
+    const doc: PolicyDocument = {
+      baseline: [
+        {
+          id: 'needs-name',
+          match: { props: { present: ['action'] } },
+          check: 'interactive-name',
+          severity: 'warn',
+          action: 'requireApproval',
+          message: 'missing name',
+        },
+      ],
+    };
+    const result = evaluatePolicy(compilePolicy(doc), ir);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({
+      ruleId: 'needs-name',
+      nodePath: '<root>/slots.a[0]/slots.b[0]',
+    });
+  });
+
   it('is deterministic across repeated evaluations', () => {
     const doc: PolicyDocument = {
       baseline: [
