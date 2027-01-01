@@ -117,6 +117,27 @@ describe('IrView（IR′ → React 渲染）', () => {
     }
   });
 
+  it('renderer 行（v2 §14）：catalog 缺失且槽位非法 → invalid-node 优先于 catalog-missing', () => {
+    const malformed = {
+      id: 'p-bad-missing-catalog',
+      type: 'Unknown',
+      props: {},
+      slots: { default: 'bad' },
+    } as unknown as IRNode;
+    const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    const { container } = render(<IrView node={malformed} catalog={catalog} onSkip={onSkip} />);
+    expect(container.textContent).toBe('');
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onSkip).toHaveBeenCalledWith('invalid-node', malformed);
+
+    cleanup();
+    const validMissingCatalog = n('m1', 'Unknown');
+    const onSkip2 = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+    render(<IrView node={validMissingCatalog} catalog={catalog} onSkip={onSkip2} />);
+    expect(onSkip2).toHaveBeenCalledTimes(1);
+    expect(onSkip2).toHaveBeenCalledWith('catalog-missing', validMissingCatalog);
+  });
+
   it('renderer 行（v2 §14）：missing/non-object props and non-plain slots → invalid-node', () => {
     const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
     const missingProps = { id: 'r', type: 'Label', slots: {} } as unknown as IRNode;

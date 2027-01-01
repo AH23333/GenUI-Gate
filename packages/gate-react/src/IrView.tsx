@@ -298,6 +298,13 @@ function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
     ctx?.onSkip?.('invalid-node', node);
     return null;
   }
+  // Structural validity is independent of host catalog wiring: malformed slots
+  // must be reported as invalid-node, never mislabeled as catalog-missing.
+  const slotNodes = collectSlotNodes(shape.slots);
+  if (slotNodes === null) {
+    ctx?.onSkip?.('invalid-node', node);
+    return null;
+  }
   // KAN-069：自有属性查找——原型链类型名（'__proto__'/'constructor'/'toString'）必须落入
   // catalog-missing 跳过，不得把 Object.prototype 成员当组件渲染（崩溃或垃圾输出）。
   const catalog = ctx?.catalog;
@@ -305,11 +312,6 @@ function IrNodeView({ node }: { readonly node: IRNode }): ReactNode {
   // fail-closed（catalog 行）：gate whitelist 是组件合法性权威；catalog 缺失 = 宿主配置缺口 → 跳过子树不崩溃（v2 §14）
   if (Component === undefined) {
     ctx?.onSkip?.('catalog-missing', node);
-    return null;
-  }
-  const slotNodes = collectSlotNodes(shape.slots);
-  if (slotNodes === null) {
-    ctx?.onSkip?.('invalid-node', node);
     return null;
   }
   const children = slotNodes.length > 0 ? <IrNodesView nodes={slotNodes} /> : undefined;
