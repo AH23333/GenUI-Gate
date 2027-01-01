@@ -578,6 +578,22 @@ describe('compilePolicy hostile options descriptors', () => {
     expect(valid.rules[0]!.checkFn).toBeTypeOf('function');
   });
 
+  it('rejects a listed compile options.checks whose descriptor disappears', () => {
+    const target = { checks: { customCheck: () => true } };
+    const options = new Proxy(target, {
+      ownKeys: (value) => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (value, key) =>
+        key === 'checks' ? undefined : Reflect.getOwnPropertyDescriptor(value, key),
+    });
+    expect(() => compilePolicy({ baseline: [] }, options as unknown as CompilePolicyOptions)).toThrow(
+      PolicyCompileError,
+    );
+    expect(() => compilePolicy({ baseline: [] }, options as unknown as CompilePolicyOptions)).toThrow(
+      /compile options\.checks must be an own data property/,
+    );
+    expect(typeof target.checks.customCheck).toBe('function');
+  });
+
   it('rejects non-enumerable unknown compile option keys', () => {
     const options: Record<string, unknown> = { checks: { customCheck: () => true } };
     Object.defineProperty(options, 'check', {

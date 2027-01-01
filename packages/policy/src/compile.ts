@@ -501,11 +501,14 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
     collector.add(null, null, 'compile options could not be read safely');
     return checks as CheckRegistry;
   }
+  const listedOptionKeys = new Set<string>();
   for (const key of optionKeys) {
     // A misspelled option key ("check" vs "checks") must not be dropped:
     // the host would believe custom predicates were registered when they were not.
     if (typeof key !== 'string' || key !== 'checks') {
       collector.add(null, null, `compile options has unknown key "${String(key)}" (known: checks)`);
+    } else {
+      listedOptionKeys.add(key);
     }
   }
   let optionsDescriptor: PropertyDescriptor | undefined;
@@ -515,7 +518,12 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
     collector.add(null, null, 'compile options.checks could not be read safely');
     return checks as CheckRegistry;
   }
-  if (optionsDescriptor === undefined) return checks as CheckRegistry;
+  if (optionsDescriptor === undefined) {
+    if (listedOptionKeys.has('checks')) {
+      collector.add(null, null, 'compile options.checks must be an own data property');
+    }
+    return checks as CheckRegistry;
+  }
   if (!('value' in optionsDescriptor)) {
     collector.add(null, null, 'compile options.checks must not be an accessor property');
     return checks as CheckRegistry;
