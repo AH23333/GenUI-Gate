@@ -856,7 +856,12 @@ export class TxSession {
         }
         case 'revert': {
           const txId = trackTx(payload, seq);
-          const reason = typeof payload.reason === 'string' ? payload.reason : null;
+          if (payload.reason !== undefined && payload.reason !== 'commit-atomic') {
+            throw new RangeError(
+              `ledger entry ${seq} (revert): reason must be absent or "commit-atomic"`,
+            );
+          }
+          const reason = payload.reason === 'commit-atomic' ? 'commit-atomic' : null;
           if (reason === 'commit-atomic') {
             if (pendingAtomic === null || pendingAtomic.txId !== txId) {
               throw new RangeError(
@@ -921,7 +926,12 @@ export class TxSession {
         }
         case 'revert-failed': {
           const txId = trackTx(payload, seq);
-          const reason = typeof payload.reason === 'string' ? payload.reason : null;
+          if (payload.reason !== undefined && payload.reason !== 'commit-atomic') {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): reason must be absent or "commit-atomic"`,
+            );
+          }
+          const reason = payload.reason === 'commit-atomic' ? 'commit-atomic' : null;
           if (reason === 'commit-atomic') {
             if (pendingAtomic === null || pendingAtomic.txId !== txId) {
               throw new RangeError(

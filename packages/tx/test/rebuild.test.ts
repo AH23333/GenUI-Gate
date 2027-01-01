@@ -1103,6 +1103,42 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
       },
       message: 'already compensated',
     },
+    {
+      name: 'revert 伪造 reason',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, reason: 'host-undo', step: 1 });
+      },
+      message: 'reason must be absent or "commit-atomic"',
+    },
+    {
+      name: 'revert 非字符串 reason',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_SINGLE);
+        ledger.append('commit', COMMIT_SINGLE);
+        ledger.append('revert', { txId: 't1', unitType: 'single', actionKind: 'a', actionIndex: 0, reason: 7, step: 1 });
+      },
+      message: 'reason must be absent or "commit-atomic"',
+    },
+    {
+      name: 'revert-failed 伪造 reason',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b', actionIndex: 1, error: 'x', reason: 'host-undo' });
+      },
+      message: 'reason must be absent or "commit-atomic"',
+    },
+    {
+      name: 'revert-failed 非字符串 reason',
+      build: (ledger) => {
+        ledger.append('stage', STAGE_BATCH);
+        ledger.append('commit', COMMIT_BATCH);
+        ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b', actionIndex: 1, error: 'x', reason: null });
+      },
+      message: 'reason must be absent or "commit-atomic"',
+    },
   ];
 
   for (const forged of cases) {
