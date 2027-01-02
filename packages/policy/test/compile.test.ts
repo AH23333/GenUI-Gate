@@ -204,6 +204,42 @@ describe('compilePolicy', () => {
     expectIssue(hostileProps as unknown as PolicyDocument, 'match.props has unknown field "equals"');
   });
 
+  it('rejects contradictory match.props when a prop is both present and absent', () => {
+    const error = expectIssue(
+      {
+        baseline: [
+          {
+            id: 'r',
+            match: { component: 'Button', props: { present: ['label', 'label'], absent: ['label', 'disabled'] } },
+            severity: 'error',
+            action: 'block',
+            message: 'm',
+          },
+        ],
+      },
+      'match.props cannot both require and forbid "label"',
+    );
+    expect(error.issues).toEqual([
+      {
+        layer: 'baseline',
+        ruleId: 'r',
+        message: 'match.props cannot both require and forbid "label" (contradictory match would never fire)',
+      },
+    ]);
+    const valid = compilePolicy({
+      baseline: [
+        {
+          id: 'ok',
+          match: { component: 'Button', props: { present: ['label'], absent: ['disabled'] } },
+          severity: 'error',
+          action: 'block',
+          message: 'm',
+        },
+      ],
+    });
+    expect(valid.rules).toHaveLength(1);
+  });
+
   it('collects multiple issues into one fail-closed error', () => {
     const error = expectIssue(
       {

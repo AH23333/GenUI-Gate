@@ -293,6 +293,18 @@ function validateMatch(layer: PolicyLayerName, ruleId: string, value: unknown, c
     for (const message of errors) collector.add(layer, ruleId, message);
     return null;
   }
+  const overlapSeen = new Set<string>();
+  for (const prop of presentResult) {
+    if (absentResult.includes(prop) && !overlapSeen.has(prop)) {
+      overlapSeen.add(prop);
+      collector.add(
+        layer,
+        ruleId,
+        `match.props cannot both require and forbid "${prop}" (contradictory match would never fire)`,
+      );
+    }
+  }
+  if (overlapSeen.size > 0) return null;
   return { component, present: presentResult, absent: absentResult };
 }
 
