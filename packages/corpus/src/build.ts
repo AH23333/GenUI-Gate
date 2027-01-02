@@ -76,6 +76,7 @@ function readOwnField(value: unknown, key: string, label: string, optional = fal
 function readRequiredString(value: unknown, key: string, label: string): string {
   const field = readOwnField(value, key, label);
   if (typeof field !== 'string') throw new RangeError(`${label}.${key} must be a string`);
+  if (field.trim() === '') throw new RangeError(`${label}.${key} must be a non-empty string`);
   return field;
 }
 
@@ -89,6 +90,7 @@ function readOptionalString(
   const field = readOwnField(value, key, label);
   if (field === undefined) return undefined;
   if (typeof field !== 'string') throw new RangeError(`${label}.${key} must be a string`);
+  if (field.trim() === '') throw new RangeError(`${label}.${key} must be a non-empty string`);
   return field;
 }
 
@@ -179,6 +181,7 @@ function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
   }
   const raw = readOwnField(value, 'raw', label);
   if (typeof raw !== 'string') throw new RangeError(`${label}.raw must be a string`);
+  if (raw.trim() === '') throw new RangeError(`${label}.raw must be a non-empty string`);
   const reportRaw = readOwnField(value, 'report', label);
   return {
     id: readRequiredString(value, 'id', label),
@@ -330,6 +333,12 @@ function snapshotManifestEntry(value: unknown, label: string): CorpusManifestEnt
   }
   for (const key of MANIFEST_STRING_KEYS) {
     if (typeof copy[key] !== 'string') throw new RangeError(`${label}.${key} must be a string`);
+    if (key !== 'id' && (copy[key] as string).trim() === '') {
+      throw new RangeError(`${label}.${key} must be a non-empty string`);
+    }
+  }
+  if (!/^[0-9a-f]{64}$/.test(copy.inputSha256 as string)) {
+    throw new RangeError(`${label}.inputSha256 must be a 64-hex sha256 string`);
   }
   if (!SPECIMEN_ID_RE.test(copy.id as string)) {
     throw new RangeError(

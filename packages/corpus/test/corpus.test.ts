@@ -301,6 +301,41 @@ describe('corpus manifest', () => {
     expect(() => buildManifest([accessorRaw])).toThrow(/specimens\[0\]\.raw must be an own data property/);
     expect(reads).toBe(0);
   });
+
+  it('rejects blank specimen metadata and malformed manifest metadata', () => {
+    const base = structuredClone(specimens[0]!);
+    const cases: Array<[string, (specimen: CorpusSpecimen) => void]> = [
+      ['group', (specimen) => { specimen.group = '   '; }],
+      ['file', (specimen) => { specimen.file = '\t\n'; }],
+      ['title', (specimen) => { specimen.title = '\u00a0'; }],
+      ['source.name', (specimen) => { specimen.source.name = '   '; }],
+      ['source.license', (specimen) => { specimen.source.license = '\u2003'; }],
+      ['source.url', (specimen) => { specimen.source.url = ''; }],
+      ['source.capturedAt', (specimen) => { specimen.source.capturedAt = ' '; }],
+      ['raw', (specimen) => { specimen.raw = '   '; }],
+    ];
+    for (const [field, mutate] of cases) {
+      const specimen = structuredClone(base);
+      mutate(specimen);
+      expect(() => buildManifest([specimen]), field).toThrow(/must be a non-empty string/);
+      expect(() => buildSite([specimen]), field).toThrow(/must be a non-empty string/);
+    }
+
+    const manifest = buildManifest(specimens);
+    const entry = manifest.specimens[0]!;
+    for (const key of ['group', 'file', 'title', 'sourceName', 'license', 'inputSha256'] as const) {
+      expect(
+        () => renderManifestJson({ ...manifest, specimenCount: 1, specimens: [{ ...entry, [key]: '   ' }] }),
+        key,
+      ).toThrow(/must be a non-empty string/);
+    }
+    for (const hash of ['abc', 'A'.repeat(64), `${entry.inputSha256} `]) {
+      expect(
+        () => renderManifestJson({ ...manifest, specimenCount: 1, specimens: [{ ...entry, inputSha256: hash }] }),
+        JSON.stringify(hash),
+      ).toThrow(/64-hex sha256/);
+    }
+  });
   it('serializes manifests from own data descriptors without running getters or toJSON', () => {
     const manifest = buildManifest(specimens);
     const expected = renderManifestJson(manifest);
