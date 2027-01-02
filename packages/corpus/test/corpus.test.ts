@@ -741,6 +741,19 @@ describe('community sidecar discipline (fail-loud provenance)', () => {
     expect(() => loadCorpus(io, FAKE_ROOTS)).toThrow(/"license" must be a non-empty string/);
   });
 
+  it('rejects whitespace-only sidecar provenance fields', () => {
+    const cases: Array<[Record<string, string>, RegExp]> = [
+      [{ name: '   ', license: 'MIT' }, /"name" must be a non-empty string/],
+      [{ name: 'x', license: '\t' }, /"license" must be a non-empty string/],
+      [{ name: 'x', license: 'MIT', url: '  ' }, /"url" must be a non-empty string when present/],
+      [{ name: 'x', license: 'MIT', capturedAt: ' ' }, /"capturedAt" must be a non-empty string when present/],
+    ];
+    for (const [sidecar, pattern] of cases) {
+      const io = fakeIo(communityFiles(VALID_SPEC, JSON.stringify(sidecar)));
+      expect(() => loadCorpus(io, FAKE_ROOTS), JSON.stringify(sidecar)).toThrow(pattern);
+    }
+  });
+
   it('rejects id collisions between roots', () => {
     const io = fakeIo({
       'official-root/basic-v1/dupe.json': VALID_SPEC,

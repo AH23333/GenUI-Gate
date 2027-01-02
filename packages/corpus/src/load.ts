@@ -290,16 +290,16 @@ function parseSidecar(value: unknown, rel: string): SidecarMeta {
     }
   }
   const { name, url, license, capturedAt } = record;
-  if (typeof name !== 'string' || name === '') {
+  if (typeof name !== 'string' || name.trim() === '') {
     throw new Error(`community specimen ${rel}: sidecar "name" must be a non-empty string`);
   }
-  if (typeof license !== 'string' || license === '') {
+  if (typeof license !== 'string' || license.trim() === '') {
     throw new Error(`community specimen ${rel}: sidecar "license" must be a non-empty string (SPDX id)`);
   }
-  if (url !== undefined && (typeof url !== 'string' || url === '')) {
+  if (url !== undefined && (typeof url !== 'string' || url.trim() === '')) {
     throw new Error(`community specimen ${rel}: sidecar "url" must be a non-empty string when present`);
   }
-  if (capturedAt !== undefined && (typeof capturedAt !== 'string' || capturedAt === '')) {
+  if (capturedAt !== undefined && (typeof capturedAt !== 'string' || capturedAt.trim() === '')) {
     throw new Error(`community specimen ${rel}: sidecar "capturedAt" must be a non-empty string when present`);
   }
   if (capturedAt !== undefined && !isValidIsoDate(capturedAt)) {

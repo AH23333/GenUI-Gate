@@ -360,13 +360,13 @@ function validateCaptureRequest(request: CaptureRequest): void {
       `capture: group ${describeCaptureValue(request.group)} must match [a-z0-9][a-z0-9-]* (single lowercase directory segment)`,
     );
   }
-  if (typeof request.name !== 'string' || request.name === '') {
+  if (typeof request.name !== 'string' || request.name.trim() === '') {
     throw new Error('capture: --name must be a non-empty string (provenance is required)');
   }
-  if (typeof request.license !== 'string' || request.license === '') {
+  if (typeof request.license !== 'string' || request.license.trim() === '') {
     throw new Error('capture: --license must be a non-empty SPDX id (provenance is required)');
   }
-  if (request.url !== undefined && (typeof request.url !== 'string' || request.url === '')) {
+  if (request.url !== undefined && (typeof request.url !== 'string' || request.url.trim() === '')) {
     throw new Error('capture: --url must be a non-empty string when present');
   }
   if (

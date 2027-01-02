@@ -188,6 +188,17 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     );
   });
 
+  it('rejects whitespace-only provenance fields instead of writing blank sidecars', () => {
+    for (const field of ['name', 'license', 'url'] as const) {
+      const { io, files } = makeIo();
+      expect(
+        () => captureSpecimen(io, ROOTS, makeRequest({ [field]: '  \t ' } as Partial<CaptureRequest>)),
+        field,
+      ).toThrow(field === 'name' ? /--name/ : field === 'license' ? /--license/ : /--url/);
+      expect(Object.keys(files), field).toEqual([]);
+    }
+  });
+
   it('rejects non-string request fields instead of writing a sidecar the loader will reject', () => {
     const cases: Array<[keyof CaptureRequest, unknown, RegExp]> = [
       ['raw', 42, /raw must be a string/],
