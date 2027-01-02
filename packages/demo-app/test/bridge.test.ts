@@ -61,6 +61,37 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('isolates a throwing subscriber so later subscribers still receive the change (KAN-643)', () => {
+    const bridge = new LoopBridge(makeLoop());
+    const second = vi.fn();
+    bridge.subscribe(() => {
+      throw new Error('bridge listener boom');
+    });
+    bridge.subscribe(second);
+    expect(() => bridge.lock()).toThrow('bridge listener boom');
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(bridge.getSnapshot().locked).toBe(true);
+  });
+
+  it('notifies from a listener snapshot: pre-unsubscribed skipped, newly-subscribed deferred (KAN-643)', () => {
+    const bridge = new LoopBridge(makeLoop());
+    const order: string[] = [];
+    const late = vi.fn(() => order.push('late'));
+    let unsubscribeSecond = (): void => undefined;
+    bridge.subscribe(() => {
+      order.push('first');
+      unsubscribeSecond();
+      bridge.subscribe(late);
+    });
+    unsubscribeSecond = bridge.subscribe(() => order.push('second'));
+    bridge.lock();
+    expect(order).toEqual(['first']);
+    expect(late).not.toHaveBeenCalled();
+    bridge.unlock();
+    expect(order).toEqual(['first', 'first', 'late']);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects accessor-backed, array-backed, and malformed loop states', () => {
     let reads = 0;
     const baseState = {

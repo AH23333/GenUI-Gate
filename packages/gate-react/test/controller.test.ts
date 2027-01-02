@@ -903,6 +903,37 @@ describe('订阅', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('isolates a throwing subscriber so later subscribers still receive the change (KAN-643)', () => {
+    const { controller } = wired();
+    const second = vi.fn();
+    controller.subscribe(() => {
+      throw new Error('listener boom');
+    });
+    controller.subscribe(second);
+    expect(() => controller.ingestFrame(frame(1, 'pass'))).toThrow('listener boom');
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().queueFrames).toBe(1);
+  });
+
+  it('notifies from a listener snapshot: pre-unsubscribed skipped, newly-subscribed deferred (KAN-643)', () => {
+    const { controller } = wired();
+    const order: string[] = [];
+    const late = vi.fn(() => order.push('late'));
+    let unsubscribeSecond = (): void => undefined;
+    controller.subscribe(() => {
+      order.push('first');
+      unsubscribeSecond();
+      controller.subscribe(late);
+    });
+    unsubscribeSecond = controller.subscribe(() => order.push('second'));
+    controller.ingestFrame(frame(1, 'pass'));
+    expect(order).toEqual(['first']);
+    expect(late).not.toHaveBeenCalled();
+    controller.processQueue();
+    expect(order).toEqual(['first', 'first', 'late']);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
   it('freezes snapshots and denied states so consumer mutation cannot poison state or notification', () => {
     const { controller } = wired();
     const listener = vi.fn();

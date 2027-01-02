@@ -288,8 +288,23 @@ export class LoopBridge implements SurfaceController {
     const next = this.mapState(this.ops.state());
     if (sameSurfaceState(this.snapshot, next)) return;
     this.snapshot = next;
-    for (const listener of this.listeners) {
-      listener();
+    // Snapshot subscribers so unsubscribe takes effect before that subscriber's
+    // turn and newly-added subscribers wait for the next change. A throwing
+    // subscriber must not block delivery to the remaining subscribers.
+    const listeners = [...this.listeners];
+    let failed = false;
+    let firstError: unknown;
+    for (const listener of listeners) {
+      if (!this.listeners.has(listener)) continue;
+      try {
+        listener();
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
     }
+    if (failed) throw firstError;
   }
 }
