@@ -402,17 +402,32 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
   return { entries, tampered };
 }
 
+function snapshotDiffTree(raw: IRNode, index: number): IRNode {
+  let parsed: unknown;
+  try {
+    const canonical = canonicalize(raw as unknown as JsonValue);
+    parsed = JSON.parse(canonical) as unknown;
+  } catch {
+    throw new RangeError(`history[${index}].irPrime is not a valid JSON IR tree`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new RangeError(`history[${index}].irPrime is not a valid JSON IR tree`);
+  }
+  return parsed as IRNode;
+}
+
 /**
- * Read each snapshot's irPrime descriptor at most once per diff call so
- * diffBetween(i, i) and stepDiffs share one tree view instead of re-reading a
- * stateful snapshot between compared endpoints or adjacent steps.
+ * Read each snapshot's irPrime descriptor at most once per diff call and
+ * canonicalize it into a detached plain tree, so a stateful Proxy cannot
+ * present different views to the two sides of diffBetween(i, i) or adjacent
+ * steps, and every helper sees one stable tree per snapshot.
  */
 function createTreeReader(snapshots: readonly unknown[]): (index: number, name: string) => IRNode {
   const cache = new Map<number, IRNode>();
   return (index, name) => {
     const cached = cache.get(index);
     if (cached !== undefined) return cached;
-    const tree = snapshotIrPrime(snapshots, index, name);
+    const tree = snapshotDiffTree(snapshotIrPrime(snapshots, index, name), index);
     cache.set(index, tree);
     return tree;
   };

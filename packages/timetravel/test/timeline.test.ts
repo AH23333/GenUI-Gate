@@ -751,4 +751,32 @@ describe('diff helpers stateful snapshots', () => {
       { added: [], removed: [], changed: [], unchangedCount: 1 },
     ]);
   });
+
+  it('detaches stateful nested irPrime trees once so same-index diff is identity (KAN-509)', () => {
+    let typeReads = 0;
+    const data = (value: unknown): PropertyDescriptor => ({
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const statefulTree = new Proxy({} as Record<string, unknown>, {
+      ownKeys: () => ['id', 'type', 'props', 'slots'],
+      getOwnPropertyDescriptor(_target, key) {
+        if (key === 'id') return data('a');
+        if (key === 'type') {
+          typeReads += 1;
+          return data(typeReads % 2 === 1 ? 'Column' : 'Stack');
+        }
+        if (key === 'props') return data({});
+        if (key === 'slots') return data({});
+        return undefined;
+      },
+    });
+    const history = [{ irPrime: statefulTree }] as unknown as readonly CommittedProposal[];
+    expect(diffBetween(history, 0, 0)).toEqual({ added: [], removed: [], changed: [], unchangedCount: 1 });
+    expect(typeReads).toBe(1);
+    expect(diffAt(history, 0).added).toEqual(['<root>']);
+    expect(typeReads).toBe(2);
+  });
 });
