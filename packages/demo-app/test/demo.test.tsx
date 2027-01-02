@@ -499,4 +499,18 @@ describe('demo catalog props descriptor boundaries', () => {
       expect(() => component(symbolKeyed), name).not.toThrow();
     }
   });
+
+  it('rejects unknown string props, arrays, and non-plain props instead of silently dropping them (KAN-661)', () => {
+    const node = { id: 'n1', type: 'Text', props: { text: 'ok' }, slots: {} } as unknown as IRNode;
+    type DirectComponent = (props: unknown) => ReactElement;
+    for (const name of ['Column', 'Row', 'Card', 'Text'] as const) {
+      const component = demoCatalog[name] as unknown as DirectComponent;
+      expect(() => component({ node, extra: true }), name).toThrow(/demo-catalog: props has unknown key "extra"/);
+      expect(() => component({ node, childern: 'typo' }), name).toThrow(/demo-catalog: props has unknown key "childern"/);
+      expect(() => component(Object.assign([], { node })), name).toThrow(/demo-catalog: props must be an object/);
+      expect(() => component(Object.assign(Object.create({ inherited: true }), { node })), name).toThrow(
+        /demo-catalog: props/,
+      );
+    }
+  });
 });

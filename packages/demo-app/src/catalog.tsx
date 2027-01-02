@@ -4,19 +4,41 @@ import type { CatalogComponentProps, ComponentCatalog } from '@genui/gate-react'
 function snapshotCatalogPropKeys(props: CatalogComponentProps): ReadonlySet<string> {
   let keys: (string | symbol)[];
   try {
+    const proto = Object.getPrototypeOf(props as object);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('demo-catalog: props must be a plain object with own data properties');
+    }
     keys = Reflect.ownKeys(props as object);
   } catch {
     throw new RangeError('demo-catalog: props must be an object with own data properties');
   }
+  const knownKeys = ['node', 'children'] as const;
   const listed = new Set<string>();
   for (const key of keys) {
-    if (typeof key === 'string') listed.add(key);
+    // Existing catalog contract ignores non-string keys, but a misspelled
+    // string prop ("childern", "extra") must not silently drop children.
+    if (typeof key !== 'string') continue;
+    if (!(knownKeys as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `demo-catalog: props has unknown key "${key}" (known: ${knownKeys.join(', ')})`,
+      );
+    }
+    listed.add(key);
   }
   return listed;
 }
 
 function snapshotCatalogProps(props: CatalogComponentProps): { readonly node: unknown; readonly children: ReactNode } {
   if (props === null || typeof props !== 'object') {
+    throw new RangeError('demo-catalog: props must be an object with own data properties');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(props);
+  } catch {
+    throw new RangeError('demo-catalog: props must be an object with own data properties');
+  }
+  if (isArray) {
     throw new RangeError('demo-catalog: props must be an object with own data properties');
   }
   const listedPropKeys = snapshotCatalogPropKeys(props);
