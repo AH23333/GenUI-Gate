@@ -1251,6 +1251,49 @@ describe('人工确认 / 拒绝 / 回滚', () => {
     expect(reverted.snapshot?.irPrime.id).toBe('n2');
   });
 
+  it('snapshots nested proposal and snapshot records instead of returning stateful proxies (KAN-672)', () => {
+    const proxyNested = (
+      target: Record<string, unknown>,
+      key: string,
+      forged: IRNode,
+    ): Record<string, unknown> =>
+      new Proxy(target, {
+        get(obj, prop, receiver) {
+          if (prop === key) return forged;
+          return Reflect.get(obj, prop, receiver);
+        },
+      });
+    const proposalProxy = proxyNested({ irPrime: node('real-proposal') }, 'irPrime', node('forged-proposal'));
+    const snapshotProxy = proxyNested({ irPrime: node('real-snapshot') }, 'irPrime', node('forged-snapshot'));
+    const session = {
+      stage: () => ({ status: 'denied-blocked' }),
+      commit: () => ({ status: 'committed', proposal: proposalProxy, supersededId: null }),
+      abort: () => ({ status: 'aborted', abortedId: 'p1' }),
+      revert: () => ({
+        status: 'reverted',
+        snapshot: snapshotProxy,
+        revertedProposalId: 'p2',
+        cancelledInflight: 1,
+      }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+
+    const confirmed = controller.confirm();
+    expect(confirmed.proposal).not.toBe(proposalProxy);
+    expect(Object.isFrozen(confirmed.proposal)).toBe(true);
+    expect(confirmed.proposal?.irPrime.id).toBe('real-proposal');
+
+    const reverted = controller.revert(1);
+    expect(reverted.snapshot).not.toBe(snapshotProxy);
+    expect(Object.isFrozen(reverted.snapshot)).toBe(true);
+    expect(reverted.snapshot?.irPrime.id).toBe('real-snapshot');
+  });
+
   it('abortPreview() → 回到无 staged', () => {
     const { controller } = wired();
     controller.ingestFrame(frame(1, 'pass'));

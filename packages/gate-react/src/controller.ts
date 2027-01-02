@@ -577,6 +577,34 @@ function assertResultNullableId(value: unknown, key: string, label: string): voi
   }
 }
 
+function snapshotCommittedResultRecord(raw: unknown, label: string): Record<string, unknown> {
+  if (!resultIsPlainObject(raw)) throw new RangeError(`${label} must be a plain object`);
+  const record = raw as object;
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`${label} keys must be readable`);
+  }
+  const out: Record<string, unknown> = {};
+  let hasIrPrime = false;
+  for (const key of keys) {
+    if (typeof key !== 'string' || !(CONTROLLER_COMMITTED_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}"`);
+    }
+    const value = resultField(record, key, label);
+    if (key === 'irPrime') hasIrPrime = true;
+    Object.defineProperty(out, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  if (!hasIrPrime) resultField(record, 'irPrime', label);
+  return Object.freeze(out);
+}
+
 function validateControllerCommitResult(raw: unknown): CommitResult {
   const label = 'confirm result';
   if (!resultIsPlainObject(raw)) throw new RangeError(`${label} must be a plain object`);
@@ -586,15 +614,11 @@ function validateControllerCommitResult(raw: unknown): CommitResult {
   if (status !== 'committed' && status !== 'no-staged' && status !== 'confirmation-required') {
     throw new RangeError(`${label}.status must be committed, no-staged, or confirmation-required`);
   }
-  const proposal = resultField(record, 'proposal', label);
+  let proposal = resultField(record, 'proposal', label);
   const supersededId = resultField(record, 'supersededId', label);
   assertResultNullableId(supersededId, 'supersededId', label);
   if (status === 'committed') {
-    if (!resultIsPlainObject(proposal)) {
-      throw new RangeError(`${label}.proposal must be a plain object when status is committed`);
-    }
-    resultField(proposal as object, 'irPrime', `${label}.proposal`);
-    assertResultKeys(proposal as object, CONTROLLER_COMMITTED_KEYS, `${label}.proposal`);
+    proposal = snapshotCommittedResultRecord(proposal, `${label}.proposal`);
   } else if (proposal !== null) {
     throw new RangeError(`${label}.proposal must be null unless status is committed`);
   }
@@ -637,7 +661,7 @@ function validateControllerRevertResult(raw: unknown): RevertResult {
   if (status !== 'reverted' && status !== 'no-snapshot' && status !== 'snapshot-corrupted') {
     throw new RangeError(`${label}.status must be reverted, no-snapshot, or snapshot-corrupted`);
   }
-  const snapshot = resultField(record, 'snapshot', label);
+  let snapshot = resultField(record, 'snapshot', label);
   const revertedProposalId = resultField(record, 'revertedProposalId', label);
   const cancelledInflight = resultField(record, 'cancelledInflight', label);
   assertResultNullableId(revertedProposalId, 'revertedProposalId', label);
@@ -645,11 +669,7 @@ function validateControllerRevertResult(raw: unknown): RevertResult {
     throw new RangeError(`${label}.cancelledInflight must be a non-negative safe integer`);
   }
   if (status === 'reverted') {
-    if (!resultIsPlainObject(snapshot)) {
-      throw new RangeError(`${label}.snapshot must be a plain object when status is reverted`);
-    }
-    resultField(snapshot as object, 'irPrime', `${label}.snapshot`);
-    assertResultKeys(snapshot as object, CONTROLLER_COMMITTED_KEYS, `${label}.snapshot`);
+    snapshot = snapshotCommittedResultRecord(snapshot, `${label}.snapshot`);
     if (revertedProposalId === null) {
       throw new RangeError(`${label}.revertedProposalId must be a non-empty string when status is reverted`);
     }
