@@ -614,6 +614,62 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     );
   });
 
+  it('rejects inconsistent DevtoolsPanel aggregates, rates, health, and eventLog ordering', () => {
+    const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const globalRaw = snap['global'] as Record<string, unknown>;
+    const countsRaw = globalRaw['counts'] as Record<string, unknown>;
+    const ratesRaw = globalRaw['rates'] as Record<string, unknown>;
+    const healthRaw = globalRaw['health'] as Record<string, unknown>;
+    expect(call({ snapshot: snap })).toBeDefined();
+    expect(() =>
+      call({ snapshot: { ...snap, global: { ...globalRaw, rates: { ...ratesRaw, interactionRate: 0.5 } } } }),
+    ).toThrow(/rates\.interactionRate must match counts/);
+    expect(() =>
+      call({
+        snapshot: {
+          ...snap,
+          global: { ...globalRaw, health: { ...healthRaw, engagementGate: 'pass' } },
+        },
+      }),
+    ).toThrow(/health must be insufficient-data/);
+    expect(() =>
+      call({
+        snapshot: {
+          ...snap,
+          global: { ...globalRaw, everInteracted: true },
+        },
+      }),
+    ).toThrow(/everInteracted must equal/);
+    const zoneRaw = { ...globalRaw, zone: 'main' };
+    expect(() =>
+      call({
+        snapshot: {
+          ...snap,
+          zones: [zoneRaw],
+          global: {
+            ...globalRaw,
+            counts: { ...countsRaw, proposals: 1 },
+            rates: { ...ratesRaw, interactionRate: 0 },
+            health: { ...healthRaw, engagementGate: 'fail' },
+          },
+        },
+      }),
+    ).toThrow(/global\.counts\.proposals must equal the sum of zone counts/);
+    expect(() =>
+      call({
+        snapshot: {
+          ...snap,
+          eventLog: [
+            { seq: 2, event: { kind: 'zone-unlocked', zone: 'main' } },
+            { seq: 1, event: { kind: 'zone-unlocked', zone: 'main' } },
+          ],
+        },
+      }),
+    ).toThrow(/eventLog seq 1 must be strictly increasing/);
+  });
+
   it('rejects malformed global/zones report shapes instead of crashing during render', () => {
     const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
     const globalRaw = snap['global'] as Record<string, unknown>;

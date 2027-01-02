@@ -230,18 +230,40 @@ function assertZoneReportShape(value: unknown, label: string): void {
   }
   const counts = asRecord(readOwnDataField(record, 'counts', label), `${label}.counts`);
   assertKnownKeys(counts, COUNT_FIELDS, `${label}.counts`);
+  const countValues: Record<string, number> = {};
   for (const field of COUNT_FIELDS) {
     const count = readOwnDataField(counts, field, `${label}.counts`);
     if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
       throw new RangeError(`${label}.counts.${field} must be a non-negative safe integer`);
     }
+    countValues[field] = count;
   }
   const rates = asRecord(readOwnDataField(record, 'rates', label), `${label}.rates`);
   assertKnownKeys(rates, RATE_FIELDS, `${label}.rates`);
+  const rateValues: Record<string, number | null> = {};
   for (const field of RATE_FIELDS) {
     const rate = readOwnDataField(rates, field, `${label}.rates`);
     if (rate !== null && (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0)) {
       throw new RangeError(`${label}.rates.${field} must be null or a non-negative finite number`);
+    }
+    rateValues[field] = rate as number | null;
+  }
+  const proposals = countValues['proposals']!;
+  const committed = countValues['committed']!;
+  const interacting =
+    countValues['acceptAsIs']! + countValues['acceptAfterEdit']! + countValues['rollback']!;
+  const lockTotal = countValues['activeLock']! + countValues['dormantLock']!;
+  const expectedRates: Record<string, number | null> = {
+    interactionRate: proposals === 0 ? null : interacting / proposals,
+    directAcceptRate: interacting === 0 ? null : countValues['acceptAsIs']! / interacting,
+    rollbackRate: committed === 0 ? null : countValues['rollback']! / committed,
+    dormantShare: lockTotal === 0 ? null : countValues['dormantLock']! / lockTotal,
+    gateBlockRate: committed === 0 ? null : countValues['deniedBlocked']! / committed,
+    autoFixRate: committed === 0 ? null : countValues['transformedCommitted']! / committed,
+  };
+  for (const field of RATE_FIELDS) {
+    if (!Object.is(rateValues[field]!, expectedRates[field]!)) {
+      throw new RangeError(`${label}.rates.${field} must match counts`);
     }
   }
   const health = asRecord(readOwnDataField(record, 'health', label), `${label}.health`);
@@ -253,6 +275,13 @@ function assertZoneReportShape(value: unknown, label: string): void {
   const falseGreenRisk = readOwnDataField(health, 'falseGreenRisk', `${label}.health`);
   if (typeof falseGreenRisk !== 'boolean') {
     throw new RangeError(`${label}.health.falseGreenRisk must be a boolean`);
+  }
+  if (proposals === 0) {
+    if (gate !== 'insufficient-data' || falseGreenRisk) {
+      throw new RangeError(`${label}.health must be insufficient-data without falseGreenRisk when proposals is 0`);
+    }
+  } else if (gate === 'insufficient-data' || (gate === 'pass' && falseGreenRisk)) {
+    throw new RangeError(`${label}.health is inconsistent with counts`);
   }
   if (typeof readOwnDataField(record, 'everInteracted', label) !== 'boolean') {
     throw new RangeError(`${label}.everInteracted must be a boolean`);
@@ -654,14 +683,19 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   }
   if (!Array.isArray(eventLogValue)) throw new RangeError('devtools snapshot.eventLog must be an array');
   const seenEventSeqs = new Set<number>();
+  let lastEventSeq = 0;
   for (let index = 0; index < eventLogValue.length; index += 1) {
     const label = `devtools snapshot.eventLog[${index}]`;
     assertEventLogEntryShape(eventLogValue[index], label);
-    const seq = readOwnDataField(eventLogValue[index] as object, 'seq', label);
-    if (seenEventSeqs.has(seq as number)) {
+    const seq = readOwnDataField(eventLogValue[index] as object, 'seq', label) as number;
+    if (seenEventSeqs.has(seq)) {
       throw new RangeError(`devtools snapshot.eventLog contains duplicate seq ${String(seq)}`);
     }
-    seenEventSeqs.add(seq as number);
+    if (seq <= lastEventSeq) {
+      throw new RangeError(`devtools snapshot.eventLog seq ${seq} must be strictly increasing`);
+    }
+    seenEventSeqs.add(seq);
+    lastEventSeq = seq;
   }
   if (globalValue === null || typeof globalValue !== 'object' || Array.isArray(globalValue)) {
     throw new RangeError('devtools snapshot.global must be an object');
@@ -672,6 +706,9 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
     throw new RangeError('devtools snapshot.global.zone must be "*"');
   }
   const seenZoneNames = new Set<string>();
+  const summedCounts: Record<string, number> = {};
+  for (const field of COUNT_FIELDS) summedCounts[field] = 0;
+  let zonesEverInteracted = false;
   for (let index = 0; index < zonesValue.length; index += 1) {
     const label = `devtools snapshot.zones[${index}]`;
     assertZoneReportShape(zonesValue[index], label);
@@ -683,6 +720,30 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
       throw new RangeError(`devtools snapshot.zones contains duplicate zone "${zoneName}"`);
     }
     seenZoneNames.add(zoneName);
+    const zoneCounts = readOwnDataField(zonesValue[index] as object, 'counts', label) as Record<
+      string,
+      unknown
+    >;
+    for (const field of COUNT_FIELDS) {
+      summedCounts[field] = summedCounts[field]! + (readOwnDataField(zoneCounts, field, label) as number);
+    }
+    if (readOwnDataField(zonesValue[index] as object, 'everInteracted', label) === true) {
+      zonesEverInteracted = true;
+    }
+  }
+  const globalCounts = readOwnDataField(globalValue, 'counts', 'devtools snapshot.global') as Record<
+    string,
+    unknown
+  >;
+  for (const field of COUNT_FIELDS) {
+    if (readOwnDataField(globalCounts, field, 'devtools snapshot.global') !== summedCounts[field]) {
+      throw new RangeError(
+        `devtools snapshot.global.counts.${field} must equal the sum of zone counts`,
+      );
+    }
+  }
+  if (readOwnDataField(globalValue, 'everInteracted', 'devtools snapshot.global') !== zonesEverInteracted) {
+    throw new RangeError('devtools snapshot.global.everInteracted must equal whether any zone interacted');
   }
   const eventLog = eventLogValue as readonly EventLogEntry[];
   const global = globalValue as ZoneReport;
