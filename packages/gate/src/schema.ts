@@ -644,7 +644,7 @@ function snapshotSchemaNode(value: unknown, label: string, depth = 0): unknown {
 
 function schemaPropertiesMap(schema: unknown): Record<string, unknown> {
   const { value } = readSchemaKeyword(schema, 'properties');
-  if (value === undefined || value === null) return {};
+  if (value === undefined) return {};
   if (!isPlainObject(value)) throw new Error('schema.properties must be an object');
   return value;
 }
@@ -660,7 +660,7 @@ function schemaChildSchema(properties: Record<string, unknown>, key: string): Js
 
 function schemaRequired(schema: unknown): string[] {
   const { value } = readSchemaKeyword(schema, 'required');
-  if (value === undefined || value === null) return [];
+  if (value === undefined) return [];
   if (!isArrayValue(value)) throw new Error('schema.required must be an array');
   const lengthRead = readOwnDataField(value as object, 'length');
   if (

@@ -1112,6 +1112,19 @@ describe('validateProps (JSON Schema subset)', () => {
     expect(nonObjectProperties).toHaveLength(1);
     expect(nonObjectProperties[0]!.message).toContain('schema.properties must be an object');
 
+    const nullProperties = validateProps(
+      { type: 'object', properties: null } as unknown as JsonSchemaSubset,
+      { a: 1 },
+    );
+    expect(nullProperties).toHaveLength(1);
+    expect(nullProperties[0]!.message).toContain('schema.properties must be an object');
+    const nullRequired = validateProps(
+      { type: 'object', required: null } as unknown as JsonSchemaSubset,
+      {},
+    );
+    expect(nullRequired).toHaveLength(1);
+    expect(nullRequired[0]!.message).toContain('schema.required must be an array');
+
     let deepSchema: JsonSchemaSubset = { type: 'string' };
     for (let i = 0; i < 514; i += 1) deepSchema = { type: 'object', properties: { v: deepSchema } };
     const deepIssues = validateProps(deepSchema, {});
