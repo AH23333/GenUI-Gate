@@ -780,9 +780,11 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
     expect(commits).toBe(0);
 
     const badProposal = {};
+    let verdictGetterCalls = 0;
     Object.defineProperty(badProposal, 'verdict', {
       enumerable: true,
       get() {
+        verdictGetterCalls += 1;
         throw new Error('verdict getter boom');
       },
     });
@@ -791,9 +793,81 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
     expect(() => controller.processQueue()).not.toThrow();
     expect(controller.getSnapshot().denied).toMatchObject({
       reason: 'gate-error',
-      message: expect.stringContaining('verdict getter boom'),
+      message: expect.stringContaining('proposal.verdict must be an own data property'),
     });
+    expect(verdictGetterCalls).toBe(0);
     expect(commits).toBe(0);
+  });
+
+  it('rejects inherited or accessor StageResult fields instead of reading through prototypes (KAN-666)', () => {
+    let stageResult: unknown = { status: 'denied-blocked' };
+    const session = {
+      stage: () => stageResult,
+      commit: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abort: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', snapshot: null, revertedProposalId: null, cancelledInflight: 0 }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+
+    stageResult = Object.create({
+      status: 'staged',
+      proposal: { verdict: 'pass', irPrime: node('n2') },
+    });
+    controller.ingestFrame(frame(1, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('expected a plain object'),
+    });
+
+    stageResult = Object.create(null) as Record<string, unknown>;
+    controller.ingestFrame(frame(2, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('staging result.status must be an own data property'),
+    });
+
+    let getterCalls = 0;
+    const accessorStage: Record<string, unknown> = {};
+    Object.defineProperty(accessorStage, 'status', {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return 'staged';
+      },
+    });
+    Object.defineProperty(accessorStage, 'proposal', {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return { verdict: 'pass', irPrime: node('n3') };
+      },
+    });
+    stageResult = accessorStage;
+    controller.ingestFrame(frame(2, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(getterCalls).toBe(0);
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('staging result.status must be an own data property'),
+    });
+
+    stageResult = {
+      status: 'staged',
+      proposal: Object.create({ verdict: 'pass', confirmation: 'never', irPrime: node('n4') }),
+    };
+    controller.ingestFrame(frame(3, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('proposal must be a plain object'),
+    });
   });
 
   it('quarantines a revoked-Proxy staged proposal and keeps draining the queue (KAN-662)', () => {

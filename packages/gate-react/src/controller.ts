@@ -64,9 +64,75 @@ export interface SurfaceController {
   abortPreview(): AbortResult;
 }
 
+function readProposalDecisionField(proposal: StagedProposal, key: 'verdict' | 'confirmation'): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(proposal, key);
+  } catch {
+    throw new RangeError(`proposal.${key} is not readable`);
+  }
+  if (descriptor === undefined) return undefined;
+  if (!('value' in descriptor)) {
+    throw new RangeError(`proposal.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
 /** staged 提案是否需要人工确认（与 ProposalSession.commit 的 fail-closed 把门口径一致） */
 function needsConfirmation(proposal: StagedProposal): boolean {
-  return proposal.verdict === 'requireApproval' || proposal.confirmation === 'user-confirm';
+  // Read own data descriptors so prototype fields or accessors cannot decide
+  // whether a staged proposal bypasses the confirmation gate.
+  return (
+    readProposalDecisionField(proposal, 'verdict') === 'requireApproval' ||
+    readProposalDecisionField(proposal, 'confirmation') === 'user-confirm'
+  );
+}
+
+function readStageResultField(
+  staged: object,
+  key: 'status' | 'proposal',
+  required: boolean,
+): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(staged, key);
+  } catch {
+    throw new RangeError(`staging result.${key} is not readable`);
+  }
+  if (descriptor === undefined) {
+    if (required) throw new RangeError(`staging result.${key} must be an own data property`);
+    return undefined;
+  }
+  if (!('value' in descriptor)) {
+    throw new RangeError(`staging result.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function snapshotStageResult(staged: unknown): { status: unknown; proposal: unknown } {
+  if (staged === null || typeof staged !== 'object') {
+    throw new RangeError('expected an object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(staged);
+  } catch {
+    throw new RangeError('staging result is not readable');
+  }
+  if (isArray) throw new RangeError('expected a plain object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(staged);
+  } catch {
+    throw new RangeError('staging result is not readable');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('expected a plain object');
+  }
+  return {
+    status: readStageResultField(staged, 'status', true),
+    proposal: readStageResultField(staged, 'proposal', false),
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -851,15 +917,12 @@ export class GateSurfaceController implements SurfaceController {
       this.setDenied('gate-error', `Gate staging failed: ${errorMessage(error)}`);
       return;
     }
-    if (staged === null || typeof staged !== 'object') {
-      this.setDenied('gate-error', 'Malformed staging result: expected an object');
-      return;
-    }
     let status: unknown;
     let proposal: unknown;
     try {
-      status = (staged as { status?: unknown }).status;
-      proposal = (staged as { proposal?: unknown }).proposal;
+      const snapshot = snapshotStageResult(staged);
+      status = snapshot.status;
+      proposal = snapshot.proposal;
     } catch (error) {
       this.setDenied('gate-error', `Malformed staging result: ${errorMessage(error)}`);
       return;
@@ -889,6 +952,17 @@ export class GateSurfaceController implements SurfaceController {
     }
     if (proposalIsArray) {
       this.setDenied('gate-error', 'Malformed staging result: proposal must be an object');
+      return;
+    }
+    let proposalProto: object | null;
+    try {
+      proposalProto = Object.getPrototypeOf(proposal);
+    } catch (error) {
+      this.setDenied('gate-error', `Malformed staging result: ${errorMessage(error)}`);
+      return;
+    }
+    if (proposalProto !== Object.prototype && proposalProto !== null) {
+      this.setDenied('gate-error', 'Malformed staging result: proposal must be a plain object');
       return;
     }
     let needsConfirm: boolean;
