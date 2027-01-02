@@ -400,16 +400,14 @@ function snapshotExpectation<T extends object>(
     if (!field.present) {
       throw new RangeError(`expected.${key} must be an own data property`);
     }
-    if (field.value !== undefined) {
-      const validate = validators[key];
-      if (validate !== undefined) validate(field.value, `expected.${key}`);
-      Object.defineProperty(copy, key, {
-        value: field.value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    }
+    const validate = validators[key];
+    if (validate !== undefined) validate(field.value, `expected.${key}`);
+    Object.defineProperty(copy, key, {
+      value: field.value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
   return copy as T;
 }
