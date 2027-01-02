@@ -149,7 +149,7 @@ function payloadObject(entry: TxLedgerEntry): Record<string, JsonValue> {
 
 function requireString(payload: Record<string, JsonValue>, key: string, seq: number): string {
   const value = payload[key];
-  if (typeof value !== 'string' || value === '') {
+  if (typeof value !== 'string' || value.trim() === '') {
     throw new RangeError(`ledger entry ${seq} (${key}): expected a non-empty string`);
   }
   return value;
@@ -331,7 +331,7 @@ function snapshotAction(action: unknown): TxAction {
   if (
     !kindField.present ||
     typeof kindField.value !== 'string' ||
-    kindField.value === ''
+    kindField.value.trim() === ''
   ) {
     throw new RangeError('action.kind must be a non-empty string');
   }

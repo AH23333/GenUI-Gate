@@ -251,6 +251,9 @@ describe('TxSession.stage（单笔）', () => {
     });
     const before = session.getLedger().length;
     expect(() => session.stage({ ...makeAction().action, kind: '' })).toThrow(RangeError);
+    for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() => session.stage({ ...makeAction().action, kind: blank })).toThrow(RangeError);
+    }
     expect(() =>
       session.stage({ ...makeAction().action, describe: undefined as unknown as JsonValue }),
     ).toThrow(RangeError);
@@ -806,6 +809,9 @@ describe('TxSession.stageBatch（切片 3：all-or-nothing）', () => {
     expect(() => session.stageBatch([])).toThrow(RangeError);
     const malformed = makeAction();
     expect(() => session.stageBatch([{ ...malformed.action, kind: '' }])).toThrow(RangeError);
+    for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() => session.stageBatch([{ ...malformed.action, kind: blank }])).toThrow(RangeError);
+    }
     expect(() => session.stage(null as unknown as TxAction)).toThrow(RangeError);
     expect(() => session.stageBatch([null as unknown as TxAction])).toThrow(RangeError);
     expect(session.getLedger().length).toBe(0);
