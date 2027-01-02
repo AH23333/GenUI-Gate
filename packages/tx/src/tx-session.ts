@@ -769,6 +769,16 @@ export class TxSession {
               throw new RangeError(`ledger entry ${seq} (stage-denied): error must be a string`);
             }
           }
+          if (payload.reason === 'locked' && !locked) {
+            throw new RangeError(
+              `ledger entry ${seq} (stage-denied): reason "locked" requires the session to be locked`,
+            );
+          }
+          if (payload.reason !== 'locked' && locked) {
+            throw new RangeError(
+              `ledger entry ${seq} (stage-denied): reason "${payload.reason}" cannot occur while the session is locked`,
+            );
+          }
           break;
         }
         case 'stage-aborted': {

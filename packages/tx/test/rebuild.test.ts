@@ -235,6 +235,7 @@ describe('TxSession.rebuild（切片 6b：会话重建）', () => {
 
   it('txId 号段到安全整数上界后拒绝分配新 id（避免发出重建拒收的畸形 id）', () => {
     const ledger = new TxLedger();
+    ledger.append('lock', {});
     ledger.append('stage-denied', {
       txId: 't9007199254740990',
       reason: 'locked',
@@ -730,6 +731,7 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
     {
       name: 'stage-denied txId 重号',
       build: (ledger) => {
+        ledger.append('lock', {});
         ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'single', actionKind: 'a' });
         ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'single', actionKind: 'a' });
       },
@@ -1502,6 +1504,35 @@ describe('TxSession.rebuild fail-loud 矩阵（伪造账本 → RangeError，恢
         });
       },
       message: 'error must be a string',
+    },
+    {
+      name: 'stage-denied locked 但会话未锁',
+      build: (ledger) => {
+        ledger.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'single', actionKind: 'a' });
+      },
+      message: 'reason "locked" requires the session to be locked',
+    },
+    {
+      name: 'stage-denied validation 但会话已锁',
+      build: (ledger) => {
+        ledger.append('lock', {});
+        ledger.append('stage-denied', {
+          txId: 't1',
+          reason: 'validation',
+          unitType: 'single',
+          actionKind: 'a',
+          error: 'bad',
+        });
+      },
+      message: 'reason "validation" cannot occur while the session is locked',
+    },
+    {
+      name: 'stage-denied ledger-depth 但会话已锁',
+      build: (ledger) => {
+        ledger.append('lock', {});
+        ledger.append('stage-denied', { txId: 't1', reason: 'ledger-depth', unitType: 'batch' });
+      },
+      message: 'reason "ledger-depth" cannot occur while the session is locked',
     },
   ];
 
