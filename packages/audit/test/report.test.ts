@@ -429,6 +429,22 @@ describe('audit report numeric validation', () => {
     expect(() => auditExitCode(forged)).toThrow(/surfaceId must be a non-empty string/);
   });
 
+  it('rejects whitespace-only surfaceIds while preserving control-bearing hostile ids (KAN-562)', () => {
+    for (const blank of ['   ', '\u00a0', '\u2003', '\u3000']) {
+      const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+      forged.surfaces[0]!.surfaceId = blank;
+      expect(() => renderJson(forged)).toThrow(/surfaceId must be a non-empty string/);
+      expect(() => renderText(forged)).toThrow(/surfaceId must be a non-empty string/);
+      expect(() => renderHtml(forged)).toThrow(/surfaceId must be a non-empty string/);
+      expect(() => renderGithub(forged, 'spec.json')).toThrow(/surfaceId must be a non-empty string/);
+      expect(() => auditExitCode(forged)).toThrow(/surfaceId must be a non-empty string/);
+    }
+    const hostile = JSON.parse(JSON.stringify(passingReport())) as AuditReport;
+    hostile.surfaces[0]!.surfaceId = '\r';
+    expect(() => renderJson(hostile)).not.toThrow();
+    expect(JSON.parse(renderJson(hostile)).surfaces[0].surfaceId).toBe('\r');
+  });
+
   it('rejects a passing surface whose ruleHits contain a stronger non-block action', () => {
     for (const action of ['transform', 'requireApproval'] as const) {
       const forged = JSON.parse(JSON.stringify(passingReport())) as AuditReport;

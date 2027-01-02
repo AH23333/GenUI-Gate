@@ -352,7 +352,7 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
     }
   }
   const surfaceId = stringField(value, 'surfaceId', label);
-  if (surfaceId.length === 0) {
+  if (surfaceId.length === 0 || (surfaceId.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(surfaceId))) {
     throw new RangeError(`${label}.surfaceId must be a non-empty string`);
   }
   const deleted = booleanField(value, 'deleted', label);
