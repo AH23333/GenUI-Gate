@@ -870,6 +870,28 @@ describe('applyFixes', () => {
     }
   });
 
+  it('treats non-plain fixer request records as unreadable while accepting null-prototype records', () => {
+    const valid = request({ nodePath: '<root>' });
+    for (const bad of [
+      Object.assign(new Date(0), valid),
+      Object.assign(Object.create({ inherited: true }), valid),
+    ]) {
+      const result = applyFixes(root, [bad as unknown as FixRequest], FIXERS);
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace).toHaveLength(1);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'fix.unreadable-request',
+        severity: 'error',
+        action: 'block',
+      });
+    }
+    const nullProto = Object.assign(Object.create(null), valid) as FixRequest;
+    const accepted = applyFixes(root, [nullProto], FIXERS);
+    expect(accepted.applied).toBe(1);
+    expect(accepted.trace[0]).toMatchObject({ action: 'transform', ruleId: valid.ruleId });
+  });
+
   it('treats non-enumerable unknown fix request keys as unreadable', () => {
     const valid = request({ nodePath: '<root>' });
     const hidden = { ...valid } as unknown as Record<string, unknown>;

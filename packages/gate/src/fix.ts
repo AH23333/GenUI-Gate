@@ -611,6 +611,13 @@ function snapshotFixRequests(raw: unknown): FixRequest[] | null {
       return null;
     }
     if (valueIsArray) return null;
+    let valueProto: object | null;
+    try {
+      valueProto = Object.getPrototypeOf(value);
+    } catch {
+      return null;
+    }
+    if (valueProto !== Object.prototype && valueProto !== null) return null;
     let valueKeys: (string | symbol)[];
     try {
       valueKeys = Reflect.ownKeys(value);
