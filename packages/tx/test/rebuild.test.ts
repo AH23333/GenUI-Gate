@@ -1695,3 +1695,50 @@ describe('KAN-499 normal revert step sequence consistency', () => {
     expect(TxSession.rebuild(ledgerWithReverts([1, 1, 2]), res).report.liveUnits).toBe(0);
   });
 });
+
+describe('KAN-500 revert cancelledInflight validation', () => {
+  const res: ActionResolver = (kind) => ({ kind, describe: {}, apply: async () => ({}), rollback: async () => {} });
+  const stage = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [{ actionKind: 'b0', describe: {} }, { actionKind: 'b1', describe: {} }],
+    requiresConfirmation: false,
+  };
+  const commit = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [{ actionKind: 'b0', evidence: { e: 0 } }, { actionKind: 'b1', evidence: { e: 1 } }],
+  };
+  function ledgerWithRevert(extra: Record<string, unknown>) {
+    const l = new TxLedger();
+    l.append('stage', stage);
+    l.append('commit', commit);
+    l.append('revert', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, step: 1, ...extra });
+    return l;
+  }
+  function ledgerWithFailure(cancelledInflight: unknown) {
+    const l = new TxLedger();
+    l.append('stage', stage);
+    l.append('commit', commit);
+    l.append('revert-failed', {
+      txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, error: 'boom',
+      remainingActions: 2, remainingSteps: 1, cancelledInflight,
+    });
+    return l;
+  }
+  it('rejects malformed cancelledInflight on normal revert', () => {
+    for (const value of [0, -3, '2', 1.5]) {
+      expect(() => TxSession.rebuild(ledgerWithRevert({ cancelledInflight: value }), res))
+        .toThrow(/cancelledInflight/);
+    }
+  });
+  it('rejects unsafe integer cancelledInflight on both revert branches', () => {
+    expect(() => TxSession.rebuild(ledgerWithRevert({ cancelledInflight: 1e20 }), res))
+      .toThrow(/revert\).*cancelledInflight/);
+    expect(() => TxSession.rebuild(ledgerWithFailure(1e20), res))
+      .toThrow(/revert-failed\).*cancelledInflight/);
+  });
+  it('accepts positive safe cancelledInflight counts omitted or present', () => {
+    expect(TxSession.rebuild(ledgerWithRevert({}), res).report.liveUnits).toBe(1);
+    expect(TxSession.rebuild(ledgerWithRevert({ cancelledInflight: 2 }), res).report.liveUnits).toBe(1);
+    expect(TxSession.rebuild(ledgerWithFailure(2), res).report.liveUnits).toBe(1);
+  });
+});

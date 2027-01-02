@@ -1040,6 +1040,14 @@ export class TxSession {
               `ledger entry ${seq} (revert): step ${step} must be 1 or ${previousNormalRevertStep + 1}`,
             );
           }
+          if (payload.cancelledInflight !== undefined) {
+            const cancelledInflight = requireInt(payload, 'cancelledInflight', seq);
+            if (!Number.isSafeInteger(cancelledInflight) || cancelledInflight < 1) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert): cancelledInflight must be a positive integer`,
+              );
+            }
+          }
           top.actions[actionIndex]!.compensated = true;
           if (top.actions.every((action) => action.compensated)) {
             stack.pop();
@@ -1150,7 +1158,7 @@ export class TxSession {
           }
           if (payload.cancelledInflight !== undefined) {
             const cancelledInflight = requireInt(payload, 'cancelledInflight', seq);
-            if (cancelledInflight < 1) {
+            if (!Number.isSafeInteger(cancelledInflight) || cancelledInflight < 1) {
               throw new RangeError(
                 `ledger entry ${seq} (revert-failed): cancelledInflight must be a positive integer`,
               );
