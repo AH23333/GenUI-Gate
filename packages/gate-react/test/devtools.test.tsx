@@ -346,6 +346,50 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
         ).toThrow(RangeError);
       }
     }
+    const proposalReads = { applied: 0, staged: 0 };
+    const appliedAccessor = { foo: 1 } as Record<string, unknown>;
+    Object.defineProperty(appliedAccessor, 'irPrime', {
+      enumerable: true,
+      get() {
+        proposalReads.applied += 1;
+        return { id: 'r', type: 'Text', props: {}, slots: {} };
+      },
+    });
+    expect(() =>
+      call({ snapshot: snap, surface: { ...SURFACE, applied: appliedAccessor } }),
+    ).toThrow(/devtools surface\.applied\.irPrime must be an own data property/);
+    const stagedVerdictAccessor = {
+      irPrime: { id: 'r', type: 'Text', props: {}, slots: {} },
+    } as Record<string, unknown>;
+    Object.defineProperty(stagedVerdictAccessor, 'verdict', {
+      enumerable: true,
+      get() {
+        proposalReads.staged += 1;
+        return 'pass';
+      },
+    });
+    expect(() =>
+      call({ snapshot: snap, surface: { ...SURFACE, staged: stagedVerdictAccessor } }),
+    ).toThrow(/devtools surface\.staged\.verdict must be an own data property/);
+    expect(proposalReads).toEqual({ applied: 0, staged: 0 });
+    for (const badProposal of [
+      { ...SURFACE, applied: { foo: 1 } },
+      { ...SURFACE, staged: { verdict: 'pass' } },
+      { ...SURFACE, staged: { verdict: 'bogus', irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } } },
+      { ...SURFACE, staged: { verdict: 1, irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } } },
+    ]) {
+      expect(() => call({ snapshot: snap, surface: badProposal })).toThrow(RangeError);
+    }
+    expect(() =>
+      call({
+        snapshot: snap,
+        surface: {
+          ...SURFACE,
+          applied: { irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } },
+          staged: { verdict: 'transform', irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } },
+        },
+      }),
+    ).not.toThrow();
     const propsWithLimit: Record<string, unknown> = { snapshot: snap };
     Object.defineProperty(propsWithLimit, 'eventLimit', {
       enumerable: true,

@@ -586,6 +586,15 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
     }
     assertNotArrayRecord(proposal, `devtools surface.${proposalKey} must be a plain object or null`);
     assertPlainRecord(proposal, `devtools surface.${proposalKey}`);
+    if (proposalKey === 'staged') {
+      const verdict = readOwnDataField(proposal, 'verdict', 'devtools surface.staged');
+      if (typeof verdict !== 'string' || !VERDICTS.includes(verdict)) {
+        throw new RangeError(
+          'devtools surface.staged.verdict must be pass, transform, requireApproval, or block',
+        );
+      }
+    }
+    readOwnDataField(proposal, 'irPrime', `devtools surface.${proposalKey}`);
   }
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
   if (typeof locked !== 'boolean') throw new RangeError('devtools surface.locked must be a boolean');
