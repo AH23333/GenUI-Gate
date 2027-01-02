@@ -225,6 +225,27 @@ describe('audit: a11y baseline', () => {
     expect(a11y.withHidden).toBe(1);
   });
 
+  it('does not count whitespace-only label, description, or live values as coverage', () => {
+    const report = auditSpec(
+      createSurface('s', [
+        {
+          id: 'root',
+          component: 'Text',
+          accessibility: { label: '   ', description: '\t', live: ' \n ' },
+        },
+      ]),
+    );
+    const a11y = report.surfaces[0]!.a11y;
+    expect(a11y).toEqual({
+      nodes: 1,
+      withAccessibility: 1,
+      withLabel: 0,
+      withDescription: 0,
+      withLive: 0,
+      withHidden: 0,
+    });
+  });
+
   it('ignores non-object accessibility props', () => {
     const report = auditSpec(
       createSurface('s', [{ id: 'root', component: 'Text', accessibility: 'nope' }]),

@@ -34,7 +34,7 @@ function isPlainObject(value: JsonValue | undefined): value is JsonObject {
 }
 
 function isNonEmptyString(value: JsonValue | undefined): boolean {
-  return typeof value === 'string' && value.length > 0;
+  return typeof value === 'string' && value.trim() !== '';
 }
 
 type OwnRead = { kind: 'data'; value: unknown } | { kind: 'missing' } | { kind: 'unreadable' };
