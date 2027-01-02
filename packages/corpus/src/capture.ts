@@ -202,6 +202,9 @@ function snapshotCaptureRoots(roots: CorpusRoots): CorpusRoots {
     if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
       throw new RangeError(`capture: roots.${key} must be an own data string`);
     }
+    if (descriptor.value.trim() === '') {
+      throw new RangeError(`capture: roots.${key} must be a non-empty string`);
+    }
     return descriptor.value;
   };
   const officialRoot = readRoot('officialRoot');

@@ -505,6 +505,19 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(() => captureSpecimen(io, symbolic as unknown as CorpusRoots, makeRequest())).toThrow(/unknown key/);
   });
 
+  it('rejects blank roots fields instead of capturing under blank or filesystem-root paths', () => {
+    for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+        const { io, files } = makeIo();
+        expect(
+          () => captureSpecimen(io, { ...ROOTS, [field]: blank }, makeRequest()),
+          `${field}=${JSON.stringify(blank)}`,
+        ).toThrow(`capture: roots.${field} must be a non-empty string`);
+        expect(files, `${field}=${JSON.stringify(blank)}`).toEqual({});
+      }
+    }
+  });
+
   it('rejects unknown request keys instead of silently dropping provenance', () => {
     const { io, files } = makeIo();
     // "capturedat" (typo) used to be ignored: the specimen was written without
