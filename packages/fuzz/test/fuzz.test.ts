@@ -394,6 +394,43 @@ describe('fuzz harness descriptor boundaries', () => {
     expect(runs).toBe(2);
   });
 
+  it('rejects unknown target keys, invalid descriptions, and non-Error allowed constructors', () => {
+    const baseTarget: FuzzTarget = {
+      name: 'contract-target',
+      description: 'contract probe',
+      input: 'text',
+      allowedErrors: [],
+      run: () => undefined,
+    };
+    const options: RunOptions = { seed: 'contract', iterations: 1, timeBudgetMs: 60_000 };
+    const missingDescription = { ...baseTarget } as Record<string, unknown>;
+    delete missingDescription['description'];
+    expect(() => runFuzzTarget(missingDescription as unknown as FuzzTarget, options)).toThrow(
+      /fuzz target\.description must be an own data property/,
+    );
+    expect(() => runFuzzTarget({ ...baseTarget, description: 42 } as unknown as FuzzTarget, options)).toThrow(
+      /fuzz target\.description must be a string/,
+    );
+    const unknownKey = { ...baseTarget, allowedError: [] } as unknown as FuzzTarget;
+    expect(() => runFuzzTarget(unknownKey, options)).toThrow(/fuzz target has unknown key "allowedError"/);
+    const symbolKey = { ...baseTarget, [Symbol('extra')]: true } as unknown as FuzzTarget;
+    expect(() => runFuzzTarget(symbolKey, options)).toThrow(/fuzz target has unknown key/);
+    const hiddenUnknown = { ...baseTarget };
+    Object.defineProperty(hiddenUnknown, 'hiddenExtra', { value: true, enumerable: false });
+    expect(() => runFuzzTarget(hiddenUnknown, options)).toThrow(/fuzz target has unknown key "hiddenExtra"/);
+    class NotError {}
+    expect(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: [NotError as unknown as ErrorConstructor] }, options),
+    ).toThrow(/allowedErrors must contain Error subclass constructors/);
+    expect(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: [Object as unknown as ErrorConstructor] }, options),
+    ).toThrow(/allowedErrors must contain Error subclass constructors/);
+    class CustomError extends Error {}
+    expect(() =>
+      runFuzzTarget({ ...baseTarget, allowedErrors: [Error, RangeError, CustomError] }, options),
+    ).not.toThrow();
+  });
+
   it('reads targets, options and lists via own data descriptors without running getters', () => {
     const baseTarget: FuzzTarget = {
       name: 'desc-target',

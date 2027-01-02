@@ -177,14 +177,47 @@ interface SnapshotRunOptions {
   readonly artifactDir?: string;
 }
 
+const TARGET_KEYS = ['name', 'description', 'input', 'allowedErrors', 'run'] as const;
+
+function assertKnownTargetKeys(target: object): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(target);
+  } catch {
+    throw new RangeError('fuzz target keys are not readable');
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !TARGET_KEYS.includes(key as (typeof TARGET_KEYS)[number])) {
+      throw new RangeError(
+        `fuzz target has unknown key "${String(key)}" (known: ${TARGET_KEYS.join(', ')})`,
+      );
+    }
+  }
+}
+
+function isErrorConstructor(value: unknown): value is ErrorCtor {
+  const prototypeField = readOwnField(value, 'prototype', 'fuzz target.allowedErrors');
+  if (!prototypeField.present) return false;
+  const prototype = prototypeField.value;
+  if (prototype === null || typeof prototype !== 'object') return false;
+  try {
+    return prototype === Error.prototype || Error.prototype.isPrototypeOf(prototype);
+  } catch {
+    return false;
+  }
+}
+
 function snapshotTarget(target: FuzzTarget): SnapshotTarget {
   assertRecordObject(target, 'fuzz target');
+  assertKnownTargetKeys(target);
   const name = readRequiredField(target, 'name', 'fuzz target');
   if (typeof name !== 'string') throw new RangeError('fuzz target.name must be a string');
   // Artifact filenames embed target.name; keep it a single traversal-free segment.
   if (!/^[A-Za-z0-9._-]+$/.test(name) || name === '.' || name === '..') {
     throw new RangeError('fuzz target.name must be a safe file-name segment');
   }
+  const description = readRequiredField(target, 'description', 'fuzz target');
+  if (typeof description !== 'string') throw new RangeError('fuzz target.description must be a string');
   const input = readRequiredField(target, 'input', 'fuzz target');
   if (input !== 'text' && input !== 'value') {
     throw new RangeError('fuzz target.input must be "text" or "value"');
@@ -216,7 +249,10 @@ function snapshotTarget(target: FuzzTarget): SnapshotTarget {
     if (!item.present || typeof item.value !== 'function') {
       throw new RangeError('fuzz target.allowedErrors must contain own data constructors');
     }
-    allowedErrors.push(item.value as ErrorCtor);
+    if (!isErrorConstructor(item.value)) {
+      throw new RangeError('fuzz target.allowedErrors must contain Error subclass constructors');
+    }
+    allowedErrors.push(item.value);
   }
   const runValue = readRequiredField(target, 'run', 'fuzz target');
   if (typeof runValue !== 'function') throw new RangeError('fuzz target.run must be an own data function');
