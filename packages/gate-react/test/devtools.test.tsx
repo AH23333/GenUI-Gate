@@ -529,6 +529,19 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     expect(call({ snapshot: { ...snap, eventLog: validLog } })).toBeDefined();
   });
 
+  it('rejects duplicate eventLog seq values instead of rendering duplicate React keys', () => {
+    const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const duplicate = [
+      { seq: 1, event: { kind: 'zone-unlocked', zone: 'main' } },
+      { seq: 1, event: { kind: 'zone-unlocked', zone: 'main' } },
+    ];
+    expect(() => call({ snapshot: { ...snap, eventLog: duplicate } })).toThrow(
+      /eventLog contains duplicate seq 1/,
+    );
+  });
+
   it('rejects malformed global/zones report shapes instead of crashing during render', () => {
     const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
     const globalRaw = snap['global'] as Record<string, unknown>;

@@ -600,8 +600,15 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   const globalValue = snapshotData(rawGlobal, 'devtools snapshot.global', new Set());
   const zonesValue = snapshotData(rawZones, 'devtools snapshot.zones', new Set());
   if (!Array.isArray(eventLogValue)) throw new RangeError('devtools snapshot.eventLog must be an array');
+  const seenEventSeqs = new Set<number>();
   for (let index = 0; index < eventLogValue.length; index += 1) {
-    assertEventLogEntryShape(eventLogValue[index], `devtools snapshot.eventLog[${index}]`);
+    const label = `devtools snapshot.eventLog[${index}]`;
+    assertEventLogEntryShape(eventLogValue[index], label);
+    const seq = readOwnDataField(eventLogValue[index] as object, 'seq', label);
+    if (seenEventSeqs.has(seq as number)) {
+      throw new RangeError(`devtools snapshot.eventLog contains duplicate seq ${String(seq)}`);
+    }
+    seenEventSeqs.add(seq as number);
   }
   if (globalValue === null || typeof globalValue !== 'object' || Array.isArray(globalValue)) {
     throw new RangeError('devtools snapshot.global must be an object');
