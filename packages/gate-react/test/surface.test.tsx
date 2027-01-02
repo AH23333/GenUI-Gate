@@ -558,6 +558,25 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     expect(view.container.querySelector('[data-genui-surface]')?.getAttribute('data-genui-zone')).toBe('main');
   });
 
+  it('rejects whitespace-only and reserved snapshot zones', () => {
+    const catalog = makeCatalog(vi.fn());
+    const makeBridge = (zone: string): SurfaceController => ({
+      subscribe: () => () => undefined,
+      getSnapshot: () =>
+        ({ zone, applied: null, staged: null, denied: null, locked: false, queueFrames: 0, resyncRequired: false }) as SurfaceState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    });
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const zone of ['', '   ', '\t', ' * ', '*']) {
+        expect(() => render(<GateSurface controller={makeBridge(zone)} catalog={catalog} />), zone).toThrow(RangeError);
+      }
+    } finally {
+      suppressed.mockRestore();
+    }
+  });
+
   it('rejects optional props with non-contract runtime types', () => {
     const w = wired();
     const catalog = makeCatalog(w.onClick);

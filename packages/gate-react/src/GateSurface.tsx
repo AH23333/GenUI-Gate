@@ -276,6 +276,9 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   if (typeof zone !== 'string') {
     throw new RangeError('gate-surface: snapshot.zone must be an own data string');
   }
+  if (zone.trim() === '' || zone.trim() === '*') {
+    throw new RangeError('gate-surface: snapshot.zone must be a non-empty string and not "*"');
+  }
   const appliedRaw = readNullableStateObject(
     readOwnDataField(raw, 'applied', 'gate-surface: snapshot'),
     'snapshot.applied',
