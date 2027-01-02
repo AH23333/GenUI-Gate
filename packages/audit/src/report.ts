@@ -367,6 +367,12 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
       `${label}.maxDepth (${maxDepth}) must be between 1 and nodeCount (${nodeCount})`,
     );
   }
+  if (irHash !== undefined && nodeCount === 0) {
+    throw new RangeError(`${label}.irHash requires nodeCount to be at least 1`);
+  }
+  if (nodeCount > 0 && componentCount === 0) {
+    throw new RangeError(`${label}.componentCount must be at least 1 when nodeCount is positive`);
+  }
   const verdict = stringField(value, 'verdict', label) as SurfaceAudit['verdict'];
   const blocked = booleanField(value, 'blocked', label);
   const expectedBlocked = !deleted && (irHash === undefined || verdict === 'block');

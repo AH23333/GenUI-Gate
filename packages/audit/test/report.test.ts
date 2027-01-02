@@ -730,3 +730,29 @@ describe('audit report key validation', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('KAN-493 report surface IR/node/component invariants', () => {
+  it('rejects irHash on a zero-node surface', () => {
+    const r = passingReport();
+    const s = r.surfaces[0]!;
+    const oldNodes = s.nodeCount;
+    s.nodeCount = 0;
+    s.maxDepth = 0;
+    s.a11y.nodes = 0;
+    s.a11y.withAccessibility = 0;
+    s.a11y.withLabel = 0;
+    s.a11y.withDescription = 0;
+    s.a11y.withLive = 0;
+    s.a11y.withHidden = 0;
+    r.totalNodes -= oldNodes;
+    expect(() => renderJson(r)).toThrow(/irHash requires nodeCount/);
+  });
+  it('rejects positive nodeCount with zero components', () => {
+    const r = passingReport();
+    const s = r.surfaces[0]!;
+    const oldComponents = s.componentCount;
+    s.componentCount = 0;
+    r.totalComponents -= oldComponents;
+    expect(() => renderJson(r)).toThrow(/componentCount must be at least 1/);
+  });
+});
