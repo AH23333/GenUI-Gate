@@ -99,6 +99,19 @@ describe('gate', () => {
     expect(list.trace.some((entry) => entry.ruleId === 'budget.list-length')).toBe(true);
   });
 
+  it('keeps inline budget findings in the trace when limits already block (KAN-506)', () => {
+    const ir: IRNode = {
+      id: 'root',
+      type: 'Text',
+      props: { content: 'x'.repeat(20) },
+      slots: { default: [leaf('child')] },
+    };
+    const result = gate(ir, { limits: { maxDepth: 1 }, budget: { maxTextLength: 5 } });
+    expect(result.verdict).toBe('block');
+    expect(result.trace.some((entry) => entry.ruleId === 'limits.tree-depth')).toBe(true);
+    expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
+  });
+
   it('rejects non-finite or negative limit/budget overrides fail-loud instead of disabling checks', () => {
     const ir = sampleTree();
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, '10', null]) {

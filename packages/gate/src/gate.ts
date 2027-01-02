@@ -599,6 +599,7 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   const visitBudgetProp = inlineBudgetScan ? createBudgetPropVisitor(budgets, budgetTrace) : undefined;
   const trace: TraceEntry[] = checkLimits(ir, limits, visitBudgetProp);
   if (trace.some((entry) => entry.ruleId.startsWith('limits.'))) {
+    if (inlineBudgetScan) trace.push(...budgetTrace);
     return { ir, verdict: 'block', trace };
   }
   const catalogSnapshot = catalogOption === undefined ? undefined : snapshotCatalog(catalogOption as Catalog);
