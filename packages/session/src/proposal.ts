@@ -749,6 +749,9 @@ export class ProposalSession {
     if (focusValue !== undefined && focusValue !== null && typeof focusValue !== 'string') {
       throw new RangeError('commit options.focusHint must be a string when provided');
     }
+    if (typeof focusValue === 'string' && focusValue.trim() === '') {
+      throw new RangeError('commit options.focusHint must be a non-empty string when provided');
+    }
     const focusHint = typeof focusValue === 'string' ? focusValue : null;
 
     const state = this.zoneState(zone);

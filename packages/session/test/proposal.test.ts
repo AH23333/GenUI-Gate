@@ -1604,6 +1604,23 @@ describe('commit options hostile descriptors', () => {
     expect(committed.proposal?.committedSeq).toBe(2);
   });
 
+  it('rejects blank focusHint values before mutating session state', () => {
+    const { session, events } = newSession();
+    session.stage('z', mkGate(T1, 'pass'), {});
+    for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(
+        () => session.commit('z', { confirmed: true, focusHint: blank }),
+        JSON.stringify(blank),
+      ).toThrow('commit options.focusHint must be a non-empty string when provided');
+    }
+    expect(session.getStaged('z')).not.toBeNull();
+    expect(session.getApplied('z')).toBeNull();
+    expect(events.map((event) => event.kind)).toEqual(['staged']);
+    const committed = session.commit('z', { confirmed: true, focusHint: 'input-1' });
+    expect(committed.status).toBe('committed');
+    expect(committed.proposal?.focusHint).toBe('input-1');
+  });
+
   it('rejects unknown commit option keys and array options', () => {
     const { session, events } = newSession();
     session.stage('z', mkGate(T1, 'pass'), {});
@@ -1915,7 +1932,12 @@ const opArbitrary: fc.Arbitrary<Op> = fc.record({
   agent: fc.option(fc.constantFrom(...POLICIES), { nil: undefined }),
   confirmed: fc.boolean(),
   steps: fc.constantFrom(1, 2),
-  focus: fc.option(fc.string({ minLength: 0, maxLength: 4 }), { nil: undefined }),
+  focus: fc.option(
+    fc
+      .string({ minLength: 1, maxLength: 4 })
+      .filter((value) => value.trim() !== ''),
+    { nil: undefined },
+  ),
   treeIdx: fc.nat({ max: 2 }),
 });
 
