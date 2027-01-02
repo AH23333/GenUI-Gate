@@ -419,6 +419,12 @@ function snapshotArgv(argv: string[]): string[] {
 export function runCli(argv: string[], io: CliIo, version: string): number {
   const safeArgv = snapshotArgv(argv);
   const safeIo = snapshotCliIo(io);
+  if (typeof version !== 'string') {
+    throw new RangeError('cli version must be a string');
+  }
+  if (safeTerminalOutput(version).trim() === '') {
+    throw new RangeError('cli version must be a non-empty string');
+  }
   argv = safeArgv;
   io = safeIo;
   if (argv[0] === 'keygen') return runKeygen(argv.slice(1), io);

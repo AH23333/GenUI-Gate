@@ -107,6 +107,15 @@ describe('runCli (pure core)', () => {
     expect(io.out[0]).toBe('9.9.9\n');
   });
 
+  it('rejects blank, control-only, or non-string versions before producing output', () => {
+    for (const version of ['', '   ', '\t\n', '\u0001\u0002', null, undefined]) {
+      const io = new RecordingIo();
+      expect(() => runCli(['--version'], io, version as unknown as string)).toThrow(RangeError);
+      expect(io.out).toEqual([]);
+      expect(io.err).toEqual([]);
+    }
+  });
+
   it('rejects unknown options with exit 1', () => {
     const io = new RecordingIo();
     expect(runCli(['--nope', 'file.json'], io, 'v-test')).toBe(1);
