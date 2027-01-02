@@ -430,6 +430,28 @@ describe('A2UISession', () => {
     expect(children.map((child) => child.id)).toEqual(['good']);
   });
 
+  it('drops components whose component type is empty or whitespace-only', () => {
+    const rootEmpty = adaptA2UI(
+      '{"version":"1.0","createSurface":{"surfaceId":"s","components":[{"id":"root","component":"","text":"hello"}]}}',
+    );
+    expect(rootEmpty.surfaces[0]!.ir).toBeNull();
+    expect(rootEmpty.surfaces[0]!.componentCount).toBe(0);
+    expect(rootEmpty.issues.map((i) => i.code)).toEqual(['missing-component-type', 'missing-root']);
+
+    const childBlank = adaptA2UI(
+      '{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
+        '{"id":"root","component":"Row","children":["bad","good"]},' +
+        '{"id":"bad","component":"   "},' +
+        '{"id":"good","component":"Text","text":"ok"}]}}',
+    );
+    expect(childBlank.issues.map((i) => i.code)).toEqual([
+      'missing-component-type',
+      'dangling-child-ref',
+    ]);
+    expect(childBlank.surfaces[0]!.componentCount).toBe(2);
+    expect(childBlank.surfaces[0]!.ir!.slots['children']!.map((child) => child.id)).toEqual(['good']);
+  });
+
   it('ignores function messages but records versions for known surfaces', () => {
     const session = new A2UISession();
     session.applyAll([

@@ -970,10 +970,10 @@ export class A2UISession {
         continue;
       }
       const componentType = readOwnData(component, 'component');
-      if (typeof componentType !== 'string') {
+      if (typeof componentType !== 'string' || componentType.trim() === '') {
         pendingIssues.push({
           code: 'missing-component-type',
-          message: `component "${id}" is missing a string "component" type`,
+          message: `component "${id}" is missing a non-empty string "component" type`,
           surfaceId: state.surfaceId,
           componentId: id,
         });
