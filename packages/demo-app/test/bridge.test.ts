@@ -95,6 +95,7 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(reads).toBe(0);
     const badStates: unknown[] = [
       Object.assign([], baseState),
+      Object.assign(new Date(), baseState),
       { ...baseState, zone: 1 },
       { ...baseState, surfaceId: 1 },
       { ...baseState, zone: '   ' },

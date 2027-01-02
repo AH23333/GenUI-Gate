@@ -118,6 +118,15 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
     throw new RangeError('loop state must be an object');
   }
   if (isArray) throw new RangeError('loop state must be an object');
+  let stateProto: object | null;
+  try {
+    stateProto = Object.getPrototypeOf(raw);
+  } catch {
+    throw new RangeError('loop state must be an object');
+  }
+  if (stateProto !== Object.prototype && stateProto !== null) {
+    throw new RangeError('loop state must be a plain object');
+  }
   const zone = readStateField(raw, 'zone');
   const surfaceId = readStateField(raw, 'surfaceId');
   const applied = readStateField(raw, 'applied');
