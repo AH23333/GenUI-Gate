@@ -157,6 +157,15 @@ function snapshotCatalogIo(io: CatalogCliIo): CatalogCliIo {
   const stderr = readMethod('stderr');
   const read = readMethod('read');
   const write = readMethod('write');
+  let ioProto: object | null;
+  try {
+    ioProto = Object.getPrototypeOf(io);
+  } catch {
+    throw new RangeError('catalog: io must be a plain object');
+  }
+  if (ioProto !== Object.prototype && ioProto !== null) {
+    throw new RangeError('catalog: io must be a plain object');
+  }
   return {
     stdout: (text: string) => {
       stdout.call(io, safeTerminalOutput(text));
@@ -175,6 +184,9 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
   const safeIo = snapshotCatalogIo(io);
   if (typeof version !== 'string') {
     throw new RangeError('catalog: version must be an own data string');
+  }
+  if (safeText(version).trim() === '') {
+    throw new RangeError('catalog: version must be a non-empty string');
   }
   let entry: string | undefined;
   let lintPath: string | undefined;

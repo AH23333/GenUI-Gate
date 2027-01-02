@@ -250,6 +250,17 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('rejects blank version values before writing output', () => {
+    for (const version of ['', '   ', '\t', '\u001b']) {
+      const { io, captured } = makeIo();
+      expect(() => runCatalogCli(['--version'], io, version), JSON.stringify(version)).toThrow(
+        /catalog: version must be a non-empty string/,
+      );
+      expect(captured.stdoutText).toBe('');
+      expect(captured.written.size).toBe(0);
+    }
+  });
+
   it('rejects argv arrays carrying extra named or symbol properties', () => {
     for (const enumerable of [true, false]) {
       const argv = ['--help'];
@@ -337,6 +348,32 @@ describe('catalog CLI', () => {
     };
     boundIo.sink = [];
     expect(runCatalogCli(['--help'], boundIo, '0.1.0')).toBe(0);
+    expect(out.join('')).toContain('Usage: genui-catalog');
+  });
+
+  it('rejects non-plain CLI io records while keeping null-prototype io', () => {
+    const makeBase = () => ({
+      stdout: () => undefined,
+      stderr: () => undefined,
+      read: () => '',
+      write: () => undefined,
+    });
+    class Io {
+      stdout = () => undefined;
+      stderr = () => undefined;
+      read = () => '';
+      write = () => undefined;
+    }
+    for (const io of [Object.assign(new Date(0), makeBase()), new Io()]) {
+      expect(() => runCatalogCli(['--help'], io as unknown as CatalogCliIo, '0.1.0')).toThrow(
+        /catalog: io must be a plain object/,
+      );
+    }
+    const out: string[] = [];
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, makeBase(), {
+      stdout: (text: string) => out.push(text),
+    });
+    expect(runCatalogCli(['--help'], nullProto as unknown as CatalogCliIo, '0.1.0')).toBe(0);
     expect(out.join('')).toContain('Usage: genui-catalog');
   });
 });
