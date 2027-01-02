@@ -572,6 +572,46 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     expect(view.container.querySelector('[data-genui-surface]')?.getAttribute('data-genui-zone')).toBe('main');
   });
 
+  it('rejects unknown, symbol, and hidden keys on snapshot states and denied records', () => {
+    const catalog = makeCatalog(vi.fn());
+    const baseState = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: { reason: 'blocked' as const, message: 'blocked by gate' },
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeBridge = (state: unknown): SurfaceController => ({
+      subscribe: () => () => undefined,
+      getSnapshot: () => state as SurfaceState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    });
+    const hiddenState = { ...baseState };
+    Object.defineProperty(hiddenState, 'hiddenExtra', { value: true, enumerable: false });
+    const hiddenDenied = { reason: 'blocked' as const, message: 'blocked by gate' };
+    Object.defineProperty(hiddenDenied, 'hiddenExtra', { value: true, enumerable: false });
+    const states: unknown[] = [
+      { ...baseState, typoField: true },
+      { ...baseState, [Symbol('extra')]: true },
+      hiddenState,
+      { ...baseState, denied: { ...baseState.denied, extra: true } },
+      { ...baseState, denied: hiddenDenied },
+    ];
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const state of states) {
+        expect(() => render(<GateSurface controller={makeBridge(state)} catalog={catalog} />)).toThrow(
+          /gate-surface: snapshot(?:\.denied)? has unknown key/,
+        );
+      }
+    } finally {
+      suppressed.mockRestore();
+    }
+  });
+
   it('rejects whitespace-only and reserved snapshot zones', () => {
     const catalog = makeCatalog(vi.fn());
     const makeBridge = (zone: string): SurfaceController => ({

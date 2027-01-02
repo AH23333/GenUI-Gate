@@ -258,6 +258,36 @@ function readNullableStateObject(value: unknown, label: string): Record<string, 
 
 const VERDICT_ACTIONS: readonly string[] = ['pass', 'transform', 'requireApproval', 'block'];
 const DENIED_REASONS: readonly string[] = ['blocked', 'user-lock', 'gate-error'];
+const SURFACE_STATE_KEYS = [
+  'zone',
+  'applied',
+  'staged',
+  'denied',
+  'locked',
+  'queueFrames',
+  'resyncRequired',
+] as const;
+const DENIED_STATE_KEYS = ['reason', 'message'] as const;
+
+function assertKnownStateKeys(
+  record: object,
+  allowed: readonly string[],
+  label: string,
+): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`gate-surface: ${label} keys are not readable`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(
+        `gate-surface: ${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`,
+      );
+    }
+  }
+}
 
 function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   if (raw === null || typeof raw !== 'object') {
@@ -281,6 +311,7 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   if (rawProto !== Object.prototype && rawProto !== null) {
     throw new RangeError('gate-surface: snapshot must be an object with own data fields');
   }
+  assertKnownStateKeys(raw as object, SURFACE_STATE_KEYS, 'snapshot');
   const zone = readOwnDataField(raw, 'zone', 'gate-surface: snapshot');
   if (typeof zone !== 'string') {
     throw new RangeError('gate-surface: snapshot.zone must be an own data string');
@@ -320,6 +351,7 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   }
   let denied: DeniedState | null = null;
   if (deniedRaw !== null) {
+    assertKnownStateKeys(deniedRaw, DENIED_STATE_KEYS, 'snapshot.denied');
     const reason = readOwnDataField(deniedRaw, 'reason', 'gate-surface: snapshot.denied');
     const message = readOwnDataField(deniedRaw, 'message', 'gate-surface: snapshot.denied');
     if (typeof reason !== 'string' || typeof message !== 'string') {
