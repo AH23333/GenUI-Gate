@@ -123,6 +123,33 @@ describe('catalog rendering', () => {
     expect(reads).toBe(0);
     expect(renderCatalogModule(catalog, { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME })).toBe(expectedModule);
   });
+
+  it('preserves hidden non-enumerable catalog data fields while ignoring hidden toJSON getters', () => {
+    let toJSONReads = 0;
+    const components = { Text: { propsSchema: { type: 'object' } } } as Record<string, unknown>;
+    Object.defineProperty(components, 'Hidden', {
+      value: { propsSchema: { type: 'object', const: null } },
+      enumerable: false,
+      configurable: true,
+    });
+    const catalog = { Text: components['Text'], components } as unknown as Catalog;
+    Object.defineProperty(catalog, 'toJSON', {
+      enumerable: false,
+      configurable: true,
+      get() {
+        toJSONReads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const rendered = JSON.parse(renderCatalogJson(catalog)) as Record<string, unknown>;
+    expect(rendered['toJSON']).toBeUndefined();
+    expect(Object.keys(rendered['components'] as Record<string, unknown>)).toEqual(['Text', 'Hidden']);
+    expect((rendered['components'] as Record<string, unknown>)['Hidden']).toEqual({
+      propsSchema: { type: 'object', const: null },
+    });
+    expect(toJSONReads).toBe(0);
+  });
+
   it('rejects snapshot arrays carrying extra own named or symbol properties', () => {
     const makeCatalog = (): Catalog =>
       ({ Text: { propsSchema: { type: 'object', properties: { align: { enum: ['start', 'end'] } } } } }) as unknown as Catalog;
