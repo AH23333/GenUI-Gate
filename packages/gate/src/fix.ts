@@ -88,11 +88,12 @@ export function parseNodePath(path: string): PathSegment[] | null {
   const segments: PathSegment[] = [];
   let rest = path.slice(ROOT.length);
   while (rest.length > 0) {
-    const match = /^\/slots\.([^\[\]/]+)\[(\d+)\]/.exec(rest);
+    const match = /^\/slots\.([^\[\]/]+)\[(0|[1-9]\d*)\]/.exec(rest);
     if (match === null) return null;
     const slot = decodeSlotName(match[1]!);
-    if (slot === null || slot.length === 0) return null;
-    segments.push({ slot, index: Number(match[2]) });
+    const index = Number(match[2]);
+    if (slot === null || slot.length === 0 || !Number.isSafeInteger(index)) return null;
+    segments.push({ slot, index });
     rest = rest.slice(match[0].length);
   }
   return segments;

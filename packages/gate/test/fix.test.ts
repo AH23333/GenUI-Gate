@@ -1197,3 +1197,11 @@ describe('applyFixes sparse request array guard', () => {
     ]);
   });
 });
+
+describe('KAN-496 parseNodePath canonical safe indices', () => {
+  it('rejects leading-zero and unsafe-integer child indices', () => {
+    expect(parseNodePath('<root>/slots.a[01]')).toBeNull();
+    expect(parseNodePath('<root>/slots.a[9007199254740992]')).toBeNull();
+    expect(parseNodePath('<root>/slots.a[0]')).toEqual([{ slot: 'a', index: 0 }]);
+  });
+});
