@@ -82,17 +82,23 @@ function parseArgs(argv: readonly string[]): CliOptions {
       process.exit(1);
     }
   }
-  if (!Number.isInteger(options.iterations) || options.iterations < 0) {
-    process.stderr.write(`--iterations must be a non-negative integer\n${USAGE}`);
+  if (!Number.isSafeInteger(options.iterations) || options.iterations < 0) {
+    process.stderr.write(`--iterations must be a non-negative safe integer\n${USAGE}`);
     process.exit(1);
   }
   if (!Number.isFinite(options.seconds) || options.seconds <= 0) {
     process.stderr.write(`--seconds must be a positive number\n${USAGE}`);
     process.exit(1);
   }
-  // Sub-millisecond budgets round to 0ms, which would exit the loop before the
-  // first iteration and print "no findings" without fuzzing anything.
-  if (Math.round(options.seconds * 1000) < 1) {
+  const timeBudgetMs = Math.round(options.seconds * 1000);
+  // Sub-millisecond budgets round to 0ms (which would exit before the first
+  // iteration) and oversized budgets exceed the safe integer range accepted by
+  // the runner; both must be usage errors instead of an uncaught RangeError.
+  if (!Number.isSafeInteger(timeBudgetMs)) {
+    process.stderr.write(`--seconds must round to a safe integer millisecond budget\n${USAGE}`);
+    process.exit(1);
+  }
+  if (timeBudgetMs < 1) {
     process.stderr.write(`--seconds must round to at least 1ms\n${USAGE}`);
     process.exit(1);
   }

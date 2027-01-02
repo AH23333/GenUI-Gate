@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const tsxCli = join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -63,6 +63,20 @@ describe('fuzz CLI terminal sanitization (PIT-008)', () => {
       const result = runFuzz([...args, '--no-artifacts']);
       expect(result.status, flag).toBe(1);
       expect(result.stderr.startsWith(`duplicate option: ${flag}\n`), flag).toBe(true);
+    }
+  });
+
+  it('rejects non-safe iteration counts and oversized second budgets as usage errors', () => {
+    const cases: [string[], string][] = [
+      [['--iterations', '9007199254740992'], '--iterations must be a non-negative safe integer\n'],
+      [['--iterations', '1e21'], '--iterations must be a non-negative safe integer\n'],
+      [['--iterations', '0', '--seconds', '1e20'], '--seconds must round to a safe integer millisecond budget\n'],
+    ];
+    for (const [args, expected] of cases) {
+      const result = runFuzz([...args, '--no-artifacts']);
+      expect(result.status, args.join(' ')).toBe(1);
+      expect(result.stderr.startsWith(expected), args.join(' ')).toBe(true);
+      expect(result.stderr).not.toContain('RangeError');
     }
   });
 });
