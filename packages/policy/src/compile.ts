@@ -506,6 +506,17 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
     collector.add(null, null, 'compile options must be an object');
     return checks as CheckRegistry;
   }
+  let optionsProto: object | null;
+  try {
+    optionsProto = Object.getPrototypeOf(options);
+  } catch {
+    collector.add(null, null, 'compile options could not be read safely');
+    return checks as CheckRegistry;
+  }
+  if (optionsProto !== Object.prototype && optionsProto !== null) {
+    collector.add(null, null, 'compile options must be a plain object');
+    return checks as CheckRegistry;
+  }
   let optionKeys: (string | symbol)[];
   try {
     optionKeys = Reflect.ownKeys(options);
@@ -544,6 +555,17 @@ function snapshotCompileChecks(options: unknown, collector: Collector): CheckReg
   if (host === undefined || host === null) return checks as CheckRegistry;
   if (typeof host !== 'object') {
     collector.add(null, null, 'compile options.checks must be an object');
+    return checks as CheckRegistry;
+  }
+  let hostProto: object | null;
+  try {
+    hostProto = Object.getPrototypeOf(host);
+  } catch {
+    collector.add(null, null, 'compile options.checks could not be read safely');
+    return checks as CheckRegistry;
+  }
+  if (hostProto !== Object.prototype && hostProto !== null) {
+    collector.add(null, null, 'compile options.checks must be a plain object');
     return checks as CheckRegistry;
   }
   let keys: (string | symbol)[];

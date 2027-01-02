@@ -639,6 +639,34 @@ describe('compilePolicy hostile options descriptors', () => {
     expect(() => compilePolicy({ baseline: [] }, options as unknown as CompilePolicyOptions)).toThrow(/unknown key "check"/);
   });
 
+  it('rejects non-plain compile options and custom check registries', () => {
+    const options = Object.assign(new Date('2027-01-02T00:00:00Z'), {
+      checks: { customCheck: () => true },
+    });
+    expect(() => compilePolicy({ baseline: [] }, options as unknown as CompilePolicyOptions)).toThrow(
+      /compile options must be a plain object/,
+    );
+    const inherited = Object.create({ checks: { customCheck: () => true } });
+    expect(() => compilePolicy({ baseline: [] }, inherited as unknown as CompilePolicyOptions)).toThrow(
+      /compile options must be a plain object/,
+    );
+    const mapChecks = Object.assign(new Map(), { customCheck: () => true });
+    expect(() => compilePolicy({ baseline: [] }, { checks: mapChecks as never })).toThrow(
+      /compile options\.checks must be a plain object/,
+    );
+    const hostileProto = new Proxy(
+      { checks: {} },
+      {
+        getPrototypeOf(): never {
+          throw new Error('proto trap');
+        },
+      },
+    );
+    expect(() => compilePolicy({ baseline: [] }, hostileProto as never)).toThrow(
+      /compile options could not be read safely/,
+    );
+  });
+
   it('rejects unknown option keys and array options instead of ignoring them', () => {
     expect(() =>
       compilePolicy(
