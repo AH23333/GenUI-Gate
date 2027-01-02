@@ -678,6 +678,37 @@ describe('--attest (signing through the CLI core)', () => {
     expect(htmlPolicy.writes).toEqual([]);
   });
 
+  it.runIf(process.platform === 'win32')('rejects case-variant Windows output aliases before reading inputs', () => {
+    const htmlSpec = new RecordingIo();
+    htmlSpec.readImpl = () => {
+      throw new Error('must not read the spec before rejecting output collisions');
+    };
+    expect(runCli(['spec.json', '--html', 'SPEC.JSON'], htmlSpec, 'v-test')).toBe(1);
+    expect(htmlSpec.err[0]).toContain('--html must not overwrite the input spec file');
+
+    const htmlAttest = signingIo();
+    htmlAttest.readImpl = () => {
+      throw new Error('must not read signing inputs before rejecting output collisions');
+    };
+    expect(
+      runCli(
+        ['spec.json', '--attest', 'key.pem', '--attest-out', 'OUT.JSON', '--html', 'out.json'],
+        htmlAttest,
+        'v-test',
+      ),
+    ).toBe(1);
+    expect(htmlAttest.err.join('')).toContain('--html and --attest-out must write to different paths');
+
+    const ledgerAlias = new RecordingIo();
+    ledgerAlias.readImpl = () => {
+      throw new Error('must not read ledger inputs before rejecting output collisions');
+    };
+    expect(
+      runCli(['ledger', 'ledger.json', '--sign', 'sign.pem', '--anchor-out', 'LEDGER.JSON'], ledgerAlias, 'v-test'),
+    ).toBe(1);
+    expect(ledgerAlias.err[0]).toContain('--anchor-out must not overwrite the ledger file');
+  });
+
   it('rejects ledger --anchor-out paths that alias the ledger or signing key', () => {
     const ledgerAlias = new RecordingIo();
     expect(

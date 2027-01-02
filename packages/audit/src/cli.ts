@@ -27,6 +27,13 @@ import type { PolicyMeta } from './types';
 
 export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
 
+function sameFilePath(a: string, b: string): boolean {
+  const left = resolve(a);
+  const right = resolve(b);
+  if (left === right) return true;
+  return process.platform === 'win32' && left.toLowerCase() === right.toLowerCase();
+}
+
 /** Strip a leading UTF-8 BOM so Windows-saved JSON files parse (matches the spec-reader path). */
 function stripBom(text: string): string {
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
@@ -530,7 +537,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   if (
     htmlPath !== undefined &&
     attestOutPath !== undefined &&
-    resolve(htmlPath) === resolve(attestOutPath)
+    sameFilePath(htmlPath, attestOutPath)
   ) {
     io.stderr('genui-audit: --html and --attest-out must write to different paths\n');
     return 1;
@@ -551,7 +558,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     ['--attest-out', attestOutPath, policyFilePath, 'the policy file'],
   ];
   for (const [option, outputPath, inputPath, label] of outputInputCollisions) {
-    if (outputPath !== undefined && inputPath !== undefined && resolve(outputPath) === resolve(inputPath)) {
+    if (outputPath !== undefined && inputPath !== undefined && sameFilePath(outputPath, inputPath)) {
       io.stderr(`genui-audit: ${option} must not overwrite ${label}\n`);
       return 1;
     }
@@ -980,11 +987,11 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
   }
   const ledgerPath = files[0]!;
   if (anchorOutPath !== undefined) {
-    if (resolve(anchorOutPath) === resolve(ledgerPath)) {
+    if (sameFilePath(anchorOutPath, ledgerPath)) {
       io.stderr('genui-audit ledger: --anchor-out must not overwrite the ledger file\n');
       return 1;
     }
-    if (signKeyPath !== undefined && resolve(anchorOutPath) === resolve(signKeyPath)) {
+    if (signKeyPath !== undefined && sameFilePath(anchorOutPath, signKeyPath)) {
       io.stderr('genui-audit ledger: --anchor-out must not overwrite the signing key file\n');
       return 1;
     }
