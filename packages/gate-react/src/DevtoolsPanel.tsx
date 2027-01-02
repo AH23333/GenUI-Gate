@@ -257,8 +257,8 @@ function assertZoneReportShape(value: unknown, label: string): void {
     throw new RangeError(`${label}.everInteracted must be a boolean`);
   }
   const pending = readOwnDataField(record, 'pendingProposalId', label);
-  if (pending !== null && typeof pending !== 'string') {
-    throw new RangeError(`${label}.pendingProposalId must be a string or null`);
+  if (pending !== null && (typeof pending !== 'string' || pending.trim() === '')) {
+    throw new RangeError(`${label}.pendingProposalId must be a non-empty string or null`);
   }
 }
 
@@ -290,10 +290,17 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
     if (typeof field !== 'string') throw new RangeError(`${eventLabel}.${key} must be a string`);
     return field;
   };
-  const requireNullableString = (key: string): void => {
+  const requireProposalId = (key: string): string => {
+    const field = requireString(key);
+    if (field.trim() === '') {
+      throw new RangeError(`${eventLabel}.${key} must be a non-empty string`);
+    }
+    return field;
+  };
+  const requireNullableProposalId = (key: string): void => {
     const field = readOwnDataField(event, key, eventLabel);
-    if (field !== null && typeof field !== 'string') {
-      throw new RangeError(`${eventLabel}.${key} must be a string or null`);
+    if (field !== null && (typeof field !== 'string' || field.trim() === '')) {
+      throw new RangeError(`${eventLabel}.${key} must be a non-empty string or null`);
     }
   };
   const requireEnum = (key: string, allowed: readonly string[]): string => {
@@ -318,7 +325,7 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
   };
   switch (kind) {
     case 'staged':
-      requireString('proposalId');
+      requireProposalId('proposalId');
       requirePositiveInteger('seq');
       requireEnum('verdict', VERDICTS);
       break;
@@ -327,22 +334,22 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
       requireEnum('reason', STAGE_DENIED_REASONS);
       break;
     case 'staged-aborted':
-      requireString('proposalId');
+      requireProposalId('proposalId');
       requirePositiveInteger('seq');
       requireEnum('reason', STAGED_ABORTED_REASONS);
       break;
     case 'committed': {
-      requireString('proposalId');
+      requireProposalId('proposalId');
       requirePositiveInteger('committedSeq');
-      requireNullableString('supersededId');
+      requireNullableProposalId('supersededId');
       if (typeof readOwnDataField(event, 'userConfirmed', eventLabel) !== 'boolean') {
         throw new RangeError(`${eventLabel}.userConfirmed must be a boolean`);
       }
       break;
     }
     case 'reverted':
-      requireString('restoredProposalId');
-      requireNullableString('revertedProposalId');
+      requireProposalId('restoredProposalId');
+      requireNullableProposalId('revertedProposalId');
       requireNonNegativeInteger('cancelledInflight');
       requireSteps();
       break;
@@ -351,10 +358,10 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
       requireSteps();
       break;
     case 'snapshot-evicted':
-      requireString('proposalId');
+      requireProposalId('proposalId');
       break;
     case 'zone-locked': {
-      requireNullableString('abortedStagedId');
+      requireNullableProposalId('abortedStagedId');
       break;
     }
     case 'zone-unlocked':

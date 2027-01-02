@@ -487,6 +487,26 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       event({ kind: 'staged', zone: '', proposalId: 'p1', seq: 1, verdict: 'pass' }),
       event({ kind: 'staged', zone: '   ', proposalId: 'p1', seq: 1, verdict: 'pass' }),
       event({ kind: 'staged', zone: '*', proposalId: 'p1', seq: 1, verdict: 'pass' }),
+      event({ kind: 'staged', proposalId: '   ', verdict: 'pass' }),
+      event({ kind: 'staged-aborted', proposalId: '\t', reason: 'user-abort' }),
+      {
+        seq: 1,
+        event: { kind: 'committed', zone: 'main', proposalId: '  ', committedSeq: 1, supersededId: null, userConfirmed: true },
+      },
+      {
+        seq: 1,
+        event: { kind: 'committed', zone: 'main', proposalId: 'p1', committedSeq: 1, supersededId: '  ', userConfirmed: true },
+      },
+      {
+        seq: 1,
+        event: { kind: 'reverted', zone: 'main', restoredProposalId: '  ', revertedProposalId: null, cancelledInflight: 0, steps: 1 },
+      },
+      {
+        seq: 1,
+        event: { kind: 'reverted', zone: 'main', restoredProposalId: 'p1', revertedProposalId: '  ', cancelledInflight: 0, steps: 1 },
+      },
+      event({ kind: 'snapshot-evicted', proposalId: '   ' }),
+      event({ kind: 'zone-locked', abortedStagedId: '   ' }),
       event({ kind: 'committed', proposalId: 'p1', userConfirmed: true }),
       event({ kind: 'reverted', restoredProposalId: 'p1', steps: 1 }),
       event({ kind: 'reverted', restoredProposalId: 'p1', revertedProposalId: null, cancelledInflight: 0, steps: 0 }),
@@ -533,6 +553,8 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       { ...globalRaw, health: { ...healthRaw, falseGreenRisk: 'no' } },
       { ...globalRaw, everInteracted: 'yes' },
       { ...globalRaw, pendingProposalId: 3 },
+      { ...globalRaw, pendingProposalId: '' },
+      { ...globalRaw, pendingProposalId: '   ' },
     ];
     for (const bad of badReports) {
       expect(() => call({ snapshot: { ...snap, global: bad } })).toThrow(RangeError);
