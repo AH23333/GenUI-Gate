@@ -1163,16 +1163,53 @@ describe('handleMcpLine: maxSpecBytes deps validation', () => {
     expect(response.error.message).toContain('over the 8 byte limit');
   });
 
-  it('rejects empty serverName/serverVersion deps instead of announcing a nameless server', () => {
-    // initialize echoes serverInfo verbatim: an empty name/version is not a
+  it('rejects empty or whitespace-only serverName/serverVersion deps instead of announcing a blank server', () => {
+    // initialize echoes serverInfo verbatim: a blank name/version is not a
     // usable MCP identity and usually means an unset env var was passed through.
     for (const bad of [
       { serverName: '' },
       { serverVersion: '' },
+      { serverName: '   ' },
+      { serverVersion: '\t\n' },
     ] as const) {
       const deps: McpServerDeps = { ...realDeps, ...bad };
       const res = expectError(send({ jsonrpc: '2.0', id: 62, method: 'initialize', params: {} }, deps));
       expect(res.error.code).toBe(-32603);
     }
+  });
+
+  it('rejects non-plain deps for initialize and tools/call while keeping null-prototype deps', () => {
+    class Deps {
+      serverName = 'class-server';
+      serverVersion = '1.0.0';
+      maxSpecBytes = MAX_SPEC_BYTES;
+      auditSpec = realDeps.auditSpec;
+      inspectLedger = realDeps.inspectLedger;
+      verifyBundle = realDeps.verifyBundle;
+    }
+    const nonPlain: unknown[] = [
+      Object.assign(new Date(0), realDeps),
+      new Deps(),
+      Object.assign([], realDeps),
+    ];
+    for (const deps of nonPlain) {
+      const init = expectError(send({ jsonrpc: '2.0', id: 63, method: 'initialize', params: {} }, deps as McpServerDeps));
+      expect(init.error.code).toBe(-32603);
+      const call = expectError(
+        send(
+          {
+            jsonrpc: '2.0',
+            id: 64,
+            method: 'tools/call',
+            params: { name: TOOL_NAME, arguments: { spec: '[]' } },
+          },
+          deps as McpServerDeps,
+        ),
+      );
+      expect(call.error.code).toBe(-32603);
+    }
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, realDeps);
+    const ok = expectOk(send({ jsonrpc: '2.0', id: 65, method: 'initialize', params: {} }, nullProto as unknown as McpServerDeps));
+    expect(ok.id).toBe(65);
   });
 });

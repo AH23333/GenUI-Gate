@@ -124,6 +124,13 @@ const INTERNAL_ERROR = -32603;
 
 function snapshotDeps(deps: unknown): McpServerDeps | null {
   if (deps === null || typeof deps !== 'object') return null;
+  let depsProto: object | null;
+  try {
+    depsProto = Object.getPrototypeOf(deps);
+  } catch {
+    return null;
+  }
+  if (depsProto !== Object.prototype && depsProto !== null) return null;
   const target = deps;
   const read = (key: string): { ok: true; value: unknown } | { ok: false } => {
     let descriptor: PropertyDescriptor | undefined;
@@ -136,9 +143,9 @@ function snapshotDeps(deps: unknown): McpServerDeps | null {
     return { ok: true, value: descriptor.value };
   };
   const serverName = read('serverName');
-  if (!serverName.ok || typeof serverName.value !== 'string' || serverName.value.length === 0) return null;
+  if (!serverName.ok || typeof serverName.value !== 'string' || serverName.value.trim() === '') return null;
   const serverVersion = read('serverVersion');
-  if (!serverVersion.ok || typeof serverVersion.value !== 'string' || serverVersion.value.length === 0) {
+  if (!serverVersion.ok || typeof serverVersion.value !== 'string' || serverVersion.value.trim() === '') {
     return null;
   }
   const maxSpecBytes = read('maxSpecBytes');
