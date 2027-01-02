@@ -1248,4 +1248,28 @@ describe('handleMcpLine: maxSpecBytes deps validation', () => {
     const ok = expectOk(send({ jsonrpc: '2.0', id: 65, method: 'initialize', params: {} }, nullProto as unknown as McpServerDeps));
     expect(ok.id).toBe(65);
   });
+
+  it('rejects deps carrying unknown string or symbol keys (KAN-669)', () => {
+    const extraString = { ...stubDeps, auditSpce: stubDeps.auditSpec } as unknown as McpServerDeps;
+    const extraSymbol: Record<PropertyKey, unknown> = { ...stubDeps };
+    extraSymbol[Symbol('extra')] = true;
+    for (const deps of [extraString, extraSymbol as unknown as McpServerDeps]) {
+      const init = expectError(send({ jsonrpc: '2.0', id: 66, method: 'initialize', params: {} }, deps));
+      expect(init.error.code).toBe(-32603);
+      const call = expectError(
+        send(
+          {
+            jsonrpc: '2.0',
+            id: 67,
+            method: 'tools/call',
+            params: { name: TOOL_NAME, arguments: { spec: '[]' } },
+          },
+          deps,
+        ),
+      );
+      expect(call.error.code).toBe(-32603);
+    }
+    const ok = expectOk(send({ jsonrpc: '2.0', id: 68, method: 'initialize', params: {} }, stubDeps));
+    expect(ok.id).toBe(68);
+  });
 });

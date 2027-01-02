@@ -132,6 +132,25 @@ function snapshotDeps(deps: unknown): McpServerDeps | null {
   }
   if (depsProto !== Object.prototype && depsProto !== null) return null;
   const target = deps;
+  let depKeys: (string | symbol)[];
+  try {
+    depKeys = Reflect.ownKeys(target);
+  } catch {
+    return null;
+  }
+  const allowedDepKeys: ReadonlySet<string> = new Set([
+    'serverName',
+    'serverVersion',
+    'maxSpecBytes',
+    'auditSpec',
+    'inspectLedger',
+    'verifyBundle',
+  ]);
+  for (const key of depKeys) {
+    // JSON config cannot carry symbol keys, and a misspelled dependency name
+    // must fail closed instead of being silently ignored alongside valid ones.
+    if (typeof key !== 'string' || !allowedDepKeys.has(key)) return null;
+  }
   const read = (key: string): { ok: true; value: unknown } | { ok: false } => {
     let descriptor: PropertyDescriptor | undefined;
     try {
