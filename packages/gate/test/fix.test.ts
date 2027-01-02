@@ -195,15 +195,15 @@ describe('applyFixes', () => {
     Object.defineProperty(slots, 'hidden', {
       value: [makeNode('h1', 'Text', { label: 'hidden child' }, {})],
       enumerable: false,
-      writable: true,
-      configurable: true,
+      writable: false,
+      configurable: false,
     });
     const node = makeNode('r-hidden', 'Row', { title: 'menu' }, slots);
     Object.defineProperty(node, 'meta', {
       value: { source: 'host' },
       enumerable: false,
-      writable: true,
-      configurable: true,
+      writable: false,
+      configurable: false,
     });
     const result = applyFixes(
       node,
@@ -214,10 +214,14 @@ describe('applyFixes', () => {
     expect(Object.hasOwn(result.ir.slots, 'hidden')).toBe(true);
     expect(result.ir.slots['hidden']?.[0]?.id).toBe('h1');
     expect(Object.getOwnPropertyDescriptor(result.ir.slots, 'hidden')?.enumerable).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(result.ir.slots, 'hidden')?.writable).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(result.ir.slots, 'hidden')?.configurable).toBe(false);
     expect(Object.keys(result.ir.slots)).not.toContain('hidden');
     expect(Object.hasOwn(result.ir, 'meta')).toBe(true);
     expect((result.ir as unknown as { meta?: unknown }).meta).toEqual({ source: 'host' });
     expect(Object.getOwnPropertyDescriptor(result.ir, 'meta')?.enumerable).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(result.ir, 'meta')?.writable).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(result.ir, 'meta')?.configurable).toBe(false);
     expect(Object.keys(result.ir)).not.toContain('meta');
   });
 
