@@ -478,6 +478,13 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       }
       return value;
     };
+    const nonBlankStringField = (key: string): string => {
+      const value = stringField(key);
+      if (value.trim() === '') {
+        throw new RangeError(`bench: tasks[${i}].${key} must be a non-empty string`);
+      }
+      return value;
+    };
     const rulesRead = readOwnDataField(raw, 'expectedRuleIds', `bench: tasks[${i}]`);
     let rulesIsArray = false;
     try {
@@ -517,6 +524,9 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       if (rulesDescriptor === undefined || !('value' in rulesDescriptor) || typeof rulesDescriptor.value !== 'string') {
         throw new RangeError(`bench: tasks[${i}].expectedRuleIds entries must be own data strings`);
       }
+      if (rulesDescriptor.value.trim() === '') {
+        throw new RangeError(`bench: tasks[${i}].expectedRuleIds entries must be non-empty strings`);
+      }
       expectedRuleIds.push(rulesDescriptor.value);
     }
     if (new Set(expectedRuleIds).size !== expectedRuleIds.length) {
@@ -534,8 +544,8 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
     if (!(CATEGORY_ORDER as readonly string[]).includes(category)) {
       throw new RangeError(`bench: tasks[${i}].category must be a valid BenchCategory`);
     }
-    const prompt = stringField('prompt');
-    const seedSpec = stringField('seedSpec');
+    const prompt = nonBlankStringField('prompt');
+    const seedSpec = nonBlankStringField('seedSpec');
     const expectedVerdict = stringField('expectedVerdict');
     if (
       expectedVerdict !== 'pass' &&
@@ -545,7 +555,7 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
     ) {
       throw new RangeError(`bench: tasks[${i}].expectedVerdict must be a valid VerdictAction`);
     }
-    const referenceRepair = stringField('referenceRepair');
+    const referenceRepair = nonBlankStringField('referenceRepair');
     snapshot.push({
       id,
       category: category as BenchTask['category'],

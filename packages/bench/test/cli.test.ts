@@ -464,6 +464,24 @@ describe('genui-bench CLI multi-round submissions', () => {
     ).toThrow(/expectedVerdict must be a valid VerdictAction/);
   });
 
+  it('rejects blank prompt, specs, and expected rule ids in CLI tasks', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    for (const key of ['prompt', 'seedSpec', 'referenceRepair'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0']) {
+        expect(
+          () => runBenchCli(['--list'], io, VERSION, [{ ...original, [key]: blank } as BenchTask]),
+          key,
+        ).toThrow(`bench: tasks[0].${key} must be a non-empty string`);
+      }
+    }
+    for (const blank of ['', '   ', '\t\n', '\u2003']) {
+      expect(
+        () => runBenchCli(['--list'], io, VERSION, [{ ...original, expectedRuleIds: [blank] }]),
+      ).toThrow(/expectedRuleIds entries must be non-empty strings/);
+    }
+  });
+
   it('rejects non-enumerable unknown keys in CLI tasks', () => {
     const { io } = makeIo();
     const original = CORPUS[0]!;

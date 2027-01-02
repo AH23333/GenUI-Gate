@@ -88,6 +88,12 @@ function readTaskString(task: unknown, key: string): string {
   return value;
 }
 
+function readTaskNonBlankString(task: unknown, key: string): string {
+  const value = readTaskString(task, key);
+  if (value.trim() === '') throw new RangeError(`bench task.${key} must be a non-empty string`);
+  return value;
+}
+
 function readTaskExpectedRuleIds(task: unknown): string[] {
   const value = readOwnData(task, 'expectedRuleIds', 'bench task');
   let isArray: boolean;
@@ -126,6 +132,9 @@ function readTaskExpectedRuleIds(task: unknown): string[] {
     }
     if (typeof descriptor.value !== 'string') {
       throw new RangeError(`bench task.expectedRuleIds[${i}] must be a string`);
+    }
+    if (descriptor.value.trim() === '') {
+      throw new RangeError(`bench task.expectedRuleIds[${i}] must be a non-empty string`);
     }
     ids.push(descriptor.value);
   }
@@ -290,11 +299,11 @@ function snapshotBenchTask(task: unknown): BenchTask {
   return {
     id,
     category: category as BenchCategory,
-    prompt: readTaskString(task, 'prompt'),
-    seedSpec: readTaskString(task, 'seedSpec'),
+    prompt: readTaskNonBlankString(task, 'prompt'),
+    seedSpec: readTaskNonBlankString(task, 'seedSpec'),
     expectedRuleIds: readTaskExpectedRuleIds(task),
     expectedVerdict: expectedVerdict as BenchTask['expectedVerdict'],
-    referenceRepair: readTaskString(task, 'referenceRepair'),
+    referenceRepair: readTaskNonBlankString(task, 'referenceRepair'),
   };
 }
 function reportRuleIds(report: AuditReport): string[] {

@@ -574,6 +574,36 @@ describe('corpus task model', () => {
     }
   });
 
+  it('rejects blank task text and blank expected rule ids instead of scoring them as fixed', () => {
+    const original = CORPUS[0]!;
+    for (const key of ['prompt', 'seedSpec', 'referenceRepair'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0']) {
+        const bad = { ...original, [key]: blank } as BenchTask;
+        expect(() => scoreRepair(bad, original.referenceRepair), key).toThrow(
+          `bench task.${key} must be a non-empty string`,
+        );
+        expect(() => scoreRepairSeries(bad, [original.referenceRepair]), key).toThrow(
+          `bench task.${key} must be a non-empty string`,
+        );
+        expect(() => scoreCorpus([bad], new Map()), key).toThrow(
+          `bench task.${key} must be a non-empty string`,
+        );
+      }
+    }
+    for (const blank of ['', '   ', '\t\n', '\u2003']) {
+      const bad = { ...original, expectedRuleIds: [blank] } as BenchTask;
+      expect(() => scoreRepair(bad, original.referenceRepair)).toThrow(
+        /expectedRuleIds\[0\] must be a non-empty string/,
+      );
+      expect(() => scoreRepairSeries(bad, [original.referenceRepair])).toThrow(
+        /expectedRuleIds\[0\] must be a non-empty string/,
+      );
+      expect(() => scoreCorpus([bad], new Map())).toThrow(
+        /expectedRuleIds\[0\] must be a non-empty string/,
+      );
+    }
+  });
+
   it('scoring trusts labels: a clean submission vacuously fixes tampered labels (self-test guards corpus integrity)', () => {
     const original: BenchTask = CORPUS[0]!;
     const tampered: BenchTask = { ...original, expectedRuleIds: ['not-a-real-rule'] };
