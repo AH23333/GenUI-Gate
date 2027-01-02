@@ -554,6 +554,15 @@ describe('audit: report totals', () => {
     ).toThrow(/policyMeta must be an object/);
   });
 
+  it('rejects non-plain policyMeta records instead of copying their own fields', () => {
+    const hash = 'a'.repeat(64);
+    const dateMeta = Object.assign(new Date('2027-01-02T00:00:00Z'), { policyHash: hash, ruleCount: 2 });
+    expect(() => audit('{}', { policyMeta: dateMeta } as never)).toThrow(/policyMeta must be a plain object/);
+    class MetaRecord {}
+    const classMeta = Object.assign(new MetaRecord(), { policyHash: hash, ruleCount: 2 });
+    expect(() => audit('{}', { policyMeta: classMeta } as never)).toThrow(/policyMeta must be a plain object/);
+  });
+
   it('rejects non-plain audit options records instead of silently skipping policy evaluation', () => {
     const spec = createSurface('s', [{ id: 'root', component: 'Text', text: 'hi' }]);
     const policy = () => ({

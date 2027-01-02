@@ -651,6 +651,15 @@ function snapshotVerifyOptions(options: VerifyBundleOptions): SnapshotVerifyOpti
       throw new RangeError('verify options.policyMeta must be an object');
     }
     if (metaIsArray) throw new RangeError('verify options.policyMeta must be an object');
+    let metaProto: object | null;
+    try {
+      metaProto = Object.getPrototypeOf(rawMeta);
+    } catch {
+      throw new RangeError('verify options.policyMeta must be an object');
+    }
+    if (metaProto !== Object.prototype && metaProto !== null) {
+      throw new RangeError('verify options.policyMeta must be a plain object');
+    }
     let metaKeys: (string | symbol)[];
     try {
       metaKeys = Reflect.ownKeys(rawMeta);

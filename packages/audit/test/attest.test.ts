@@ -769,6 +769,37 @@ describe('audit attestation bundles', () => {
     }
   });
 
+  it('rejects non-plain verify policyMeta records', () => {
+    const bundle = signRun(runAudit(PASSING_SPEC));
+    const hash = 'a'.repeat(64);
+    const dateMeta = Object.assign(new Date('2027-01-02T00:00:00Z'), { policyHash: hash, ruleCount: 2 });
+    class MetaRecord {}
+    const classMeta = Object.assign(new MetaRecord(), { policyHash: hash, ruleCount: 2 });
+    for (const meta of [dateMeta, classMeta]) {
+      expect(() =>
+        verifyAuditBundle(bundle, {
+          publicKeyPem: pair.publicKeyPem,
+          policyMeta: meta as never,
+        }),
+      ).toThrow(/policyMeta must be a plain object/);
+    }
+    const hostileProto = new Proxy({}, {
+      ownKeys: () => ['policyHash'],
+      getOwnPropertyDescriptor: () => ({
+        value: hash,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      }),
+      getPrototypeOf(): never {
+        throw new Error('proto trap');
+      },
+    });
+    expect(() =>
+      verifyAuditBundle(bundle, { publicKeyPem: pair.publicKeyPem, policyMeta: hostileProto as never }),
+    ).toThrow(/verify options\.policyMeta must be an object/);
+  });
+
   it('rejects wrongly typed verify rawSpec and policy options instead of ignoring them', () => {
     const bundle = signRun(runAudit(PASSING_SPEC));
     for (const badPolicy of [null, 42, 'a11y', {}, []]) {
