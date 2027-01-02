@@ -219,7 +219,10 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
       { ...baseState, resyncRequired: 'no' },
       { ...baseState, applied: 1 },
       { ...baseState, applied: new Date() },
+      { ...baseState, applied: { foo: 1 } },
       { ...baseState, staged: new Map() },
+      { ...baseState, staged: { verdict: 'pass' } },
+      { ...baseState, staged: { verdict: 'bogus', irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } } },
       { ...baseState, denied: new (class HelperState {})() },
       { ...baseState, denied: { reason: 'blocked' } },
       { ...baseState, denied: { reason: 'bogus', message: 'x' } },
@@ -229,6 +232,41 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     for (const badState of badStates) {
       expect(() => new LoopBridge(makeLoopWithState(badState))).toThrow(RangeError);
     }
+    let proposalReads = 0;
+    const appliedAccessor = { foo: 1 } as Record<string, unknown>;
+    Object.defineProperty(appliedAccessor, 'irPrime', {
+      enumerable: true,
+      get() {
+        proposalReads += 1;
+        return { id: 'r', type: 'Text', props: {}, slots: {} };
+      },
+    });
+    expect(() =>
+      new LoopBridge(makeLoopWithState({ ...baseState, applied: appliedAccessor })),
+    ).toThrow(/applied\.irPrime must be an own data property/);
+    const stagedAccessor = {
+      irPrime: { id: 'r', type: 'Text', props: {}, slots: {} },
+    } as Record<string, unknown>;
+    Object.defineProperty(stagedAccessor, 'verdict', {
+      enumerable: true,
+      get() {
+        proposalReads += 1;
+        return 'pass';
+      },
+    });
+    expect(() =>
+      new LoopBridge(makeLoopWithState({ ...baseState, staged: stagedAccessor })),
+    ).toThrow(/staged\.verdict must be an own data property/);
+    expect(proposalReads).toBe(0);
+    const proposalBridge = new LoopBridge(
+      makeLoopWithState({
+        ...baseState,
+        applied: { irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } },
+        staged: { verdict: 'transform', irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } },
+      }),
+    );
+    expect(proposalBridge.getSnapshot().applied).not.toBeNull();
+    expect(proposalBridge.getSnapshot().staged?.verdict).toBe('transform');
     const okBridge = new LoopBridge(makeLoopWithState(baseState));
     expect(okBridge.getSnapshot().zone).toBe('main');
     const controlSurfaceBridge = new LoopBridge(makeLoopWithState({ ...baseState, surfaceId: '\r' }));

@@ -124,6 +124,7 @@ function isPlainObjectOrNull(value: unknown): boolean {
 
 const DENIED_KEYS = ['reason', 'message'] as const;
 const DENIED_REASONS = ['blocked', 'user-lock', 'gate-error'] as const;
+const STAGED_VERDICTS = ['pass', 'transform', 'requireApproval', 'block'] as const;
 
 function readDeniedField(denied: object, key: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
@@ -163,6 +164,36 @@ function snapshotDenied(raw: unknown): ClosedLoopState['denied'] {
     throw new RangeError('loop state.denied.message must be a string');
   }
   return Object.freeze({ reason, message }) as ClosedLoopState['denied'];
+}
+
+function readProposalField(record: object, key: string, label: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(record, key);
+  } catch {
+    throw new RangeError(`loop state.${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`loop state.${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function validateApplied(raw: unknown): ClosedLoopState['applied'] {
+  if (!isPlainObjectOrNull(raw)) throw new RangeError('loop state.applied must be a plain object or null');
+  if (raw !== null) readProposalField(raw as object, 'irPrime', 'applied');
+  return raw as ClosedLoopState['applied'];
+}
+
+function validateStaged(raw: unknown): ClosedLoopState['staged'] {
+  if (!isPlainObjectOrNull(raw)) throw new RangeError('loop state.staged must be a plain object or null');
+  if (raw === null) return null;
+  const verdict = readProposalField(raw as object, 'verdict', 'staged');
+  if (typeof verdict !== 'string' || !(STAGED_VERDICTS as readonly string[]).includes(verdict)) {
+    throw new RangeError('loop state.staged.verdict must be a valid VerdictAction');
+  }
+  readProposalField(raw as object, 'irPrime', 'staged');
+  return raw as ClosedLoopState['staged'];
 }
 
 function snapshotLoopState(raw: unknown): ClosedLoopState {
@@ -214,6 +245,8 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
   }
   if (!isPlainObjectOrNull(applied)) throw new RangeError('loop state.applied must be a plain object or null');
   if (!isPlainObjectOrNull(staged)) throw new RangeError('loop state.staged must be a plain object or null');
+  const safeApplied = validateApplied(applied);
+  const safeStaged = validateStaged(staged);
   const safeDenied = snapshotDenied(denied);
   if (typeof locked !== 'boolean') throw new RangeError('loop state.locked must be a boolean');
   if (typeof queueFrames !== 'number' || !Number.isSafeInteger(queueFrames) || queueFrames < 0) {
@@ -223,8 +256,8 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
   return {
     zone,
     surfaceId,
-    applied: applied as ClosedLoopState['applied'],
-    staged: staged as ClosedLoopState['staged'],
+    applied: safeApplied,
+    staged: safeStaged,
     denied: safeDenied,
     locked,
     queueFrames,
