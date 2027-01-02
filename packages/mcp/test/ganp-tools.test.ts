@@ -149,7 +149,18 @@ describe('GANP hello (genui_hello)', () => {
   });
 
   it('rejects a missing, empty, or non-string protocolVersions array with -32602', () => {
-    for (const bad of [undefined, [], ['0.1', 1], [''], '0.1']) {
+    for (const bad of [
+      undefined,
+      [],
+      ['0.1', 1],
+      [''],
+      ['   '],
+      ['\t\n'],
+      ['\u00a0'],
+      ['0.1', '   '],
+      ['   ', '0.1'],
+      '0.1',
+    ]) {
       const res = callToolError(HELLO_TOOL_NAME, { protocolVersions: bad });
       expect(res.error.code).toBe(-32602);
       expect(res.error.data).toEqual({ ganpCode: 'invalid-params' });

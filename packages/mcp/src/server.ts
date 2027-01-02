@@ -325,7 +325,7 @@ function snapshotStringArray(value: unknown): string[] | null {
       descriptor === undefined ||
       !('value' in descriptor) ||
       typeof descriptor.value !== 'string' ||
-      descriptor.value === ''
+      descriptor.value.trim() === ''
     ) {
       return null;
     }
