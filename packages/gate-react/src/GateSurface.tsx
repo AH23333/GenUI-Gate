@@ -214,7 +214,13 @@ function snapshotSurfaceController(controller: unknown): SurfaceController {
   const confirm = lookupControllerMethod(controller, 'confirm');
   const abortPreview = lookupControllerMethod(controller, 'abortPreview');
   const snapshot: SurfaceController = {
-    subscribe: (listener: () => void) => subscribe.call(controller, listener) as () => void,
+    subscribe: (listener: () => void) => {
+      const cleanup = subscribe.call(controller, listener);
+      if (typeof cleanup !== 'function') {
+        throw new RangeError('gate-surface: controller.subscribe must return an unsubscribe function');
+      }
+      return cleanup as () => void;
+    },
     getSnapshot: () => getSnapshot.call(controller) as ReturnType<SurfaceController['getSnapshot']>,
     confirm: () => confirm.call(controller) as ReturnType<SurfaceController['confirm']>,
     abortPreview: () => abortPreview.call(controller) as ReturnType<SurfaceController['abortPreview']>,

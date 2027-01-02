@@ -307,6 +307,18 @@ describe('DemoApp descriptor boundaries', () => {
       expect(() => render(<DemoApp bridge={makeBridge({ state: hostileState })} />)).toThrow(RangeError);
       expect(() => render(<DemoApp bridge={makeBridge({ state: null })} />)).toThrow(RangeError);
       expect(() => render(<DemoApp bridge={makeBridge({ state: { ...baseState, locked: 'no' } })} />)).toThrow(RangeError);
+      let badSubscribeError: unknown;
+      try {
+        render(<DemoApp bridge={makeBridge({ loop, subscribe: () => undefined })} />);
+      } catch (error) {
+        badSubscribeError = error;
+      }
+      expect(badSubscribeError).toBeInstanceOf(AggregateError);
+      expect(
+        (badSubscribeError as AggregateError).errors.map((error) =>
+          error instanceof Error ? error.message : String(error),
+        ),
+      ).toContain('demo-app: bridge.subscribe must return an unsubscribe function');
 
       const loopWithMetricsGetter: Record<string, unknown> = {};
       Object.defineProperty(loopWithMetricsGetter, 'metrics', {

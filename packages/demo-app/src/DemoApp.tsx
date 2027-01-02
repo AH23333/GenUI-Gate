@@ -84,7 +84,13 @@ function snapshotDemoBridge(bridge: unknown): SafeDemoBridge {
   const unlock = lookupDataMethod(bridge, 'unlock', 'bridge');
   const revert = lookupDataMethod(bridge, 'revert', 'bridge');
   const snapshot: SafeDemoBridge = {
-    subscribe: (listener: () => void) => subscribe.call(bridge, listener) as () => void,
+    subscribe: (listener: () => void) => {
+      const cleanup = subscribe.call(bridge, listener);
+      if (typeof cleanup !== 'function') {
+        throw new RangeError('demo-app: bridge.subscribe must return an unsubscribe function');
+      }
+      return cleanup as () => void;
+    },
     getSnapshot: () => getSnapshot.call(bridge) as SurfaceState,
     confirm: () => confirm.call(bridge) as ReturnType<SurfaceController['confirm']>,
     abortPreview: () => abortPreview.call(bridge) as ReturnType<SurfaceController['abortPreview']>,

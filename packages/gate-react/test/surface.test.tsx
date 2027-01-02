@@ -668,6 +668,35 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     }
   });
 
+  it('rejects controllers whose subscribe does not return an unsubscribe function', () => {
+    const catalog = makeCatalog(vi.fn());
+    const state = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const cleanup of [undefined, 42, null, {}]) {
+        const bridge = {
+          subscribe: () => cleanup,
+          getSnapshot: () => state,
+          confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+          abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+        } as unknown as SurfaceController;
+        expect(() => render(<GateSurface controller={bridge} catalog={catalog} />)).toThrow(
+          'gate-surface: controller.subscribe must return an unsubscribe function',
+        );
+      }
+    } finally {
+      suppressed.mockRestore();
+    }
+  });
+
   it('rejects whitespace-only and reserved snapshot zones', () => {
     const catalog = makeCatalog(vi.fn());
     const makeBridge = (zone: string): SurfaceController => ({
