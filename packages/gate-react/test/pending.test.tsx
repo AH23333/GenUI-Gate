@@ -209,6 +209,91 @@ describe('pending 渲染态（v2 §5.2）', () => {
     }
   });
 
+  it('swallows non-mouse lifecycle, animation, transition, scrollend and pointer-capture events', () => {
+    const spies = {
+      animationStart: vi.fn(),
+      animationEnd: vi.fn(),
+      animationIteration: vi.fn(),
+      transitionRun: vi.fn(),
+      transitionStart: vi.fn(),
+      transitionEnd: vi.fn(),
+      transitionCancel: vi.fn(),
+      scrollEnd: vi.fn(),
+      gotPointerCapture: vi.fn(),
+      lostPointerCapture: vi.fn(),
+      dragExit: vi.fn(),
+      toggle: vi.fn(),
+      beforeToggle: vi.fn(),
+    };
+    render(
+      <PendingBoundary>
+        <div
+          data-testid="pending-child"
+          tabIndex={0}
+          onAnimationStart={spies.animationStart}
+          onAnimationEnd={spies.animationEnd}
+          onAnimationIteration={spies.animationIteration}
+          onTransitionRun={spies.transitionRun}
+          onTransitionStart={spies.transitionStart}
+          onTransitionEnd={spies.transitionEnd}
+          onTransitionCancel={spies.transitionCancel}
+          onScrollEnd={spies.scrollEnd}
+          onGotPointerCapture={spies.gotPointerCapture}
+          onLostPointerCapture={spies.lostPointerCapture}
+          onDragExit={spies.dragExit}
+          onToggle={spies.toggle}
+          onBeforeToggle={spies.beforeToggle}
+        >
+          child
+        </div>
+      </PendingBoundary>,
+    );
+    const child = screen.getByTestId('pending-child');
+    const cases: Array<[string, EventInit]> = [
+      ['animationstart', { bubbles: true, cancelable: true }],
+      ['animationend', { bubbles: true, cancelable: true }],
+      ['animationiteration', { bubbles: true, cancelable: true }],
+      ['transitionrun', { bubbles: true, cancelable: true }],
+      ['transitionstart', { bubbles: true, cancelable: true }],
+      ['transitionend', { bubbles: true, cancelable: true }],
+      ['transitioncancel', { bubbles: true, cancelable: true }],
+      ['scrollend', { bubbles: true, cancelable: true }],
+      ['gotpointercapture', { bubbles: true, cancelable: true }],
+      ['lostpointercapture', { bubbles: true, cancelable: true }],
+      ['dragexit', { bubbles: true, cancelable: true }],
+      ['toggle', { bubbles: false, cancelable: true }],
+      ['beforetoggle', { bubbles: false, cancelable: true }],
+    ];
+    for (const [type, init] of cases) {
+      const event = new Event(type, init);
+      fireEvent(child, event);
+      expect(event.defaultPrevented, type).toBe(true);
+    }
+    for (const [name, spy] of Object.entries(spies)) {
+      expect(spy, name).not.toHaveBeenCalled();
+    }
+  });
+
+  it('swallows dialog close/cancel events from the pending subtree', () => {
+    const closeSpy = vi.fn();
+    const cancelSpy = vi.fn();
+    render(
+      <PendingBoundary>
+        <dialog data-testid="pending-dialog" onClose={closeSpy} onCancel={cancelSpy}>
+          content
+        </dialog>
+      </PendingBoundary>,
+    );
+    const dialog = screen.getByTestId('pending-dialog');
+    for (const type of ['close', 'cancel']) {
+      const event = new Event(type, { bubbles: false, cancelable: true });
+      fireEvent(dialog, event);
+      expect(event.defaultPrevented, type).toBe(true);
+    }
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(cancelSpy).not.toHaveBeenCalled();
+  });
+
   it('capture swallow cancels native default actions inside the pending subtree', () => {
     const onChange = vi.fn();
     render(

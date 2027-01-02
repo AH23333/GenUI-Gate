@@ -13,6 +13,16 @@ function swallow(event: SyntheticEvent): void {
   event.stopPropagation();
 }
 
+// React 19 dispatches toggle/beforetoggle directly on the target and does not
+// expose capture prop types yet; keep the same capture guard via a typed spread.
+const toggleCaptureProps = {
+  onToggleCapture: (event: SyntheticEvent): void => swallow(event),
+  onBeforeToggleCapture: (event: SyntheticEvent): void => swallow(event),
+  onCloseCapture: (event: SyntheticEvent): void => swallow(event),
+  onCancelCapture: (event: SyntheticEvent): void => swallow(event),
+  onResizeCapture: (event: SyntheticEvent): void => swallow(event),
+};
+
 /**
  * pending 帧强制 inert 容器（v2 §5.2 修订机制）：
  *
@@ -116,6 +126,7 @@ export function PendingBoundary(rawProps: PendingBoundaryProps): ReactElement {
     <div
       ref={containerRef}
       data-genui-pending=""
+      {...toggleCaptureProps}
       inert={true}
       style={{ pointerEvents: 'none' }}
       onClickCapture={swallow}
@@ -132,9 +143,43 @@ export function PendingBoundary(rawProps: PendingBoundaryProps): ReactElement {
       onPointerOverCapture={swallow}
       onPointerOutCapture={swallow}
       onPointerCancelCapture={swallow}
+      onGotPointerCaptureCapture={swallow}
+      onLostPointerCaptureCapture={swallow}
       onContextMenuCapture={swallow}
       onWheelCapture={swallow}
       onScrollCapture={swallow}
+      onScrollEndCapture={swallow}
+      onAnimationStartCapture={swallow}
+      onAnimationEndCapture={swallow}
+      onAnimationIterationCapture={swallow}
+      onTransitionCancelCapture={swallow}
+      onTransitionEndCapture={swallow}
+      onTransitionRunCapture={swallow}
+      onTransitionStartCapture={swallow}
+      onLoadCapture={swallow}
+      onErrorCapture={swallow}
+      onAbortCapture={swallow}
+      onCanPlayCapture={swallow}
+      onCanPlayThroughCapture={swallow}
+      onDurationChangeCapture={swallow}
+      onEmptiedCapture={swallow}
+      onEncryptedCapture={swallow}
+      onEndedCapture={swallow}
+      onLoadedDataCapture={swallow}
+      onLoadedMetadataCapture={swallow}
+      onLoadStartCapture={swallow}
+      onPauseCapture={swallow}
+      onPlayCapture={swallow}
+      onPlayingCapture={swallow}
+      onProgressCapture={swallow}
+      onRateChangeCapture={swallow}
+      onSeekedCapture={swallow}
+      onSeekingCapture={swallow}
+      onStalledCapture={swallow}
+      onSuspendCapture={swallow}
+      onTimeUpdateCapture={swallow}
+      onVolumeChangeCapture={swallow}
+      onWaitingCapture={swallow}
       onTouchStartCapture={swallow}
       onTouchEndCapture={swallow}
       onTouchMoveCapture={swallow}
@@ -143,12 +188,14 @@ export function PendingBoundary(rawProps: PendingBoundaryProps): ReactElement {
       onDragCapture={swallow}
       onDragEndCapture={swallow}
       onDragEnterCapture={swallow}
+      onDragExitCapture={swallow}
       onDragLeaveCapture={swallow}
       onDragOverCapture={swallow}
       onDropCapture={swallow}
       onKeyDownCapture={swallow}
       onKeyUpCapture={swallow}
       onKeyPressCapture={swallow}
+      onBeforeInputCapture={swallow}
       onInputCapture={swallow}
       onChangeCapture={swallow}
       onSubmitCapture={swallow}
