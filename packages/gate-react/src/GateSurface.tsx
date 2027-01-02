@@ -151,6 +151,9 @@ function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {
   if (pendingBadge !== undefined && typeof pendingBadge !== 'string') {
     throw new RangeError('gate-surface: props.pendingBadge must be an own data string');
   }
+  if (pendingBadge !== undefined && pendingBadge.trim() === '') {
+    throw new RangeError('gate-surface: props.pendingBadge must be a non-empty string when provided');
+  }
   if (onSkip !== undefined && typeof onSkip !== 'function') {
     throw new RangeError('gate-surface: props.onSkip must be a function when provided');
   }

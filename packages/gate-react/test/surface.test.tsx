@@ -601,6 +601,10 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
       { fallback: { $$typeof: Symbol('bogus') } },
       { confirmBar: { $$typeof: Symbol.for('react.element'), type: 'span', props: {} } },
       { pendingBadge: 123 },
+      { pendingBadge: '   ' },
+      { pendingBadge: '\t\n' },
+      { pendingBadge: '\u00a0' },
+      { pendingBadge: '\u2003' },
       { onSkip: 'nope' },
     ];
     const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
