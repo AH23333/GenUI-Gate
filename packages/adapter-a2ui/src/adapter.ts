@@ -977,6 +977,7 @@ export class A2UISession {
           surfaceId: state.surfaceId,
           componentId: id,
         });
+        continue;
       }
       if (seen.has(id)) {
         pendingIssues.push({

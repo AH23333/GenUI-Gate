@@ -407,6 +407,29 @@ describe('A2UISession', () => {
     ]);
   });
 
+  it('drops components missing a string type instead of emitting empty-type IR nodes', () => {
+    const rootMissing = adaptA2UI(
+      '{"version":"1.0","createSurface":{"surfaceId":"s","components":[{"id":"root","text":"hello"}]}}',
+    );
+    expect(rootMissing.surfaces[0]!.ir).toBeNull();
+    expect(rootMissing.surfaces[0]!.componentCount).toBe(0);
+    expect(rootMissing.issues.map((i) => i.code)).toEqual(['missing-component-type', 'missing-root']);
+
+    const childMissing = adaptA2UI(
+      '{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
+        '{"id":"root","component":"Row","children":["bad","good"]},' +
+        '{"id":"bad"},' +
+        '{"id":"good","component":"Text","text":"ok"}]}}',
+    );
+    expect(childMissing.issues.map((i) => i.code)).toEqual([
+      'missing-component-type',
+      'dangling-child-ref',
+    ]);
+    expect(childMissing.surfaces[0]!.componentCount).toBe(2);
+    const children = childMissing.surfaces[0]!.ir!.slots['children']!;
+    expect(children.map((child) => child.id)).toEqual(['good']);
+  });
+
   it('ignores function messages but records versions for known surfaces', () => {
     const session = new A2UISession();
     session.applyAll([
