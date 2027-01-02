@@ -475,11 +475,11 @@ describe('buildTimeline', () => {
   it('flaggedTrace / shadowTrace 计数口径', () => {
     const session = new ProposalSession();
     const trace: GateResult['trace'] = [
-      { ruleId: 'r-hit', severity: 'error', action: 'block', nodePath: '<root>', message: 'hit' },
+      { ruleId: 'r-hit', severity: 'error', action: 'transform', nodePath: '<root>', message: 'hit' },
       { ruleId: 'r-shadow', severity: 'error', action: 'pass', nodePath: '<root>', message: 'shadow', shadowAction: 'block' },
       { ruleId: 'arbitration.user', severity: 'info', action: 'pass', nodePath: '<root>', message: 'arb' },
     ];
-    session.stage(ZONE, mkGate(T1, 'pass', trace));
+    session.stage(ZONE, mkGate(T1, 'transform', trace));
     session.commit(ZONE, { confirmed: true });
     const timeline = buildTimeline(session.getHistory(ZONE));
     expect(timeline.entries[0]!.flaggedTrace).toBe(1);
