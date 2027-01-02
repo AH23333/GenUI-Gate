@@ -297,9 +297,9 @@ function snapshotGateOptions(value: unknown): GateOptions {
         const nestedValue = copied[nestedKey];
         if (
           nestedValue !== undefined &&
-          (typeof nestedValue !== 'number' || !Number.isFinite(nestedValue) || nestedValue < 0)
+          (typeof nestedValue !== 'number' || !Number.isSafeInteger(nestedValue) || nestedValue < 0)
         ) {
-          throw new RangeError(`options.gateOptions.${key}.${nestedKey} must be a finite non-negative number`);
+          throw new RangeError(`options.gateOptions.${key}.${nestedKey} must be a finite non-negative number (safe integer)`);
         }
       }
     }

@@ -574,3 +574,14 @@ describe('gate property tests', () => {
     );
   });
 });
+
+describe('gate option integer validation (KAN-507)', () => {
+  it('rejects fractional and unsafe integer limits and budgets before evaluation', () => {
+    const ir = leaf('root');
+    const badValues = [0.5, 1.5, Number.MAX_SAFE_INTEGER + 1];
+    for (const bad of badValues) {
+      expect(() => gate(ir, { limits: { ...DEFAULT_LIMITS, maxDepth: bad } as Limits })).toThrow(/safe integer/);
+      expect(() => gate(ir, { budget: { maxListLength: bad, maxTextLength: 100 } as Budgets })).toThrow(/safe integer/);
+    }
+  });
+});

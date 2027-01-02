@@ -651,4 +651,13 @@ describe('checkLimits sparse prop array guard', () => {
     expect(checkLimits(root, DEFAULT_LIMITS)).toEqual([]);
     expect(totalOwnKeysCalls).toBe(2);
   });
+
+  it('rejects fractional and unsafe integer limits instead of truncating them (KAN-507)', () => {
+    const ir = leaf('root');
+    for (const bad of [0.5, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      for (const key of ['maxDepth', 'maxNodes', 'maxChildrenPerNode', 'maxPropBytes'] as const) {
+        expect(() => checkLimits(ir, { ...DEFAULT_LIMITS, [key]: bad } as never)).toThrow(/safe integer/);
+      }
+    }
+  });
 });

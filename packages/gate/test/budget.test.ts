@@ -1,6 +1,6 @@
 import type { IRNode, JsonObject, JsonValue } from '@genui/ir';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BUDGETS, checkBudget } from '../src/budget';
+import { DEFAULT_BUDGETS, checkBudget, createBudgetPropVisitor } from '../src/budget';
 import { aggregate, gate, isValidVerdictCombo, projectVerdict } from '../src/gate';
 import { DEFAULT_LIMITS, checkLimits } from '../src/limits';
 import type { Severity, TraceEntry, VerdictAction } from '../src/types';
@@ -690,5 +690,16 @@ describe('checkBudget sparse slot children guard', () => {
     const violations = checkBudget(node('root', { tags: factory(['a']) }, slots), DEFAULT_BUDGETS);
     expect(violations).toEqual([]);
     expect(totalOwnKeysCalls).toBe(2);
+  });
+
+  it('rejects fractional and unsafe integer budgets in checkBudget and the gate visitor (KAN-507)', () => {
+    const ir = node('root', {});
+    for (const bad of [0.5, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      for (const key of ['maxTextLength', 'maxListLength'] as const) {
+        const budgets = { ...DEFAULT_BUDGETS, [key]: bad } as never;
+        expect(() => checkBudget(ir, budgets)).toThrow(/safe integer/);
+        expect(() => createBudgetPropVisitor(budgets, [])).toThrow(/safe integer/);
+      }
+    }
   });
 });

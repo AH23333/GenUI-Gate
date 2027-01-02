@@ -1115,3 +1115,16 @@ describe('性质测试（fast-check）', () => {
     );
   }, 30_000);
 });
+
+describe('ClosedLoop gate option integer validation (KAN-507)', () => {
+  it('rejects fractional and unsafe integer limits/budget values at construction', () => {
+    for (const gateOptions of [
+      { limits: { maxDepth: 1.5 } },
+      { budget: { maxListLength: Number.MAX_SAFE_INTEGER + 1 } },
+    ]) {
+      expect(
+        () => new ClosedLoop({ rules: [], surfaceId: 'x', gateOptions: gateOptions as never }),
+      ).toThrow(/safe integer/);
+    }
+  });
+});

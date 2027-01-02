@@ -270,8 +270,8 @@ export function snapshotLimits(limits: Limits): Limits {
       throw new RangeError(`limits.${key} must be an own data property`);
     }
     const value = read.value;
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-      throw new RangeError(`limits.${key} must be a finite non-negative number`);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`limits.${key} must be a finite non-negative number (safe integer)`);
     }
     copy[key] = value;
   }
