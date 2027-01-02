@@ -179,6 +179,14 @@ describe('schemaShapeErrors / validateCatalog (manifest compile, fail-closed)', 
     expect(() => validateCatalog({ NoSchema: {} as never })).toThrow(/missing propsSchema/);
   });
 
+  it('rejects empty and whitespace-only catalog component ids', () => {
+    for (const componentId of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() =>
+        validateCatalog({ [componentId]: { propsSchema: { type: 'object' } } } as never),
+      ).toThrow(/catalog component id must be a non-empty string/);
+    }
+  });
+
   it('rejects catalog entries carrying unknown own keys, including hidden ones', () => {
     expect(() =>
       validateCatalog({ Text: { propsSchema: { type: 'string' }, descripton: 'typo' } as never }),

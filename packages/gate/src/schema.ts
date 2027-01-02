@@ -329,6 +329,10 @@ export function snapshotCatalog(catalog: Catalog): Catalog {
       errors.push(`catalog has unknown key "${String(componentId)}"`);
       continue;
     }
+    if (componentId.trim() === '') {
+      errors.push('catalog component id must be a non-empty string');
+      continue;
+    }
     const entryRead = readOwnDataField(catalog, componentId);
     if (entryRead.kind !== 'data') {
       errors.push(`component "${componentId}": entry must be an own data property`);
