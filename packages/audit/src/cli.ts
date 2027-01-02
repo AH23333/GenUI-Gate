@@ -618,6 +618,10 @@ function runKeygen(argv: string[], io: CliIo): number {
       io.stderr(`genui-audit keygen: unknown option "${safeText(arg)}"\n\n${KEYGEN_USAGE}`);
       return 1;
     }
+    if (arg.trim() === '') {
+      io.stderr(`genui-audit keygen: directory must be a non-empty path\n\n${KEYGEN_USAGE}`);
+      return 1;
+    }
     if (dirSet) {
       io.stderr(`genui-audit keygen: expected at most one directory\n\n${KEYGEN_USAGE}`);
       return 1;

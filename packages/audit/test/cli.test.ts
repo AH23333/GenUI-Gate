@@ -816,6 +816,16 @@ describe('keygen and verify (CLI core)', () => {
     expect(io.writes[1]!.path).toBe(join('keys', 'genui-verifying.pem'));
   });
 
+  it('keygen rejects empty or whitespace-only directory arguments', () => {
+    for (const dir of ['', '   ', '\t']) {
+      const io = new RecordingIo();
+      expect(runCli(['keygen', dir], io, 'v-test'), JSON.stringify(dir)).toBe(1);
+      expect(io.writes, JSON.stringify(dir)).toHaveLength(0);
+      expect(io.exclusiveWrites, JSON.stringify(dir)).toHaveLength(0);
+      expect(io.err[0], JSON.stringify(dir)).toContain('directory must be a non-empty path');
+    }
+  });
+
   it('keygen removes the signing key when writing the verifying key fails', () => {
     const io = new RecordingIo();
     io.writeImpl = (path) => {
