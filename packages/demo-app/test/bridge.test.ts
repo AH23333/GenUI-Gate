@@ -112,6 +112,9 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
       { ...baseState, queueFrames: Number.NaN },
       { ...baseState, resyncRequired: 'no' },
       { ...baseState, applied: 1 },
+      { ...baseState, applied: new Date() },
+      { ...baseState, staged: new Map() },
+      { ...baseState, denied: new (class HelperState {})() },
     ];
     for (const badState of badStates) {
       expect(() => new LoopBridge(makeLoopWithState(badState))).toThrow(RangeError);

@@ -97,14 +97,23 @@ function readStateField(state: object, key: string): unknown {
   return descriptor.value;
 }
 
-function isNonArrayObjectOrNull(value: unknown): boolean {
+function isPlainObjectOrNull(value: unknown): boolean {
   if (value === null) return true;
   if (typeof value !== 'object') return false;
+  let isArray = false;
   try {
-    return !Array.isArray(value);
+    isArray = Array.isArray(value);
   } catch {
     return false;
   }
+  if (isArray) return false;
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    return false;
+  }
+  return proto === Object.prototype || proto === null;
 }
 
 function snapshotLoopState(raw: unknown): ClosedLoopState {
@@ -142,9 +151,9 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
   if (surfaceId.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(surfaceId)) {
     throw new RangeError('loop state.surfaceId must be a non-empty string');
   }
-  if (!isNonArrayObjectOrNull(applied)) throw new RangeError('loop state.applied must be an object or null');
-  if (!isNonArrayObjectOrNull(staged)) throw new RangeError('loop state.staged must be an object or null');
-  if (!isNonArrayObjectOrNull(denied)) throw new RangeError('loop state.denied must be an object or null');
+  if (!isPlainObjectOrNull(applied)) throw new RangeError('loop state.applied must be a plain object or null');
+  if (!isPlainObjectOrNull(staged)) throw new RangeError('loop state.staged must be a plain object or null');
+  if (!isPlainObjectOrNull(denied)) throw new RangeError('loop state.denied must be a plain object or null');
   if (typeof locked !== 'boolean') throw new RangeError('loop state.locked must be a boolean');
   if (typeof queueFrames !== 'number' || !Number.isSafeInteger(queueFrames) || queueFrames < 0) {
     throw new RangeError('loop state.queueFrames must be a non-negative safe integer');
