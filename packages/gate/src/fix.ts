@@ -454,7 +454,23 @@ function applyAtPath(
   // closure can still reach the caller's original root and mutate it while the
   // recursive fixer runs. Rebuilding from live originals afterwards would leak
   // those unrecorded mutations (or sparse children) into the returned IR.
-  const nodeEntries = snapshotOwnEntries(node);
+  const rawNodeEntries = snapshotOwnEntries(node);
+  if (rawNodeEntries === null) return null;
+  const nodeEntries: OwnEntry[] = [];
+  for (const entry of rawNodeEntries) {
+    if (entry.key === 'slots') {
+      nodeEntries.push(entry);
+      continue;
+    }
+    try {
+      nodeEntries.push({
+        key: entry.key,
+        value: cloneFixerInput(entry.value, { remaining: MAX_FIXER_INPUT_VALUES }, 0, new Set<object>(), true),
+      });
+    } catch {
+      return null;
+    }
+  }
   const slotsEntries = snapshotOwnEntries(slots);
   if (nodeEntries === null || slotsEntries === null) return null;
   const slotRead = readOwnField(slots, seg.slot);

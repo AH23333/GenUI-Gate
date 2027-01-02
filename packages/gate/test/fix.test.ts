@@ -1366,6 +1366,24 @@ describe('KAN-501 applyAtPath snapshots ancestors before fixer recursion', () =>
     expect(result.ir.slots['content']![0]!.props['label']).toBe('auto');
   });
 
+  it('ignores in-place mutations of ancestor props during fixer recursion', () => {
+    const target = makeNode('t9', 'Text', { text: 'x' }, {});
+    const rootNode = makeNode('r9', 'Row', { title: 'menu' }, { content: [target] });
+    const result = applyFixes(
+      rootNode,
+      [request({ nodePath: '<root>/slots.content[0]', fixer: 'mutate' })],
+      {
+        mutate: (node) => {
+          (rootNode.props as Record<string, unknown>)['title'] = 'mutated-ancestor';
+          return { node: { ...node, props: { ...node.props, label: 'auto' } }, before: null, after: 'auto' };
+        },
+      },
+    );
+    expect(result.applied).toBe(1);
+    expect(result.ir.props['title']).toBe('menu');
+    expect(rootNode.props['title']).toBe('mutated-ancestor');
+  });
+
   it('snapshots sibling slot arrays before fixer recursion', () => {
     const withOther = makeNode('r2', 'Row', { title: 'menu' }, {
       content: [makeNode('t1', 'Text', { text: 'x' }, {})],
