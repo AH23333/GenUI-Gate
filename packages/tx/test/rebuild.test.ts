@@ -1732,13 +1732,36 @@ describe('KAN-500 revert cancelledInflight validation', () => {
   });
   it('rejects unsafe integer cancelledInflight on both revert branches', () => {
     expect(() => TxSession.rebuild(ledgerWithRevert({ cancelledInflight: 1e20 }), res))
-      .toThrow(/revert\).*cancelledInflight/);
+      .toThrow(/cancelledInflight/);
     expect(() => TxSession.rebuild(ledgerWithFailure(1e20), res))
-      .toThrow(/revert-failed\).*cancelledInflight/);
+      .toThrow(/cancelledInflight/);
   });
   it('accepts positive safe cancelledInflight counts omitted or present', () => {
     expect(TxSession.rebuild(ledgerWithRevert({}), res).report.liveUnits).toBe(1);
     expect(TxSession.rebuild(ledgerWithRevert({ cancelledInflight: 2 }), res).report.liveUnits).toBe(1);
     expect(TxSession.rebuild(ledgerWithFailure(2), res).report.liveUnits).toBe(1);
+  });
+});
+
+describe('KAN-502 rebuild integer fields reject unsafe integers', () => {
+  const res: ActionResolver = (kind) => ({ kind, describe: {}, apply: async () => ({}), rollback: async () => {} });
+  it('rejects unsafe stage-denied batch locked actionCount', () => {
+    const l = new TxLedger();
+    l.append('lock', {});
+    l.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'batch', actionCount: 1e20 });
+    expect(() => TxSession.rebuild(l, res)).toThrow(/actionCount.*expected an integer/);
+  });
+  it('rejects unsafe stage-denied batch validation failedActionIndex', () => {
+    const l = new TxLedger();
+    l.append('stage-denied', {
+      txId: 't1', reason: 'validation', unitType: 'batch', failedActionIndex: 1e20, actionKind: 'b0', error: 'bad',
+    });
+    expect(() => TxSession.rebuild(l, res)).toThrow(/failedActionIndex.*expected an integer/);
+  });
+  it('still accepts safe integer counts', () => {
+    const l = new TxLedger();
+    l.append('lock', {});
+    l.append('stage-denied', { txId: 't1', reason: 'locked', unitType: 'batch', actionCount: 3 });
+    expect(TxSession.rebuild(l, res).report.locked).toBe(true);
   });
 });

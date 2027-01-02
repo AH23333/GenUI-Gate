@@ -157,7 +157,7 @@ function requireString(payload: Record<string, JsonValue>, key: string, seq: num
 
 function requireInt(payload: Record<string, JsonValue>, key: string, seq: number): number {
   const value = payload[key];
-  if (typeof value !== 'number' || !Number.isInteger(value)) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
     throw new RangeError(`ledger entry ${seq} (${key}): expected an integer`);
   }
   return value;
