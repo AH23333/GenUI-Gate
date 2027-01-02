@@ -39,9 +39,5 @@ export function errorMessage(error: unknown): string {
   } catch {
     return 'unknown error';
   }
-  try {
-    return String(error);
-  } catch {
-    return 'unknown error';
-  }
+  return 'unknown error';
 }
