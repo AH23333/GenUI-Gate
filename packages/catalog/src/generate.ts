@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   EnumDeclaration,
@@ -441,6 +441,14 @@ function createProject(options: GenerateOptions): Project {
     if (!existsSync(tsconfig)) {
       throw new CatalogGenerateError(`tsconfig not found: ${tsconfig}`);
     }
+    try {
+      if (!statSync(tsconfig).isFile()) {
+        throw new CatalogGenerateError(`tsconfig is not a file: ${tsconfig}`);
+      }
+    } catch (error) {
+      if (error instanceof CatalogGenerateError) throw error;
+      throw new CatalogGenerateError(`cannot inspect tsconfig: ${tsconfig}`);
+    }
     return new Project({ tsConfigFilePath: tsconfig });
   }
   return new Project({
@@ -459,6 +467,14 @@ function loadEntryFile(project: Project, options: GenerateOptions): SourceFile {
   const absolute = resolve(options.entryPath);
   if (!existsSync(absolute)) {
     throw new CatalogGenerateError(`entry file not found: ${absolute}`);
+  }
+  try {
+    if (!statSync(absolute).isFile()) {
+      throw new CatalogGenerateError(`entry path is not a file: ${absolute}`);
+    }
+  } catch (error) {
+    if (error instanceof CatalogGenerateError) throw error;
+    throw new CatalogGenerateError(`cannot inspect entry path: ${absolute}`);
   }
   const existing = project.getSourceFile(absolute);
   if (existing !== undefined) return existing;

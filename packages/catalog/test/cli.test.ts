@@ -265,6 +265,15 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('reports a directory entry path as a clean CLI error instead of throwing EISDIR', () => {
+    const dir = makeTempDir();
+    const { io, captured } = makeIo();
+    expect(runCatalogCli([dir], io, '0.1.0')).toBe(1);
+    expect(captured.stderrText).toContain('entry path is not a file');
+    expect(captured.stdoutText).toBe('');
+    expect(captured.written.size).toBe(0);
+  });
+
   it('rejects duplicate value flags instead of silently using the last one', () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');

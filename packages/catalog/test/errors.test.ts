@@ -37,6 +37,23 @@ describe('catalog generation errors', () => {
     expect(() => generateCatalog({ entryPath: 'does/not/exist.ts' })).toThrowError(/entry file not found/);
   });
 
+  it('rejects directory entry and tsconfig paths as catalog errors instead of raw EISDIR failures', () => {
+    expect(() => generateCatalog({ entryPath: '.' })).toThrowError(CatalogGenerateError);
+    expect(() => generateCatalog({ entryPath: '.' })).toThrowError(/entry path is not a file/);
+    expect(() =>
+      generateCatalog({
+        source: 'export type GenuiCatalogProps = {};',
+        tsconfigPath: '.',
+      }),
+    ).toThrowError(CatalogGenerateError);
+    expect(() =>
+      generateCatalog({
+        source: 'export type GenuiCatalogProps = {};',
+        tsconfigPath: '.',
+      }),
+    ).toThrowError(/tsconfig is not a file/);
+  });
+
   it('reads generate options via own data descriptors without running getters', () => {
     let reads = 0;
     const options: Record<string, unknown> = {
