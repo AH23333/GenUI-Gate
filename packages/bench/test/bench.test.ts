@@ -467,6 +467,24 @@ describe('corpus task model', () => {
     ).toThrow(/unknown key "expectedRuleId"/);
   });
 
+  it('rejects non-plain bench task records (KAN-534)', () => {
+    const original = CORPUS[0]!;
+    const rounds = new Map([[original.id, [original.referenceRepair]]]);
+    const dateTask = Object.assign(new Date(), { ...original });
+    const inheritedTask = Object.assign(Object.create({ marker: true }) as object, { ...original });
+    for (const task of [dateTask, inheritedTask]) {
+      expect(() => scoreRepair(task as unknown as BenchTask, original.referenceRepair)).toThrow(
+        /bench task must be a plain object/,
+      );
+      expect(() => scoreRepairSeries(task as unknown as BenchTask, [original.referenceRepair])).toThrow(
+        /bench task must be a plain object/,
+      );
+      expect(() => scoreCorpus([task as unknown as BenchTask], rounds)).toThrow(
+        /bench task must be a plain object/,
+      );
+    }
+  });
+
   it('scoreRepair and scoreRepairSeries reject duplicate expectedRuleIds', () => {
     const original = CORPUS[0]!;
     const ruleId = original.expectedRuleIds[0]!;

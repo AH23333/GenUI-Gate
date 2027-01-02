@@ -248,6 +248,15 @@ function assertKnownTaskKeys(task: unknown): void {
     throw new RangeError('bench task must be an object');
   }
   if (isArray) throw new RangeError('bench task must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(task);
+  } catch {
+    throw new RangeError('bench task must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('bench task must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(task);
