@@ -164,6 +164,130 @@ function assertProposalKnownKeys(
   }
 }
 
+const COMMIT_RESULT_KEYS = ['status', 'proposal', 'supersededId'] as const;
+const ABORT_RESULT_KEYS = ['status', 'abortedId'] as const;
+const REVERT_RESULT_KEYS = ['status', 'snapshot', 'revertedProposalId', 'cancelledInflight'] as const;
+
+function readResultField(record: object, key: string, label: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(record, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function assertResultRecord(raw: unknown, label: string): Record<string, unknown> {
+  if (raw === null || !isPlainObjectOrNull(raw)) {
+    throw new RangeError(`${label} must be a plain object`);
+  }
+  return raw as Record<string, unknown>;
+}
+
+function assertResultKnownKeys(
+  record: object,
+  allowed: readonly string[],
+  label: string,
+): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`${label} keys must be readable`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
+    }
+  }
+}
+
+function assertNullableId(field: unknown, key: string, label: string): void {
+  if (field !== null && (typeof field !== 'string' || field.trim() === '')) {
+    throw new RangeError(`${label}.${key} must be a non-empty string or null`);
+  }
+}
+
+function assertCommittedProposalRecord(raw: unknown, label: string): void {
+  const record = assertResultRecord(raw, label);
+  readResultField(record, 'irPrime', label);
+  assertResultKnownKeys(record, COMMITTED_PROPOSAL_KEYS, label);
+}
+
+function validateCommitResult(raw: unknown): CommitResult {
+  const label = 'loop confirm result';
+  const record = assertResultRecord(raw, label);
+  assertResultKnownKeys(record, COMMIT_RESULT_KEYS, label);
+  const status = readResultField(record, 'status', label);
+  if (status !== 'committed' && status !== 'no-staged' && status !== 'confirmation-required') {
+    throw new RangeError(`${label}.status must be committed, no-staged, or confirmation-required`);
+  }
+  const proposal = readResultField(record, 'proposal', label);
+  const supersededId = readResultField(record, 'supersededId', label);
+  assertNullableId(supersededId, 'supersededId', label);
+  if (status === 'committed') {
+    if (proposal === null) {
+      throw new RangeError(`${label}.proposal must be a committed proposal when status is committed`);
+    }
+    assertCommittedProposalRecord(proposal, `${label}.proposal`);
+  } else if (proposal !== null) {
+    throw new RangeError(`${label}.proposal must be null unless status is committed`);
+  }
+  return raw as CommitResult;
+}
+
+function validateAbortResult(raw: unknown): AbortResult {
+  const label = 'loop abort result';
+  const record = assertResultRecord(raw, label);
+  assertResultKnownKeys(record, ABORT_RESULT_KEYS, label);
+  const status = readResultField(record, 'status', label);
+  if (status !== 'aborted' && status !== 'no-staged') {
+    throw new RangeError(`${label}.status must be aborted or no-staged`);
+  }
+  const abortedId = readResultField(record, 'abortedId', label);
+  assertNullableId(abortedId, 'abortedId', label);
+  if (status === 'aborted' && abortedId === null) {
+    throw new RangeError(`${label}.abortedId must be a non-empty string when status is aborted`);
+  }
+  if (status === 'no-staged' && abortedId !== null) {
+    throw new RangeError(`${label}.abortedId must be null when status is no-staged`);
+  }
+  return raw as AbortResult;
+}
+
+function validateRevertResult(raw: unknown): RevertResult {
+  const label = 'loop revert result';
+  const record = assertResultRecord(raw, label);
+  assertResultKnownKeys(record, REVERT_RESULT_KEYS, label);
+  const status = readResultField(record, 'status', label);
+  if (status !== 'reverted' && status !== 'no-snapshot' && status !== 'snapshot-corrupted') {
+    throw new RangeError(`${label}.status must be reverted, no-snapshot, or snapshot-corrupted`);
+  }
+  const snapshot = readResultField(record, 'snapshot', label);
+  const revertedProposalId = readResultField(record, 'revertedProposalId', label);
+  const cancelledInflight = readResultField(record, 'cancelledInflight', label);
+  assertNullableId(revertedProposalId, 'revertedProposalId', label);
+  if (typeof cancelledInflight !== 'number' || !Number.isSafeInteger(cancelledInflight) || cancelledInflight < 0) {
+    throw new RangeError(`${label}.cancelledInflight must be a non-negative safe integer`);
+  }
+  if (status === 'reverted') {
+    if (snapshot === null) {
+      throw new RangeError(`${label}.snapshot must be a committed proposal when status is reverted`);
+    }
+    assertCommittedProposalRecord(snapshot, `${label}.snapshot`);
+    if (revertedProposalId === null) {
+      throw new RangeError(`${label}.revertedProposalId must be a non-empty string when status is reverted`);
+    }
+  } else if (snapshot !== null || revertedProposalId !== null) {
+    throw new RangeError(`${label}.snapshot and revertedProposalId must be null unless status is reverted`);
+  }
+  return raw as RevertResult;
+}
+
 function readDeniedField(denied: object, key: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
   try {
@@ -356,15 +480,15 @@ export class LoopBridge implements SurfaceController {
   }
 
   confirm(): CommitResult {
-    return this.runWithSync(() => this.ops.confirm());
+    return this.runWithSync(() => validateCommitResult(this.ops.confirm()));
   }
 
   abortPreview(): AbortResult {
-    return this.runWithSync(() => this.ops.discard());
+    return this.runWithSync(() => validateAbortResult(this.ops.discard()));
   }
 
   revert(steps = 1): RevertResult {
-    return this.runWithSync(() => this.ops.revert(steps));
+    return this.runWithSync(() => validateRevertResult(this.ops.revert(steps)));
   }
 
   lock(): void {

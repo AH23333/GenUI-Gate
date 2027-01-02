@@ -371,6 +371,69 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     }
   });
 
+  it('rejects malformed commit/abort/revert results instead of passing them through (KAN-659)', () => {
+    const validState = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const baseLoop = {
+      propose: () => validState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      discard: () => ({ status: 'no-staged', abortedId: null }),
+      state: () => validState,
+      revert: () => ({
+        status: 'no-snapshot',
+        snapshot: null,
+        revertedProposalId: null,
+        cancelledInflight: 0,
+      }),
+      lock: () => undefined,
+      unlock: () => undefined,
+    };
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ['unknown confirm status', { confirm: () => ({ status: 'bogus', proposal: null, supersededId: null }) }, 'confirm'],
+      [
+        'committed without proposal',
+        { confirm: () => ({ status: 'committed', proposal: null, supersededId: null }) },
+        'confirm',
+      ],
+      ['confirm extra key', { confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null, extra: true }) }, 'confirm'],
+      ['abort missing abortedId', { discard: () => ({ status: 'aborted' }) }, 'abortPreview'],
+      ['abort inconsistent id', { discard: () => ({ status: 'no-staged', abortedId: 'p1' }) }, 'abortPreview'],
+      [
+        'revert reverted without snapshot',
+        { revert: () => ({ status: 'reverted', snapshot: null, revertedProposalId: null, cancelledInflight: 0 }) },
+        'revert',
+      ],
+      [
+        'revert bad cancelledInflight',
+        {
+          revert: () => ({
+            status: 'no-snapshot',
+            snapshot: null,
+            revertedProposalId: null,
+            cancelledInflight: -1,
+          }),
+        },
+        'revert',
+      ],
+    ];
+    for (const [label, overrides, method] of cases) {
+      const loop = { ...baseLoop, ...overrides } as unknown as ClosedLoop;
+      const bridge = new LoopBridge(loop);
+      expect(
+        () => (bridge as unknown as Record<string, () => unknown>)[method]!(),
+        label,
+      ).toThrow(RangeError);
+    }
+  });
+
   it('无变化不通知：unlock 未锁 / revert 无快照均零 notify', () => {
     const bridge = new LoopBridge(makeLoop());
     const listener = vi.fn();
