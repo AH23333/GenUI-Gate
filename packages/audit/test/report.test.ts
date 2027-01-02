@@ -756,3 +756,15 @@ describe('KAN-493 report surface IR/node/component invariants', () => {
     expect(() => renderJson(r)).toThrow(/componentCount must be at least 1/);
   });
 });
+
+describe('KAN-494 report adapter issue code uniqueness', () => {
+  it('rejects duplicate adapter issue groups for the same code', () => {
+    const r = passingReport();
+    r.adapterIssueCount = 2;
+    r.adapterIssues = [
+      { code: 'invalid-message-payload', count: 1, samples: [] },
+      { code: 'invalid-message-payload', count: 1, samples: [] },
+    ];
+    expect(() => renderJson(r)).toThrow(/duplicate code/);
+  });
+});

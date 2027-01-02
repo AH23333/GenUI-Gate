@@ -517,6 +517,13 @@ export function snapshotAuditReport(report: AuditReport): AuditReport {
   const adapterIssues = arrayField(report, 'adapterIssues', label).map((group, index) =>
     snapshotIssueGroup(group, `audit report.adapterIssues[${index}]`),
   );
+  const seenIssueCodes = new Set<string>();
+  for (const group of adapterIssues) {
+    if (seenIssueCodes.has(group.code)) {
+      throw new RangeError(`audit report.adapterIssues contains duplicate code "${group.code}"`);
+    }
+    seenIssueCodes.add(group.code);
+  }
   const adapterIssueCount = numberField(report, 'adapterIssueCount', label);
   // A report that would otherwise render PASS (surfaces present, none blocked,
   // parseError false) cannot carry a parse-error issue group: that is the
