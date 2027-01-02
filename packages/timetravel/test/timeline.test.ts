@@ -837,4 +837,22 @@ describe('diff helpers stateful snapshots', () => {
     expect(() => diffBetween(history, 0, 0)).toThrow(RangeError);
     expect(reads).toBe(0);
   });
+
+  it('rejects non-IR tree shapes in diff helpers', () => {
+    const malformed = [
+      { type: 'Text', props: {}, slots: {} },
+      { id: 'r', type: '   ', props: {}, slots: {} },
+      { id: 'r', type: 'Column', props: {}, slots: { content: [{ id: 'c', props: {}, slots: {} }] } },
+    ];
+    for (const irPrime of malformed) {
+      const history = [{ irPrime }] as unknown as readonly CommittedProposal[];
+      expect(() => diffAt(history, 0)).toThrow(RangeError);
+      expect(() => diffBetween(history, 0, 0)).toThrow(RangeError);
+    }
+    const history = [
+      { irPrime: node('t1', 'Column', { v: 1 }) },
+      { irPrime: malformed[0] },
+    ] as unknown as readonly CommittedProposal[];
+    expect(() => stepDiffs(history, 0, 1)).toThrow(RangeError);
+  });
 });

@@ -518,10 +518,10 @@ function snapshotDiffTree(raw: IRNode, index: number): IRNode {
   } catch {
     throw new RangeError(`history[${index}].irPrime is not a valid JSON IR tree`);
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!isIrNodeTree(parsed)) {
     throw new RangeError(`history[${index}].irPrime is not a valid JSON IR tree`);
   }
-  return parsed as IRNode;
+  return parsed;
 }
 
 /**
