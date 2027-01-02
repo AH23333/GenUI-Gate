@@ -452,6 +452,32 @@ describe('A2UISession', () => {
     expect(childBlank.surfaces[0]!.ir!.slots['children']!.map((child) => child.id)).toEqual(['good']);
   });
 
+  it('rejects whitespace-only surface ids and component ids', () => {
+    for (const surfaceId of ['   ', '\t\n']) {
+      const session = new A2UISession();
+      session.apply({
+        kind: 'createSurface',
+        payload: {
+          surfaceId,
+          components: [{ id: 'root', component: 'Text' }],
+        },
+      } as never);
+      expect(session.snapshot().surfaces).toEqual([]);
+      expect(session.snapshot().issues.map((i) => i.code)).toEqual(['invalid-surface-id']);
+
+      session.apply({ kind: 'deleteSurface', payload: { surfaceId } } as never);
+      expect(session.snapshot().issues.at(-1)?.code).toBe('invalid-surface-id');
+    }
+
+    const result = adaptA2UI(
+      '{"version":"1.0","createSurface":{"surfaceId":"s","components":[' +
+        '{"id":"   ","component":"Text"},' +
+        '{"id":"root","component":"Text","text":"ok"}]}}',
+    );
+    expect(result.surfaces[0]!.componentCount).toBe(1);
+    expect(result.issues.map((i) => i.code)).toEqual(['missing-component-id']);
+  });
+
   it('ignores function messages but records versions for known surfaces', () => {
     const session = new A2UISession();
     session.applyAll([

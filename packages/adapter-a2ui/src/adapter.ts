@@ -760,7 +760,7 @@ export class A2UISession {
   private applyCreateSurface(message: A2UIMessage): void {
     const payload = message.payload;
     const surfaceId = payload['surfaceId'];
-    if (typeof surfaceId !== 'string' || surfaceId === '') {
+    if (typeof surfaceId !== 'string' || surfaceId.trim() === '') {
       this.pushIssue(message, {
         code: 'invalid-surface-id',
         message: '"createSurface.surfaceId" is missing or not a non-empty string',
@@ -895,7 +895,7 @@ export class A2UISession {
   }
 
   private lookupSurface(surfaceId: unknown, message: A2UIMessage): SurfaceState | undefined {
-    if (typeof surfaceId !== 'string' || surfaceId === '') {
+    if (typeof surfaceId !== 'string' || surfaceId.trim() === '') {
       this.pushIssue(message, {
         code: 'invalid-surface-id',
         message: `"${message.kind}.surfaceId" is missing or not a non-empty string`,
@@ -961,7 +961,7 @@ export class A2UISession {
         continue;
       }
       const id = readOwnData(component, 'id');
-      if (typeof id !== 'string' || id === '') {
+      if (typeof id !== 'string' || id.trim() === '') {
         pendingIssues.push({
           code: 'missing-component-id',
           message: 'component is missing a non-empty string "id"',
