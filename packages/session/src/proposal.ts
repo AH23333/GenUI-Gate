@@ -21,6 +21,7 @@ import type {
 } from './types';
 
 const DEFAULT_RING_SIZE = 20;
+const ACTION_RANK: Record<VerdictAction, number> = { pass: 0, transform: 1, requireApproval: 2, block: 3 };
 
 interface ZoneState {
   locked: boolean;
@@ -633,6 +634,11 @@ export class ProposalSession {
       throw new RangeError('gateResult.trace must be an own data property');
     }
     const baseTrace = snapshotTraceEntries(traceRead.kind === 'data' ? traceRead.value : undefined);
+    for (const entry of baseTrace) {
+      if (ACTION_RANK[entry.action] > ACTION_RANK[verdict]) {
+        throw new RangeError(`gateResult.trace action "${entry.action}" is stronger than verdict "${verdict}"`);
+      }
+    }
 
     // 单写者：同 zone 至多一个 staged——新提案到达 → 旧提案 aborted（v2 §9.1）。
     // 先完成所有可失败计算（specHash/diffTrees/事件组装），再改状态并发事件：

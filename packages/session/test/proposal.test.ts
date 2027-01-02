@@ -2061,3 +2061,19 @@ describe('性质：模型对拍（≥200 runs）', () => {
     );
   }, 20000);
 });
+
+describe('KAN-490 gateResult trace action bounded by verdict', () => {
+  it('rejects an enforced block trace under a pass verdict', () => {
+    const { session } = newSession();
+    expect(() => session.stage('z', mkGate(T1, 'pass', [
+      { ruleId: 'x', severity: 'error', action: 'block', nodePath: '<root>', message: 'blocked trace' },
+    ]), { agentRequest: 'auto' })).toThrow(/stronger than verdict/);
+  });
+  it('accepts a shadow trace whose effective action is pass', () => {
+    const { session } = newSession();
+    const result = session.stage('z', mkGate(T1, 'pass', [
+      { ruleId: 's', severity: 'error', action: 'pass', shadowAction: 'block', nodePath: '<root>', message: 'shadow' },
+    ]), { agentRequest: 'auto' });
+    expect(result.status).toBe('staged');
+  });
+});
