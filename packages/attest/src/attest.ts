@@ -214,7 +214,7 @@ function snapshotStrictIrValue(value: unknown, depth: number, active: Set<object
 export function signVerdict(gateResult: GateResult, options: SignVerdictOptions): VerdictAttestation {
   const safeOptions = snapshotSigningOptions(options, ['gateVersion', 'privateKeyPem', 'policyHash']);
   const gateVersion = safeOptions['gateVersion'];
-  if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
+  if (typeof gateVersion !== 'string' || gateVersion.trim() === '') {
     throw new RangeError('gateVersion must be a non-empty string');
   }
   if (gateResult === null || typeof gateResult !== 'object') {
@@ -411,7 +411,7 @@ function snapshotAttestation(value: unknown): VerdictAttestation | null {
   const formatVersion = ownDataProperty(value, 'formatVersion');
   if (!formatVersion.present || formatVersion.value !== ATTESTATION_FORMAT_VERSION) return null;
   const gateVersion = ownDataProperty(value, 'gateVersion');
-  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.trim() === '') return null;
   const irHash = ownDataProperty(value, 'irHash');
   if (!irHash.present || typeof irHash.value !== 'string' || !IR_HASH_PATTERN.test(irHash.value)) return null;
   const verdict = ownDataProperty(value, 'verdict');
@@ -554,7 +554,7 @@ export function signLedgerAnchor(
     throw new RangeError("tipHash '' and entryCount 0 describe the empty ledger and must go together");
   }
   const gateVersion = safeOptions['gateVersion'];
-  if (typeof gateVersion !== 'string' || gateVersion.length === 0) {
+  if (typeof gateVersion !== 'string' || gateVersion.trim() === '') {
     throw new RangeError('gateVersion must be a non-empty string');
   }
   const unsigned: Omit<LedgerAnchor, 'signature'> = {
@@ -592,7 +592,7 @@ function snapshotLedgerAnchor(value: unknown): LedgerAnchor | null {
   const kind = ownDataProperty(value, 'kind');
   if (!kind.present || kind.value !== LEDGER_ANCHOR_KIND) return null;
   const gateVersion = ownDataProperty(value, 'gateVersion');
-  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.trim() === '') return null;
   const tipHash = ownDataProperty(value, 'tipHash');
   if (!tipHash.present || typeof tipHash.value !== 'string' || !TIP_HASH_PATTERN.test(tipHash.value)) return null;
   const entryCount = ownDataProperty(value, 'entryCount');

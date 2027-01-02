@@ -8,6 +8,7 @@ import {
   attestationSigningPayload,
   generateAttestationKeyPair,
   isAttestation,
+  isLedgerAnchor,
   ledgerAnchorSigningPayload,
   signLedgerAnchor,
   signVerdict,
@@ -242,6 +243,7 @@ describe('verifyAttestation', () => {
     {},
     { ...SIGNED, formatVersion: 2 },
     { ...SIGNED, gateVersion: '' },
+    { ...SIGNED, gateVersion: '   ' },
     { ...SIGNED, verdict: 'explode' },
     { ...SIGNED, irHash: '' },
     { ...SIGNED, irHash: 'not-a-64-hex-hash' },
@@ -776,8 +778,37 @@ describe('signing payload descriptors', () => {
   });
 });
 
-describe('KAN-210 key algorithm boundary', () => {
-  it('rejects non-Ed25519 signing and verification keys', () => {
+describe('whitespace-only gate versions', () => {
+  it('rejects whitespace gateVersion for verdict and anchor signing and shape guards', () => {
+    const validAttestation = signVerdict(gateResult(), {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+    });
+    const validAnchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    for (const gateVersion of ['   ', '\t\n']) {
+      expect(() =>
+        signVerdict(gateResult(), { gateVersion, privateKeyPem: KEY.privateKeyPem }),
+      ).toThrowError(/gateVersion/);
+      expect(() =>
+        signLedgerAnchor('', 0, { gateVersion, privateKeyPem: KEY.privateKeyPem }),
+      ).toThrowError(/gateVersion/);
+      const badAttestation = { ...validAttestation, gateVersion };
+      expect(isAttestation(badAttestation)).toBe(false);
+      expect(verifyAttestation(badAttestation, KEY.publicKeyPem)).toMatchObject({
+        ok: false,
+        reason: 'bad-format',
+      });
+      const badAnchor = { ...validAnchor, gateVersion };
+      expect(isLedgerAnchor(badAnchor)).toBe(false);
+      expect(verifyLedgerAnchor(badAnchor, KEY.publicKeyPem)).toMatchObject({
+        ok: false,
+        reason: 'bad-format',
+      });
+    }
+  });
+});
+
+describe('KAN-210 key algorithm boundary', () => {  it('rejects non-Ed25519 signing and verification keys', () => {
     const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const privateKeyPem = rsa.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
     const publicKeyPem = rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString();
