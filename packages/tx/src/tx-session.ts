@@ -681,7 +681,7 @@ export class TxSession {
     for (const entry of ledger.getEntries()) {
       replayedEntries += 1;
       if (!SESSION_ENTRY_KINDS.has(entry.kind)) continue;
-      const previousNormalRevertStep = lastNormalRevertStep;
+      const previousNormalRevertStep: number | null = lastNormalRevertStep;
       lastNormalRevertStep = null;
       const seq = entry.seq;
       const payload = payloadObject(entry);

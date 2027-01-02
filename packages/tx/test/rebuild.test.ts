@@ -1707,14 +1707,14 @@ describe('KAN-500 revert cancelledInflight validation', () => {
     txId: 't1', unitType: 'batch' as const,
     actions: [{ actionKind: 'b0', evidence: { e: 0 } }, { actionKind: 'b1', evidence: { e: 1 } }],
   };
-  function ledgerWithRevert(extra: Record<string, unknown>) {
+  function ledgerWithRevert(extra: Record<string, JsonValue>) {
     const l = new TxLedger();
     l.append('stage', stage);
     l.append('commit', commit);
     l.append('revert', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, step: 1, ...extra });
     return l;
   }
-  function ledgerWithFailure(cancelledInflight: unknown) {
+  function ledgerWithFailure(cancelledInflight: JsonValue) {
     const l = new TxLedger();
     l.append('stage', stage);
     l.append('commit', commit);
