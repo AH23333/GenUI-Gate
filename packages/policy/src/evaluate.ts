@@ -257,8 +257,8 @@ function walkTree(
       continue;
     }
     const rawNode: unknown = frame.node;
-    if (rawNode === null || typeof rawNode !== 'object') {
-      throw new RangeError(`policy traversal: node at ${frame.path} is not an object`);
+    if (!isPlainRecord(rawNode)) {
+      throw new RangeError(`policy traversal: node at ${frame.path} is not a plain object`);
     }
     const typeRead = readOwnDataField(rawNode, 'type');
     if (typeRead.kind !== 'data' || typeof typeRead.value !== 'string') {

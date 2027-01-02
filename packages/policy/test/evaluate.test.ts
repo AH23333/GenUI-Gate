@@ -231,6 +231,31 @@ describe('evaluatePolicy', () => {
     expect(evaluatePolicy(compiled, makeNode('ok', 'Text', {}, {})).entries).toHaveLength(1);
   });
 
+  it('rejects array-shaped and class-instance nodes at the root and in slots', () => {
+    const doc: PolicyDocument = {
+      baseline: [{ id: 'all', severity: 'info', action: 'pass', message: 'seen' }],
+    };
+    const compiled = compilePolicy(doc);
+
+    const arrayRoot = Object.assign([], { id: 'r', type: 'Text', props: { text: 'hi' }, slots: {} });
+    expect(() => evaluatePolicy(compiled, arrayRoot as unknown as IRNode)).toThrow(RangeError);
+    expect(() => computeTreeContext(arrayRoot as unknown as IRNode)).toThrow(RangeError);
+
+    class NodeInstance {
+      id = 'r';
+      type = 'Text';
+      props = {};
+      slots = {};
+    }
+    expect(() => evaluatePolicy(compiled, new NodeInstance() as unknown as IRNode)).toThrow(RangeError);
+    expect(() => computeTreeContext(new NodeInstance() as unknown as IRNode)).toThrow(RangeError);
+
+    const arrayChild = Object.assign([], { id: 'c', type: 'Text', props: {}, slots: {} });
+    const nested = makeNode('r', 'Column', {}, { default: [arrayChild as unknown as IRNode] });
+    expect(() => evaluatePolicy(compiled, nested)).toThrow(RangeError);
+    expect(() => computeTreeContext(nested)).toThrow(RangeError);
+  });
+
   it('rejects slots carrying symbol own keys', () => {
     const doc: PolicyDocument = {
       baseline: [{ id: 'all', severity: 'info', action: 'pass', message: 'seen' }],
