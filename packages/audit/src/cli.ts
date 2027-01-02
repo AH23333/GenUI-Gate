@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   generateAttestationKeyPair,
   signLedgerAnchor,
@@ -522,6 +522,14 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   }
   if ((attestKeyPath !== undefined) !== (attestOutPath !== undefined)) {
     io.stderr('genui-audit: --attest and --attest-out must be used together\n');
+    return 1;
+  }
+  if (
+    htmlPath !== undefined &&
+    attestOutPath !== undefined &&
+    resolve(htmlPath) === resolve(attestOutPath)
+  ) {
+    io.stderr('genui-audit: --html and --attest-out must write to different paths\n');
     return 1;
   }
   if (files.length > 1) {

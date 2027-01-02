@@ -637,6 +637,22 @@ describe('--attest (signing through the CLI core)', () => {
     expect(io2.err[0]).toContain('must be used together');
   });
 
+  it('rejects colliding --html and --attest-out paths before writing either output', () => {
+    for (const htmlPath of ['same.out', './same.out']) {
+      const io = signingIo();
+      expect(
+        runCli(
+          ['--attest', 'key.pem', '--attest-out', 'same.out', '--html', htmlPath, PASSING_FIXTURE],
+          io,
+          'v-test',
+        ),
+      ).toBe(1);
+      expect(io.err.join('')).toContain('--html and --attest-out must write to different paths');
+      expect(io.writes).toEqual([]);
+      expect(io.out).toEqual([]);
+    }
+  });
+
   it('rejects an oversized --attest signing key without reading it', () => {
     const io = signingIo();
     io.sizeImpl = (path) => (path === 'key.pem' ? MAX_INPUT_BYTES + 1 : 0);
