@@ -612,6 +612,62 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     }
   });
 
+  it('validates locked, queueFrames, and resyncRequired as own data fields', () => {
+    const catalog = makeCatalog(vi.fn());
+    const baseState = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeBridge = (state: unknown): SurfaceController => ({
+      subscribe: () => () => undefined,
+      getSnapshot: () => state as SurfaceState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    });
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const field of ['locked', 'queueFrames', 'resyncRequired'] as const) {
+        const missing: Record<string, unknown> = { ...baseState };
+        delete missing[field];
+        expect(() => render(<GateSurface controller={makeBridge(missing)} catalog={catalog} />), field).toThrow(
+          /snapshot\.\w+ must be an own data/,
+        );
+      }
+      const badStates: unknown[] = [
+        { ...baseState, locked: 'false' },
+        { ...baseState, queueFrames: -1 },
+        { ...baseState, queueFrames: 1.5 },
+        { ...baseState, queueFrames: Number.NaN },
+        { ...baseState, resyncRequired: 0 },
+      ];
+      for (const state of badStates) {
+        expect(() => render(<GateSurface controller={makeBridge(state)} catalog={catalog} />)).toThrow(RangeError);
+      }
+      let reads = 0;
+      for (const field of ['locked', 'queueFrames', 'resyncRequired'] as const) {
+        const hostileState: Record<string, unknown> = { ...baseState };
+        Object.defineProperty(hostileState, field, {
+          enumerable: true,
+          get() {
+            reads += 1;
+            return baseState[field];
+          },
+        });
+        expect(() => render(<GateSurface controller={makeBridge(hostileState)} catalog={catalog} />), field).toThrow(
+          /own data/,
+        );
+      }
+      expect(reads).toBe(0);
+    } finally {
+      suppressed.mockRestore();
+    }
+  });
+
   it('rejects whitespace-only and reserved snapshot zones', () => {
     const catalog = makeCatalog(vi.fn());
     const makeBridge = (zone: string): SurfaceController => ({

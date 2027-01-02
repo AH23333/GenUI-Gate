@@ -362,6 +362,18 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
     }
     denied = { reason: reason as DeniedState['reason'], message };
   }
+  const locked = readOwnDataField(raw, 'locked', 'gate-surface: snapshot');
+  if (typeof locked !== 'boolean') {
+    throw new RangeError('gate-surface: snapshot.locked must be an own data boolean');
+  }
+  const queueFrames = readOwnDataField(raw, 'queueFrames', 'gate-surface: snapshot');
+  if (typeof queueFrames !== 'number' || !Number.isSafeInteger(queueFrames) || queueFrames < 0) {
+    throw new RangeError('gate-surface: snapshot.queueFrames must be an own data non-negative integer');
+  }
+  const resyncRequired = readOwnDataField(raw, 'resyncRequired', 'gate-surface: snapshot');
+  if (typeof resyncRequired !== 'boolean') {
+    throw new RangeError('gate-surface: snapshot.resyncRequired must be an own data boolean');
+  }
   return { zone, applied, staged, denied };
 }
 
