@@ -853,8 +853,29 @@ describe('applyFixes', () => {
     }
   });
 
-  it('treats unknown-key and array-backed fix requests as unreadable', () => {
+  it('treats blank request fields as unreadable instead of running blank fixer keys or emitting blank traces', () => {
     const valid = request({ nodePath: '<root>' });
+    for (const key of ['ruleId', 'nodePath', 'fixer', 'message'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+        const bad = { ...valid, [key]: blank } as FixRequest;
+        const result = applyFixes(root, [bad], {
+          ...FIXERS,
+          '   ': ensureLabel,
+          '\t\n': ensureLabel,
+        });
+        expect(result.applied, `${key}=${JSON.stringify(blank)}`).toBe(0);
+        expect(result.ir).toBe(root);
+        expect(result.trace).toHaveLength(1);
+        expect(result.trace[0], `${key}=${JSON.stringify(blank)}`).toMatchObject({
+          ruleId: 'fix.unreadable-request',
+          severity: 'error',
+          action: 'block',
+        });
+      }
+    }
+  });
+
+  it('treats unknown-key and array-backed fix requests as unreadable', () => {    const valid = request({ nodePath: '<root>' });
     const typo = { ...valid, fixr: valid.fixer } as unknown as FixRequest;
     const arrayRequest = Object.assign([], valid) as unknown as FixRequest;
     for (const requestValue of [typo, arrayRequest]) {

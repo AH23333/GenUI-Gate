@@ -553,7 +553,8 @@ const FIX_REQUEST_STRING_KEYS = ['ruleId', 'nodePath', 'fixer', 'message'] as co
  */
 function isUsableFixRequest(copy: Record<string, unknown>): boolean {
   for (const key of FIX_REQUEST_STRING_KEYS) {
-    if (typeof copy[key] !== 'string') return false;
+    const value = copy[key];
+    if (typeof value !== 'string' || value.trim() === '') return false;
   }
   // A successful request emits severity/action = <request severity>/transform.
   // Only warn/transform and error/transform are legal v2 combinations; info and
