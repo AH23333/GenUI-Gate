@@ -70,6 +70,33 @@ describe('constructor', () => {
     }
     expect(() => new GateSurfaceController(null as unknown as GateSurfaceOptions)).toThrow('options must be an object');
   });
+
+  it('rejects blank and reserved zones instead of relying on the session to fail later', () => {
+    const session = {
+      stage: () => ({ status: 'denied-blocked', proposal: null }),
+      commit: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abort: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', restoredId: null }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    };
+    const base = { session: session as unknown as ProposalSession, evaluate: specEvaluate };
+    for (const zone of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() => new GateSurfaceController({ ...base, zone }), JSON.stringify(zone)).toThrow(
+        'zone must be a non-empty string',
+      );
+    }
+    for (const zone of ['*', ' * ', '\t*\n', '\u00a0*\u2003']) {
+      expect(() => new GateSurfaceController({ ...base, zone }), JSON.stringify(zone)).toThrow(
+        'zone "*" is reserved for the global aggregate report',
+      );
+    }
+    const ok = new GateSurfaceController({ ...base, zone: 'main' });
+    expect(ok.getSnapshot().zone).toBe('main');
+  });
   it('rejects a null queue instead of silently creating a fresh one', () => {
     const session = new ProposalSession();
     const base: GateSurfaceOptions = { zone: 'main', session, evaluate: specEvaluate };

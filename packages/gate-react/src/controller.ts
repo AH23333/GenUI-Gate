@@ -420,8 +420,11 @@ export class GateSurfaceController implements SurfaceController {
     const evaluate = readOwnOption(options, 'evaluate', listedOptionKeys);
     const autoCommit = readOwnOption(options, 'autoCommit', listedOptionKeys);
     const arbitration = readOwnOption(options, 'arbitration', listedOptionKeys);
-    if (typeof zone !== 'string' || zone === '') {
+    if (typeof zone !== 'string' || zone.trim() === '') {
       throw new RangeError('zone must be a non-empty string');
+    }
+    if (zone.trim() === '*') {
+      throw new RangeError('zone "*" is reserved for the global aggregate report');
     }
     if (session === null || typeof session !== 'object') {
       throw new TypeError('session must be a ProposalSession');
