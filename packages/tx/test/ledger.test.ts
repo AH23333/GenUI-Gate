@@ -33,6 +33,15 @@ describe('TxLedger.append', () => {
     expect(ledger.length).toBe(0);
   });
 
+  it('rejects whitespace-only action kinds without appending entries', () => {
+    const ledger = new TxLedger();
+    for (const kind of ['   ', '\t\n', ' \u00a0 ']) {
+      expect(() => ledger.append(kind, {})).toThrow(/kind must be a non-empty string/);
+    }
+    expect(ledger.length).toBe(0);
+    expect(ledger.verify()).toEqual({ ok: true, firstBrokenIndex: null });
+  });
+
   it('append ignores hidden non-enumerable toJSON getters on payloads', () => {
     let reads = 0;
     const payload = { action: 'stage' } as Record<string, unknown>;
@@ -88,7 +97,7 @@ describe('verifyChain', () => {
 
   it('rejects array-backed entries and non-string/empty kind even when the hash is self-consistent', () => {
     const payload = null;
-    for (const kind of [123, '', null, ['op'], { kind: 'op' }]) {
+    for (const kind of [123, '', '   ', '\t\n', null, ['op'], { kind: 'op' }]) {
       const entry = {
         seq: 1,
         kind,
@@ -109,6 +118,15 @@ describe('verifyChain', () => {
       ok: false,
       firstBrokenIndex: 0,
     });
+    const forged = {
+      seq: 1,
+      kind: '   ',
+      payload,
+      prevHash: '',
+      hash: canonicalHash({ seq: 1, kind: '   ', payload, prevHash: '' }),
+    } as TxLedgerEntry;
+    expect(inspectLedger([forged])).toMatchObject({ status: 'shape-error', entryIndex: 0 });
+    expect(() => TxLedger.fromEntries([forged])).toThrow(/not a well-formed chain entry/);
   });
 
   it('rejects entries with custom prototypes even when their fields and hashes match', () => {

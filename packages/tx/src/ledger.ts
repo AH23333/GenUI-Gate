@@ -64,7 +64,7 @@ export interface LedgerInspectionChainBroken {
 export type LedgerInspection = LedgerInspectionOk | LedgerInspectionShapeError | LedgerInspectionChainBroken;
 
 function assertKind(kind: string): void {
-  if (typeof kind !== 'string' || kind === '') {
+  if (typeof kind !== 'string' || kind.trim() === '') {
     throw new RangeError('kind must be a non-empty string');
   }
 }
@@ -107,7 +107,7 @@ function snapshotRestorableEntry(entry: unknown): TxLedgerEntry | null {
     if (!seq.present || !kind.present || !prevHash.present || !hash.present || !payload.present) return null;
     if (
       typeof seq.value !== 'number' || !Number.isSafeInteger(seq.value) || seq.value < 1 ||
-      typeof kind.value !== 'string' || kind.value === '' ||
+      typeof kind.value !== 'string' || kind.value.trim() === '' ||
       typeof prevHash.value !== 'string' || typeof hash.value !== 'string'
     ) return null;
     let payloadSnapshot: JsonValue;
@@ -243,7 +243,7 @@ export function verifyChain(entries: readonly TxLedgerEntry[]): ChainVerificatio
     if (seq !== i + 1 || entryPrevHash !== prevHash) {
       return { ok: false, firstBrokenIndex: i };
     }
-    if (typeof kind !== 'string' || kind === '') {
+    if (typeof kind !== 'string' || kind.trim() === '') {
       return { ok: false, firstBrokenIndex: i };
     }
     let expectedHash: string;
