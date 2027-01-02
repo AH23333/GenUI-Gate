@@ -302,6 +302,18 @@ describe('corpus manifest', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects report inputSha256/inputBytes that do not match the specimen raw text', () => {
+    const base = structuredClone(specimens[0]!);
+    const forgedRaw = { ...structuredClone(base), raw: `${base.raw}\n<!-- forged -->` };
+    expect(() => buildManifest([forgedRaw])).toThrow(/report\.inputSha256 must match raw/);
+    expect(() => buildSite([forgedRaw])).toThrow(/report\.inputSha256 must match raw/);
+
+    const forgedBytes = structuredClone(base);
+    forgedBytes.report.inputBytes += 1;
+    expect(() => buildManifest([forgedBytes])).toThrow(/report\.inputBytes must match raw UTF-8 byte length/);
+    expect(() => buildSite([forgedBytes])).toThrow(/report\.inputBytes must match raw UTF-8 byte length/);
+  });
+
   it('rejects blank specimen metadata and malformed manifest metadata', () => {
     const base = structuredClone(specimens[0]!);
     const cases: Array<[string, (specimen: CorpusSpecimen) => void]> = [

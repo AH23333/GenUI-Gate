@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { auditExitCode } from '../../audit/src/analyze';
 import { HTML_CSS, renderHtmlBody } from '../../audit/src/html';
 import { snapshotAuditReport } from '../../audit/src/report';
@@ -183,13 +184,22 @@ function snapshotSpecimen(value: unknown, label: string): SnapshotSpecimen {
   if (typeof raw !== 'string') throw new RangeError(`${label}.raw must be a string`);
   if (raw.trim() === '') throw new RangeError(`${label}.raw must be a non-empty string`);
   const reportRaw = readOwnField(value, 'report', label);
+  const report = snapshotAuditReport(reportRaw as AuditReport);
+  const actualSha256 = createHash('sha256').update(raw, 'utf8').digest('hex');
+  if (report.inputSha256 !== actualSha256) {
+    throw new RangeError(`${label}.report.inputSha256 must match raw`);
+  }
+  const actualBytes = new TextEncoder().encode(raw).length;
+  if (report.inputBytes !== actualBytes) {
+    throw new RangeError(`${label}.report.inputBytes must match raw UTF-8 byte length`);
+  }
   return {
     id: readRequiredString(value, 'id', label),
     group: readRequiredString(value, 'group', label),
     file: readRequiredString(value, 'file', label),
     title: readRequiredString(value, 'title', label),
     source: snapshotSpecimenSource(readOwnField(value, 'source', label), `${label}.source`),
-    report: snapshotAuditReport(reportRaw as AuditReport),
+    report,
   };
 }
 
