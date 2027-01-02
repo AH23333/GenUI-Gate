@@ -261,6 +261,11 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
       ['array limits', { limits: [] }, /options\.gateOptions\.limits must be a plain object/],
       ['primitive budget', { budget: 42 }, /options\.gateOptions\.budget must be a plain object/],
       ['array fixers', { fixers: [] }, /options\.gateOptions\.fixers must be a plain object/],
+      [
+        'non-function fixer',
+        { fixers: { textLength: 42 } },
+        /options\.gateOptions\.fixers\.textLength must be a function/,
+      ],
       ['invalid policy', { policy: 'never' }, /options\.gateOptions\.policy must be a function/],
       ['array catalog', { catalog: [] }, /options\.gateOptions\.catalog must be a plain object/],
       ['null catalog', { catalog: null }, /options\.gateOptions\.catalog must be a plain object/],

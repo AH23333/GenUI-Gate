@@ -286,6 +286,15 @@ function snapshotGateOptions(value: unknown): GateOptions {
     // Snapshot mutable nested option records at construction: otherwise a host
     // editing limits/budget/fixers after creating the loop changes gating.
     const copied = copyOwnDataRecord(nested, `options.gateOptions.${key}`);
+    if (key === 'fixers') {
+      for (const fixerKey of Object.keys(copied)) {
+        if (typeof copied[fixerKey] !== 'function') {
+          throw new RangeError(
+            `options.gateOptions.fixers.${fixerKey} must be a function`,
+          );
+        }
+      }
+    }
     if (key === 'limits' || key === 'budget') {
       const defaults = key === 'limits' ? DEFAULT_LIMITS : DEFAULT_BUDGETS;
       for (const nestedKey of Object.keys(copied)) {
