@@ -237,6 +237,23 @@ describe('corpus CLI', () => {
     }
   });
 
+  it('rejects empty argv entries instead of silently dropping them', () => {
+    const cases: string[][] = [
+      [''],
+      ['', '--version'],
+      ['build', ''],
+      ['list', ''],
+      ['capture', '', 'input/spec.json', '--name', 'x', '--license', 'MIT'],
+    ];
+    for (const args of cases) {
+      const t = makeIo();
+      const code = runCorpusCli(t.io, ROOTS, PATHS, VERSION, args);
+      expect(code, args.join(' ')).toBe(1);
+      expect(t.err.join(''), args.join(' ')).toContain('empty argument is not allowed');
+      expect(t.writes.size, args.join(' ')).toBe(0);
+    }
+  });
+
   it('answers --help and --version', () => {
     const t = makeIo();
     expect(runCorpusCli(t.io, ROOTS, PATHS, VERSION, ['--help'])).toBe(0);

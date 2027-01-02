@@ -274,7 +274,11 @@ export function runCorpusCli(
   if (typeof version !== 'string') {
     throw new RangeError('corpus: version must be an own data string');
   }
-  const argv = safeArgs.filter((arg) => arg !== '');
+  const argv = safeArgs;
+  if (argv.some((arg) => arg === '')) {
+    safeIo.stderr(`corpus: empty argument is not allowed\n\n${USAGE}`);
+    return 1;
+  }
   if (argv.length === 0) {
     safeIo.stderr(USAGE);
     return 1;
@@ -404,8 +408,7 @@ function parseCaptureArgs(args: readonly string[]): ParsedCapture {
   while (i < args.length) {
     const arg = args[i] ?? '';
     if (arg === '') {
-      i += 1;
-      continue;
+      return { ok: false, error: 'capture: empty argument is not allowed' };
     }
     if ((CAPTURE_FLAGS as readonly string[]).includes(arg)) {
       const value = args[i + 1];
