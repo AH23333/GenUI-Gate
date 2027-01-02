@@ -499,6 +499,54 @@ describe('GANP verify (genui_verify)', () => {
     expect(res.error.message).toContain('cannot verify');
   });
 
+  it('formats verifyBundle failures without invoking forged message getters', () => {
+    const callLine = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: VERIFY_TOOL_NAME, arguments: { bundle: {}, publicKey: 'pem' } },
+    });
+    let getterCalls = 0;
+    const forged = Object.create(Error.prototype) as Error;
+    Object.defineProperty(forged, 'message', {
+      get() {
+        getterCalls += 1;
+        return 'FORGED_VERIFY';
+      },
+    });
+    const response = handleMcpLine(callLine, {
+      ...deps,
+      verifyBundle: () => {
+        throw forged;
+      },
+    });
+    const error = expectError(response);
+    expect(error.error.code).toBe(-32602);
+    expect(error.error.message).toContain('cannot verify');
+    expect(error.error.message).not.toContain('FORGED_VERIFY');
+    expect(getterCalls).toBe(0);
+
+    let throwingGetterCalls = 0;
+    const throwingForged = Object.create(Error.prototype) as Error;
+    Object.defineProperty(throwingForged, 'message', {
+      get() {
+        throwingGetterCalls += 1;
+        throw new Error('GETTER_BOOM');
+      },
+    });
+    const second = handleMcpLine(callLine, {
+      ...deps,
+      verifyBundle: () => {
+        throw throwingForged;
+      },
+    });
+    const secondError = expectError(second);
+    expect(secondError.error.code).toBe(-32602);
+    expect(secondError.error.message).toContain('cannot verify');
+    expect(secondError.error.message).not.toContain('GETTER_BOOM');
+    expect(throwingGetterCalls).toBe(0);
+  });
+
   it('maps an unserializable bundle object to -32602 instead of throwing', () => {
     const cyclic: Record<string, unknown> = { formatVersion: 1 };
     cyclic['self'] = cyclic;

@@ -703,6 +703,24 @@ function handleCatalogCall(id: JsonRpcId): JsonRpcResponse {
   );
 }
 
+function verifyErrorDetail(error: unknown): string {
+  let isError = false;
+  try {
+    isError = error instanceof Error;
+  } catch {
+    return '';
+  }
+  if (!isError) return '';
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(error as object, 'message');
+  } catch {
+    return '';
+  }
+  if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') return '';
+  return `: ${descriptor.value}`;
+}
+
 class BundleBudgetExceeded extends Error {}
 
 function encodeBundleJson(
@@ -960,7 +978,7 @@ function handleVerifyCall(
       ...(policy !== undefined ? { policy } : {}),
     });
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
+    const detail = verifyErrorDetail(error);
     return errorResponse(id, INVALID_PARAMS, `Invalid params: cannot verify with the provided public key${detail}`);
   }
   const result: McpToolsCallResult = {
