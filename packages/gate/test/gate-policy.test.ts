@@ -320,6 +320,55 @@ describe('gate with policy + fix wiring', () => {
     ).toBe(true);
   });
 
+  it('records new shadow hits introduced by a fixer without blocking the transform (KAN-506)', () => {
+    const ir = makeNode('r', 'Button', {}, {});
+    const result = gate(ir, {
+      policy: (current) => {
+        if (current.props['label'] === undefined) {
+          return {
+            entries: [
+              { ruleId: 'button-needs-label', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'label missing' },
+            ],
+            fixRequests: [
+              { ruleId: 'button-needs-label', severity: 'warn', nodePath: '<root>', fixer: 'label', message: 'label missing' },
+            ],
+          };
+        }
+        if (current.props['label'] === 'BUY NOW LIMITED') {
+          return {
+            entries: [
+              {
+                ruleId: 'fake-urgency-shadow',
+                severity: 'warn',
+                action: 'pass',
+                shadowAction: 'requireApproval',
+                nodePath: '<root>',
+                message: '[shadow] fake urgency',
+              },
+            ],
+            fixRequests: [],
+          };
+        }
+        return { entries: [], fixRequests: [] };
+      },
+      fixers: {
+        label: (node) => ({
+          node: { ...node, props: { ...node.props, label: 'BUY NOW LIMITED' } },
+          before: null,
+          after: 'BUY NOW LIMITED',
+        }),
+      },
+    });
+    expect(result.verdict).toBe('transform');
+    expect(result.trace).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'fake-urgency-shadow',
+        action: 'pass',
+        shadowAction: 'requireApproval',
+      }),
+    );
+  });
+
   it('blocks when the policy mutates the fixer output after boundary checks', () => {
     const ir = makeNode('r', 'Button', {}, {});
     let calls = 0;

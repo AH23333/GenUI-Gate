@@ -704,6 +704,8 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
           .filter((entry) => entry.shadowAction === undefined)
           .map(traceEntryKey),
       );
+      const newPostFixShadowEntries = recheck.entries.filter((entry) => entry.shadowAction !== undefined);
+      appendDistinctTrace(trace, newPostFixShadowEntries);
       const newPostFixPolicyEntries = recheck.entries.filter(
         (entry) => entry.shadowAction === undefined && !initialPolicyEntryKeys.has(traceEntryKey(entry)),
       );
@@ -779,6 +781,10 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
             entry.shadowAction === undefined &&
             keptRequests.some((request) => request.ruleId === entry.ruleId && request.nodePath === entry.nodePath),
         );
+        const newRerunShadowEntries = rerunPolicySnapshot.value.entries.filter(
+          (entry) => entry.shadowAction !== undefined,
+        );
+        appendDistinctTrace(trace, newRerunShadowEntries);
         const newRerunPolicyEntries = rerunPolicySnapshot.value.entries.filter(
           (entry) => entry.shadowAction === undefined && !initialPolicyEntryKeys.has(traceEntryKey(entry)),
         );
