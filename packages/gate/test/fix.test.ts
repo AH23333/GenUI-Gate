@@ -213,8 +213,12 @@ describe('applyFixes', () => {
     expect(result.applied).toBe(1);
     expect(Object.hasOwn(result.ir.slots, 'hidden')).toBe(true);
     expect(result.ir.slots['hidden']?.[0]?.id).toBe('h1');
+    expect(Object.getOwnPropertyDescriptor(result.ir.slots, 'hidden')?.enumerable).toBe(false);
+    expect(Object.keys(result.ir.slots)).not.toContain('hidden');
     expect(Object.hasOwn(result.ir, 'meta')).toBe(true);
     expect((result.ir as unknown as { meta?: unknown }).meta).toEqual({ source: 'host' });
+    expect(Object.getOwnPropertyDescriptor(result.ir, 'meta')?.enumerable).toBe(false);
+    expect(Object.keys(result.ir)).not.toContain('meta');
   });
 
   it('fails closed instead of dropping symbol fields from nodes on a rebuilt path', () => {

@@ -270,6 +270,7 @@ function copyDataArray(value: object, length: number): unknown[] | null {
 interface OwnEntry {
   key: string;
   value: unknown;
+  enumerable: boolean;
 }
 
 function snapshotOwnEntries(record: object): OwnEntry[] | null {
@@ -282,9 +283,14 @@ function snapshotOwnEntries(record: object): OwnEntry[] | null {
   const entries: OwnEntry[] = [];
   for (const key of keys) {
     if (typeof key !== 'string') return null;
-    const read = readOwnField(record, key);
-    if (!read.ok || !read.present) return null;
-    entries.push({ key, value: read.value });
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(record, key);
+    } catch {
+      return null;
+    }
+    if (descriptor === undefined || !('value' in descriptor)) return null;
+    entries.push({ key, value: descriptor.value, enumerable: descriptor.enumerable === true });
   }
   return entries;
 }
@@ -300,7 +306,7 @@ function cloneSlotsWithUpdate(
     Object.defineProperty(out, entry.key, {
       value,
       writable: true,
-      enumerable: true,
+      enumerable: entry.enumerable,
       configurable: true,
     });
   }
@@ -387,7 +393,7 @@ function cloneNodeWithSlots(entries: readonly OwnEntry[], nextSlots: Record<stri
       Object.defineProperty(out, 'slots', {
         value: nextSlots,
         writable: true,
-        enumerable: true,
+        enumerable: entry.enumerable,
         configurable: true,
       });
       placedSlots = true;
@@ -396,7 +402,7 @@ function cloneNodeWithSlots(entries: readonly OwnEntry[], nextSlots: Record<stri
     Object.defineProperty(out, entry.key, {
       value: entry.value,
       writable: true,
-      enumerable: true,
+      enumerable: entry.enumerable,
       configurable: true,
     });
   }
@@ -466,6 +472,7 @@ function applyAtPath(
       nodeEntries.push({
         key: entry.key,
         value: cloneFixerInput(entry.value, { remaining: MAX_FIXER_INPUT_VALUES }, 0, new Set<object>(), true),
+        enumerable: entry.enumerable,
       });
     } catch {
       return null;
@@ -502,7 +509,7 @@ function applyAtPath(
   let replacedTargetSlot = false;
   for (const entry of slotsEntries) {
     if (entry.key === seg.slot) {
-      slotsSnapshots.push({ key: entry.key, value: copied });
+      slotsSnapshots.push({ key: entry.key, value: copied, enumerable: entry.enumerable });
       replacedTargetSlot = true;
       continue;
     }
@@ -529,7 +536,7 @@ function applyAtPath(
     if (!hasOnlyArrayIndexes(entry.value as object, entryLength.value)) return null;
     const copiedSlot = copyDataArray(entry.value as object, entryLength.value);
     if (copiedSlot === null) return null;
-    slotsSnapshots.push({ key: entry.key, value: copiedSlot });
+    slotsSnapshots.push({ key: entry.key, value: copiedSlot, enumerable: entry.enumerable });
   }
   if (!replacedTargetSlot) return null;
   const appliedNode = applyAtPath(
