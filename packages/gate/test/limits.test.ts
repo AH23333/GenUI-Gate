@@ -601,6 +601,31 @@ describe('checkLimits', () => {
   });
 });
 
+describe('checkLimits non-plain node guard', () => {
+  it('rejects array-shaped and class-instance nodes', () => {
+    const arrayNode = Object.assign([], { id: 'root', type: 'Text', props: {}, slots: {} });
+    const arrayViolations = checkLimits(arrayNode as unknown as IRNode, DEFAULT_LIMITS);
+    expect(arrayViolations).toHaveLength(1);
+    expect(arrayViolations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+      nodePath: '<root>',
+    });
+    expect(arrayViolations[0]!.message).toContain('not a plain object');
+
+    class NodeInstance {
+      id = 'root';
+      type = 'Text';
+      props = {};
+      slots = {};
+    }
+    const instanceViolations = checkLimits(new NodeInstance() as unknown as IRNode, DEFAULT_LIMITS);
+    expect(instanceViolations.some((v) => v.ruleId === 'limits.unreadable-node' && v.action === 'block')).toBe(
+      true,
+    );
+  });
+});
+
 describe('checkLimits sparse prop array guard', () => {
   it('rejects a sparse prop array proxy without scanning indices', () => {
     const target = new Array(100_000);

@@ -363,6 +363,20 @@ describe('checkWhitelist', () => {
   });
 });
 
+describe('checkWhitelist non-plain node guard', () => {
+  it('rejects array-shaped root nodes', () => {
+    const arrayNode = Object.assign([], { id: 'root', type: 'Text', props: {}, slots: {} });
+    const violations = checkWhitelist(arrayNode as unknown as IRNode, catalog);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+      nodePath: '<root>',
+    });
+    expect(violations[0]!.message).toContain('plain object');
+  });
+});
+
 describe('sparse slot children DoS guard', () => {
   it('rejects huge sparse child arrays with one violation instead of per-index allocation', () => {
     const ir = {

@@ -324,6 +324,11 @@ export function checkLimits(
     }
     nodeCount += 1;
 
+    if (!isPlainRecord(node)) {
+      pushUnreadable(violations, path, `node at ${path} is not a plain object`);
+      continue;
+    }
+
     if (nodeCount > resolved.maxNodes) {
       violations.push({
         ruleId: 'limits.node-count',

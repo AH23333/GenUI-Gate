@@ -1692,6 +1692,20 @@ describe('deep-test properties (fast-check, >=100 runs)', () => {
   });
 });
 
+describe('checkSchema non-plain node guard', () => {
+  it('rejects array-shaped root nodes', () => {
+    const arrayNode = Object.assign([], { id: 'root', type: 'Text', props: {}, slots: {} });
+    const violations = checkSchema(arrayNode as unknown as IRNode, { Text: { propsSchema: { type: 'object' } } });
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+      nodePath: '<root>',
+    });
+    expect(violations[0]!.message).toContain('plain object');
+  });
+});
+
 describe('schema sparse array snapshot guard', () => {
   function fakeArray(length: number, value: string): { fake: unknown[]; calls: () => number } {
     let descriptorCalls = 0;

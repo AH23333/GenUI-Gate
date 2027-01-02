@@ -655,6 +655,20 @@ describe('gate pipeline with budget stage', () => {
   });
 });
 
+describe('checkBudget non-plain node guard', () => {
+  it('rejects array-shaped root nodes instead of traversing their named fields', () => {
+    const arrayNode = Object.assign([], { id: 'root', type: 'Text', props: {}, slots: {} });
+    const violations = checkBudget(arrayNode as unknown as IRNode, DEFAULT_BUDGETS);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({
+      ruleId: 'limits.unreadable-node',
+      action: 'block',
+      nodePath: '<root>',
+    });
+    expect(violations[0]!.message).toContain('plain object');
+  });
+});
+
 describe('checkBudget sparse slot children guard', () => {
   it('rejects sparse slot children without materializing per-index violations', () => {
     const slots: Record<string, IRNode[]> = { default: new Array(100_000) };

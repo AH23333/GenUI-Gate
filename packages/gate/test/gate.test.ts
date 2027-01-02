@@ -436,6 +436,39 @@ describe('gate hostile IR descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('blocks array-shaped and non-plain node objects at the root and in slots', () => {
+    const arrayRoot = Object.assign([], { id: 'root', type: 'Text', props: {}, slots: {} });
+    const rootResult = gate(arrayRoot as unknown as IRNode);
+    expect(rootResult.verdict).toBe('block');
+    expect(rootResult.trace).toContainEqual(
+      expect.objectContaining({ ruleId: 'limits.unreadable-node', action: 'block', nodePath: '<root>' }),
+    );
+
+    class NodeInstance {
+      id = 'root';
+      type = 'Text';
+      props = {};
+      slots = {};
+    }
+    expect(gate(new NodeInstance() as unknown as IRNode).verdict).toBe('block');
+
+    const arrayChild = Object.assign([], { id: 'child', type: 'Text', props: {}, slots: {} });
+    const nested = gate({
+      id: 'root',
+      type: 'Column',
+      props: {},
+      slots: { default: [arrayChild as unknown as IRNode] },
+    } as IRNode);
+    expect(nested.verdict).toBe('block');
+    expect(nested.trace).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'limits.unreadable-node',
+        action: 'block',
+        nodePath: '<root>/slots.default[0]',
+      }),
+    );
+  });
+
   it('blocks slot children arrays carrying extra own properties at the cycle gate', () => {
     const named = [leaf('child')];
     Object.defineProperty(named, 'extra', { value: 'hidden', enumerable: false });

@@ -98,8 +98,8 @@ export function checkWhitelist(root: IRNode, catalog: Catalog): TraceEntry[] {
       continue;
     }
     const { node, path } = frame;
-    if (node === null || typeof node !== 'object') {
-      violations.push(unreadableNodeTrace(path, 'node must be an object'));
+    if (!isPlainRecord(node)) {
+      violations.push(unreadableNodeTrace(path, 'node must be a plain object'));
       continue;
     }
     if (onPath.has(node)) {

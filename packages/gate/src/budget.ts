@@ -412,8 +412,8 @@ export function checkBudget(root: IRNode, budgets: Budgets): TraceEntry[] {
       onPath.delete(node);
       continue;
     }
-    if (node === null || typeof node !== 'object') {
-      violations.push(unreadableNode(path, 'node must be an object'));
+    if (!isPlainRecord(node)) {
+      violations.push(unreadableNode(path, 'node must be a plain object'));
       continue;
     }
     if (onPath.has(node)) {
