@@ -80,6 +80,9 @@ export function renderGithub(report: AuditReport, file: string): string {
   if (typeof file !== 'string') {
     throw new RangeError('renderGithub file must be a string');
   }
+  if (safeText(file).trim() === '') {
+    throw new RangeError('renderGithub file must be a non-empty string');
+  }
   const snapshot = snapshotAuditReport(report);
   const lines: string[] = [];
   const reasons = blockReasons(snapshot);

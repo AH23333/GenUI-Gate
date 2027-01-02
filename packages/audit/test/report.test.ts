@@ -219,6 +219,13 @@ describe('renderGithub file argument validation', () => {
     }
     expect(reads).toBe(0);
   });
+
+  it('rejects blank or control-only file arguments instead of emitting malformed annotations', () => {
+    const report = passingReport();
+    for (const file of ['', '   ', '\n\t', '\u001b']) {
+      expect(() => renderGithub(report, file)).toThrow(/file must be a non-empty string/);
+    }
+  });
 });
 
 describe('audit report numeric validation', () => {
