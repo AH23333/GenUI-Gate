@@ -656,6 +656,10 @@ export class TxSession {
       remaining: number;
     } | null = null;
     let pendingLockAbort = false;
+    // 普通 revert 的 step 序列：存活回滚每次 attempt 从 1 递增；崩溃/重启或
+    // revert-failed 后下一次 attempt 可重新从 1 开始，因此只允许「紧邻
+    // 上一条普通 revert 的 step+1」或「从 1 重置」，其余伪造序列 fail-loud。
+    let lastNormalRevertStep: number | null = null;
 
     const trackTx = (payload: Record<string, JsonValue>, seq: number): string => {
       const txId = requireString(payload, 'txId', seq);
@@ -677,6 +681,8 @@ export class TxSession {
     for (const entry of ledger.getEntries()) {
       replayedEntries += 1;
       if (!SESSION_ENTRY_KINDS.has(entry.kind)) continue;
+      const previousNormalRevertStep = lastNormalRevertStep;
+      lastNormalRevertStep = null;
       const seq = entry.seq;
       const payload = payloadObject(entry);
       if (pendingLockAbort && entry.kind !== 'lock') {
@@ -1023,9 +1029,22 @@ export class TxSession {
           if (kind !== top.actions[actionIndex]!.kind) {
             throw new RangeError(`ledger entry ${seq} (revert): actionKind mismatch at index ${actionIndex}`);
           }
+          if (previousNormalRevertStep === null) {
+            if (step !== 1) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert): step ${step} must be 1 at the start of a rollback attempt`,
+              );
+            }
+          } else if (step !== 1 && step !== previousNormalRevertStep + 1) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert): step ${step} must be 1 or ${previousNormalRevertStep + 1}`,
+            );
+          }
           top.actions[actionIndex]!.compensated = true;
           if (top.actions.every((action) => action.compensated)) {
             stack.pop();
+          } else {
+            lastNormalRevertStep = step;
           }
           break;
         }

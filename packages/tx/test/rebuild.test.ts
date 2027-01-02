@@ -1645,3 +1645,53 @@ describe('KAN-498 commit-atomic revert step consistency', () => {
     expect(report.orphaned).toEqual([]);
   });
 });
+
+describe('KAN-499 normal revert step sequence consistency', () => {
+  const res: ActionResolver = (kind) => ({ kind, describe: {}, apply: async () => ({}), rollback: async () => {} });
+  const stage3 = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [{ actionKind: 'b0', describe: {} }, { actionKind: 'b1', describe: {} }, { actionKind: 'b2', describe: {} }],
+    requiresConfirmation: false,
+  };
+  const commit3 = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [
+      { actionKind: 'b0', evidence: { e: 0 } },
+      { actionKind: 'b1', evidence: { e: 1 } },
+      { actionKind: 'b2', evidence: { e: 2 } },
+    ],
+  };
+  const revert = (index: number, step: number) => ({
+    txId: 't1', unitType: 'batch' as const, actionKind: `b${index}`, actionIndex: index, step,
+  });
+  function ledgerWithReverts(steps: number[]) {
+    const l = new TxLedger();
+    l.append('stage', stage3);
+    l.append('commit', commit3);
+    // b2, b1, b0 is the only valid reverse compensation order.
+    steps.forEach((step, order) => l.append('revert', revert(2 - order, step)));
+    return l;
+  }
+  it('rejects a first revert step that does not start at 1', () => {
+    expect(() => TxSession.rebuild(ledgerWithReverts([99]), res)).toThrow(/step 99 must be 1/);
+  });
+  it('rejects a gap in consecutive revert steps', () => {
+    expect(() => TxSession.rebuild(ledgerWithReverts([1, 3]), res)).toThrow(/step 3 must be 1 or 2/);
+  });
+  it('rejects a retry step above 1 after revert-failed', () => {
+    const l = new TxLedger();
+    l.append('stage', stage3);
+    l.append('commit', commit3);
+    l.append('revert', revert(2, 1));
+    l.append('revert-failed', {
+      txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, error: 'boom',
+      remainingActions: 2, remainingSteps: 1,
+    });
+    l.append('revert', revert(1, 2));
+    expect(() => TxSession.rebuild(l, res)).toThrow(/step 2 must be 1/);
+  });
+  it('accepts live consecutive steps and crash-restart resets to 1', () => {
+    expect(TxSession.rebuild(ledgerWithReverts([1, 2, 3]), res).report.liveUnits).toBe(0);
+    expect(TxSession.rebuild(ledgerWithReverts([1, 1, 2]), res).report.liveUnits).toBe(0);
+  });
+});
