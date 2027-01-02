@@ -237,7 +237,11 @@ function validateCommitResult(raw: unknown): CommitResult {
   } else if (proposal !== null) {
     throw new RangeError(`${label}.proposal must be null unless status is committed`);
   }
-  return raw as CommitResult;
+  return Object.freeze({
+    status: status as CommitResult['status'],
+    proposal: proposal as CommitResult['proposal'],
+    supersededId: supersededId as string | null,
+  });
 }
 
 function validateAbortResult(raw: unknown): AbortResult {
@@ -256,7 +260,10 @@ function validateAbortResult(raw: unknown): AbortResult {
   if (status === 'no-staged' && abortedId !== null) {
     throw new RangeError(`${label}.abortedId must be null when status is no-staged`);
   }
-  return raw as AbortResult;
+  return Object.freeze({
+    status: status as AbortResult['status'],
+    abortedId: abortedId as string | null,
+  });
 }
 
 function validateRevertResult(raw: unknown): RevertResult {
@@ -285,7 +292,12 @@ function validateRevertResult(raw: unknown): RevertResult {
   } else if (snapshot !== null || revertedProposalId !== null) {
     throw new RangeError(`${label}.snapshot and revertedProposalId must be null unless status is reverted`);
   }
-  return raw as RevertResult;
+  return Object.freeze({
+    status: status as RevertResult['status'],
+    snapshot: snapshot as RevertResult['snapshot'],
+    revertedProposalId: revertedProposalId as string | null,
+    cancelledInflight: cancelledInflight as number,
+  });
 }
 
 function readDeniedField(denied: object, key: string): unknown {
@@ -419,7 +431,7 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
     throw new RangeError('loop state.queueFrames must be a non-negative safe integer');
   }
   if (typeof resyncRequired !== 'boolean') throw new RangeError('loop state.resyncRequired must be a boolean');
-  return {
+  return Object.freeze({
     zone,
     surfaceId,
     applied: safeApplied,
@@ -428,7 +440,7 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
     locked,
     queueFrames,
     resyncRequired,
-  };
+  });
 }
 
 /**
@@ -472,11 +484,7 @@ export class LoopBridge implements SurfaceController {
 
   /** 提议一帧（goal 确定性：同 goal 恒同一帧） */
   propose(goal: ProposerGoal): ClosedLoopState {
-    return this.runWithSync(() => {
-      const result = this.ops.propose(goal);
-      snapshotLoopState(result);
-      return result;
-    });
+    return this.runWithSync(() => snapshotLoopState(this.ops.propose(goal)));
   }
 
   confirm(): CommitResult {

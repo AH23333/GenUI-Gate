@@ -434,6 +434,79 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     }
   });
 
+  it('returns frozen snapshots of propose and action results instead of caller-owned proxies (KAN-668)', () => {
+    const node = (id: string) => ({ id, type: 'Text', props: {}, slots: {} });
+    const state = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 1,
+      resyncRequired: false,
+    };
+    const tamperedState = new Proxy(state, {
+      get(obj, prop, receiver) {
+        if (prop === 'zone') return 'tampered';
+        return Reflect.get(obj, prop, receiver);
+      },
+    });
+    const tampered = (target: Record<string, unknown>) =>
+      new Proxy(target, {
+        get(obj, prop, receiver) {
+          if (prop === 'status') return 'tampered';
+          if (prop === 'snapshot') return null;
+          return Reflect.get(obj, prop, receiver);
+        },
+      });
+    const rawConfirm = tampered({
+      status: 'committed',
+      proposal: { irPrime: node('n1') },
+      supersededId: null,
+    });
+    const rawAbort = tampered({ status: 'aborted', abortedId: 'p1' });
+    const rawRevert = tampered({
+      status: 'reverted',
+      snapshot: { irPrime: node('n2') },
+      revertedProposalId: 'p2',
+      cancelledInflight: 1,
+    });
+    const loop = {
+      propose: () => tamperedState,
+      confirm: () => rawConfirm,
+      discard: () => rawAbort,
+      revert: () => rawRevert,
+      lock: () => undefined,
+      unlock: () => undefined,
+      state: () => state,
+    } as unknown as ClosedLoop;
+    const bridge = new LoopBridge(loop);
+
+    const proposed = bridge.propose({ ruleId: 'x', params: {} });
+    expect(proposed).not.toBe(tamperedState);
+    expect(Object.isFrozen(proposed)).toBe(true);
+    expect(proposed.zone).toBe('main');
+    expect(proposed.queueFrames).toBe(1);
+
+    const confirmed = bridge.confirm();
+    expect(confirmed).not.toBe(rawConfirm);
+    expect(Object.isFrozen(confirmed)).toBe(true);
+    expect(confirmed.status).toBe('committed');
+    expect(confirmed.proposal?.irPrime.id).toBe('n1');
+
+    const aborted = bridge.abortPreview();
+    expect(aborted).not.toBe(rawAbort);
+    expect(Object.isFrozen(aborted)).toBe(true);
+    expect(aborted).toEqual({ status: 'aborted', abortedId: 'p1' });
+
+    const reverted = bridge.revert(1);
+    expect(reverted).not.toBe(rawRevert);
+    expect(Object.isFrozen(reverted)).toBe(true);
+    expect(reverted.status).toBe('reverted');
+    expect(reverted.snapshot?.irPrime.id).toBe('n2');
+  });
+
   it('无变化不通知：unlock 未锁 / revert 无快照均零 notify', () => {
     const bridge = new LoopBridge(makeLoop());
     const listener = vi.fn();
