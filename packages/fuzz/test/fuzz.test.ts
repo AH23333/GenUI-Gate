@@ -509,6 +509,8 @@ describe('fuzz harness descriptor boundaries', () => {
     rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, timeBudgetMs: Number.NaN }));
     rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, timeBudgetMs: '1' } as unknown as RunOptions));
     rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: 42 } as unknown as RunOptions));
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: '' }));
+    rejects(() => runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: '   ' }));
     expect(
       runFuzzTarget(baseTarget, { ...baseOptions, artifactDir: '/tmp/genui-unused', corpusTexts: ['seed'] }).iterations,
     ).toBe(1);

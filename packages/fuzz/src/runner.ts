@@ -298,8 +298,8 @@ function snapshotRunOptions(options: RunOptions): SnapshotRunOptions {
   const artifactField = readListedField(options, 'artifactDir', 'fuzz options', listedKeys);
   let artifactDir: string | undefined;
   if (artifactField.present && artifactField.value !== undefined) {
-    if (typeof artifactField.value !== 'string') {
-      throw new RangeError('fuzz options.artifactDir must be a string');
+    if (typeof artifactField.value !== 'string' || artifactField.value.trim() === '') {
+      throw new RangeError('fuzz options.artifactDir must be a non-empty string');
     }
     artifactDir = artifactField.value;
   }
