@@ -877,4 +877,54 @@ describe('corpus CLI descriptor boundaries', () => {
     });
     expect(runCorpusCli(symbolOnly, ROOTS, PATHS, VERSION, ['--version'])).toBe(0);
   });
+
+  it('formats hostile thrown objects without invoking coercion hooks or message getters', () => {
+    const makeListIo = (list: () => string[]) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const io: CliIo = {
+        read: () => '',
+        list,
+        exists: () => false,
+        write: () => {},
+        stdout: (text) => out.push(text),
+        stderr: (text) => err.push(text),
+      };
+      return { io, out, err };
+    };
+
+    let toStringGets = 0;
+    let toStringCalls = 0;
+    const hostile = {
+      get toString() {
+        toStringGets += 1;
+        return () => {
+          toStringCalls += 1;
+          return 'PWNED';
+        };
+      },
+    };
+    const first = makeListIo(() => {
+      throw hostile;
+    });
+    expect(runCorpusCli(first.io, ROOTS, PATHS, VERSION, ['list'])).toBe(1);
+    expect(first.err.join('')).toBe('corpus: unknown error\n');
+    expect(toStringGets).toBe(0);
+    expect(toStringCalls).toBe(0);
+
+    let messageGets = 0;
+    const evilError = Object.create(Error.prototype) as Error;
+    Object.defineProperty(evilError, 'message', {
+      get() {
+        messageGets += 1;
+        return 'GETTER_MESSAGE';
+      },
+    });
+    const second = makeListIo(() => {
+      throw evilError;
+    });
+    expect(runCorpusCli(second.io, ROOTS, PATHS, VERSION, ['list'])).toBe(1);
+    expect(second.err.join('')).toBe('corpus: unknown error\n');
+    expect(messageGets).toBe(0);
+  });
 });

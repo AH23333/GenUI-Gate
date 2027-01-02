@@ -336,7 +336,7 @@ export function runCorpusCli(
   try {
     specimens = loadCorpus(safeIo, safeRoots);
   } catch (error) {
-    safeIo.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
+    safeIo.stderr(`corpus: ${safeText(errorMessage(error))}\n`);
     return 1;
   }
 
@@ -399,7 +399,7 @@ function runBuild(io: CliIo, paths: CliPaths, specimens: readonly CorpusSpecimen
     io.stdout(`${specimens.length} specimen(s) -> manifest.json + ${files.length} site file(s) under ${safeText(paths.distDir)}\n`);
     return 0;
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     io.stderr(`corpus: cannot write build output: ${safeText(detail)}\n`);
     return 1;
   }
@@ -517,7 +517,7 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
   } catch (error) {
     io.stderr(
       `corpus: the current corpus does not load (${
-        safeText(error instanceof Error ? error.message : String(error))
+        safeText(errorMessage(error))
       }); fix it before capturing\n`,
     );
     return 1;
@@ -526,7 +526,7 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
   try {
     id = captureSpecimenId({ file: parsed.out, group: parsed.group });
   } catch (error) {
-    io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
+    io.stderr(`corpus: ${safeText(errorMessage(error))}\n`);
     return 1;
   }
   if (specimens.some((specimen) => specimen.id === id)) {
@@ -554,7 +554,7 @@ function runCapture(io: CliIo, roots: CorpusRoots, args: readonly string[]): num
     };
     result = captureSpecimen(captureIo, roots, request);
   } catch (error) {
-    io.stderr(`corpus: ${safeText(error instanceof Error ? error.message : String(error))}\n`);
+    io.stderr(`corpus: ${safeText(errorMessage(error))}\n`);
     return 1;
   }
   const group = parsed.group ?? 'community';
