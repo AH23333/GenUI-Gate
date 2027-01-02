@@ -894,6 +894,34 @@ describe('人工确认 / 拒绝 / 回滚', () => {
     expect(controller.getSnapshot().staged).toBeNull();
   });
 
+  it('preserves the primary operation error when a subscriber also throws during refresh (KAN-655)', () => {
+    let applied: unknown = null;
+    const session = {
+      stage: () => ({ status: 'denied-blocked' }),
+      commit: () => {
+        applied = { verdict: 'pass', irPrime: node('n1') };
+        throw new Error('commit boom');
+      },
+      abort: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', restoredId: null }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => applied,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({
+      zone: 'main',
+      session,
+      evaluate: specEvaluate,
+    });
+    controller.subscribe(() => {
+      throw new Error('controller listener boom');
+    });
+    expect(() => controller.confirm()).toThrow('commit boom');
+    expect(controller.getSnapshot().applied?.irPrime.id).toBe('n1');
+  });
+
   it('abortPreview() → 回到无 staged', () => {
     const { controller } = wired();
     controller.ingestFrame(frame(1, 'pass'));

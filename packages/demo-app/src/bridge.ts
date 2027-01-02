@@ -306,51 +306,50 @@ export class LoopBridge implements SurfaceController {
 
   /** 提议一帧（goal 确定性：同 goal 恒同一帧） */
   propose(goal: ProposerGoal): ClosedLoopState {
-    try {
-      return this.ops.propose(goal);
-    } finally {
-      this.sync();
-    }
+    return this.runWithSync(() => this.ops.propose(goal));
   }
 
   confirm(): CommitResult {
-    try {
-      return this.ops.confirm();
-    } finally {
-      this.sync();
-    }
+    return this.runWithSync(() => this.ops.confirm());
   }
 
   abortPreview(): AbortResult {
-    try {
-      return this.ops.discard();
-    } finally {
-      this.sync();
-    }
+    return this.runWithSync(() => this.ops.discard());
   }
 
   revert(steps = 1): RevertResult {
-    try {
-      return this.ops.revert(steps);
-    } finally {
-      this.sync();
-    }
+    return this.runWithSync(() => this.ops.revert(steps));
   }
 
   lock(): void {
-    try {
+    this.runWithSync(() => {
       this.ops.lock();
-    } finally {
-      this.sync();
-    }
+    });
   }
 
   unlock(): void {
-    try {
+    this.runWithSync(() => {
       this.ops.unlock();
-    } finally {
-      this.sync();
+    });
+  }
+
+  private runWithSync<T>(operation: () => T): T {
+    let result: T;
+    try {
+      result = operation();
+    } catch (error) {
+      // A loop method can mutate state and then throw (observer failure).
+      // Sync so snapshots/subscribers observe the landed state, but preserve
+      // the primary operation error if a subscriber also throws during sync.
+      try {
+        this.sync();
+      } catch {
+        // Secondary sync/listener error must not replace the operation error.
+      }
+      throw error;
     }
+    this.sync();
+    return result;
   }
 
   private mapState(raw: unknown): SurfaceState {

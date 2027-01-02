@@ -491,46 +491,48 @@ export class GateSurfaceController implements SurfaceController {
 
   /** 人工确认（Apply）：commit(confirmed: true) → 指标记 userConfirmed */
   confirm(): CommitResult {
-    try {
-      return this.session.commit(this.zone, { confirmed: true });
-    } finally {
-      // Session 先落定状态再回调观察者；onEvent 抛错向上传播时仍必须刷新快照，
-      // 否则快照缓存停留在提交前（applied/staged 与实际 session 脱节）。
-      this.refresh();
-    }
+    return this.runWithRefresh(() => this.session.commit(this.zone, { confirmed: true }));
   }
 
   /** 人工拒绝（Discard） */
   abortPreview(): AbortResult {
-    try {
-      return this.session.abort(this.zone);
-    } finally {
-      this.refresh();
-    }
+    return this.runWithRefresh(() => this.session.abort(this.zone));
   }
 
   revert(steps = 1): RevertResult {
-    try {
-      return this.session.revert(this.zone, steps);
-    } finally {
-      this.refresh();
-    }
+    return this.runWithRefresh(() => this.session.revert(this.zone, steps));
   }
 
   lock(): void {
-    try {
+    this.runWithRefresh(() => {
       this.session.lockZone(this.zone);
-    } finally {
-      this.refresh();
-    }
+    });
   }
 
   unlock(): void {
-    try {
+    this.runWithRefresh(() => {
       this.session.unlockZone(this.zone);
-    } finally {
-      this.refresh();
+    });
+  }
+
+  private runWithRefresh<T>(operation: () => T): T {
+    let result: T;
+    try {
+      result = operation();
+    } catch (error) {
+      // Session first updates its state and then invokes observers; an observer
+      // failure propagates from the operation even though the state landed.
+      // Refresh so the snapshot still reflects that state, but never let a
+      // subscriber failure mask the primary operation error.
+      try {
+        this.refresh();
+      } catch {
+        // Secondary refresh/listener error must not replace the operation error.
+      }
+      throw error;
     }
+    this.refresh();
+    return result;
   }
 
   /** 背压后重同步路径：清空帧队列（宿主随后 reset adapter + 全量重放） */

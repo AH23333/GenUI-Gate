@@ -425,4 +425,35 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     }
     expect(listener).toHaveBeenCalledTimes(5);
   });
+
+  it('preserves the primary loop error when a subscriber also throws during sync (KAN-655)', () => {
+    let state = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const loop = {
+      propose: () => state,
+      confirm: () => {
+        state = { ...state, locked: true };
+        throw new Error('loop confirm boom');
+      },
+      discard: () => ({ status: 'no-staged', abortedId: null }),
+      state: () => state,
+      revert: () => ({ status: 'no-snapshot', restoredId: null }),
+      lock: () => undefined,
+      unlock: () => undefined,
+    } as unknown as ClosedLoop;
+    const bridge = new LoopBridge(loop);
+    bridge.subscribe(() => {
+      throw new Error('bridge listener boom');
+    });
+    expect(() => bridge.confirm()).toThrow('loop confirm boom');
+    expect(bridge.getSnapshot().locked).toBe(true);
+  });
 });
