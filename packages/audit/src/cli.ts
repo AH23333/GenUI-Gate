@@ -245,7 +245,7 @@ Exit codes: 0 verified, 1 usage/caller-configuration or file I/O error, 2 verifi
 /** Read an option value; a following flag or empty token is never a value (prevents swallowing options). */
 function optionValue(argv: string[], index: number): string | undefined {
   const value = argv[index + 1];
-  if (value === undefined || value === '' || value.startsWith('-')) return undefined;
+  if (value === undefined || value.trim() === '' || value.startsWith('-')) return undefined;
   return value;
 }
 

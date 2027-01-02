@@ -344,6 +344,27 @@ describe('runCli (pure core)', () => {
     }
   });
 
+  it('rejects whitespace-only option values instead of treating them as paths or flags', () => {
+    for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      const cases: Array<[string[], string]> = [
+        [['--html', blank, PASSING_FIXTURE], '--html'],
+        [['--policy', blank, PASSING_FIXTURE], '--policy'],
+        [['verify', 'b.json', '--key', blank], '--key'],
+        [['ledger', 'l.json', '--sign', blank, '--anchor-out', 'a.json'], '--sign'],
+        [['ledger', 'l.json', '--anchor-out', blank, '--sign', 'k.pem'], '--anchor-out'],
+      ];
+      for (const [args, flag] of cases) {
+        const io = new RecordingIo();
+        io.readImpl = () => {
+          throw new Error('must not read a file while parsing a blank option');
+        };
+        expect(runCli(args, io, 'v-test'), `${flag}=${JSON.stringify(blank)}`).toBe(1);
+        expect(io.err[0], `${flag}=${JSON.stringify(blank)}`).toContain(`${flag} requires a value`);
+        expect(io.writes, `${flag}=${JSON.stringify(blank)}`).toHaveLength(0);
+      }
+    }
+  });
+
   it('writes an HTML report next to the text report on stdout', () => {
     const io = new RecordingIo();
     io.readImpl = (path) => readFileSync(path, 'utf8');
