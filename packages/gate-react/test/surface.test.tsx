@@ -472,6 +472,20 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     );
   });
 
+  it('rejects unknown and symbol props instead of silently ignoring typos', () => {
+    const w = wired();
+    const catalog = makeCatalog(w.onClick);
+    expect(() =>
+      GateSurface({ controller: w.controller, catalog, pendingbadge: 'pending' } as never),
+    ).toThrow(/gate-surface: props has unknown key "pendingbadge" \(known: controller, catalog, fallback, confirmBar, empty, pendingBadge, onSkip\)/);
+    const symbolProps: Record<string | symbol, unknown> = { controller: w.controller, catalog };
+    symbolProps[Symbol('extra')] = true;
+    expect(() => GateSurface(symbolProps as never)).toThrow(/gate-surface: props has unknown key "Symbol\(extra\)"/);
+    const hiddenProps: Record<string, unknown> = { controller: w.controller, catalog };
+    Object.defineProperty(hiddenProps, 'pendingbadge', { value: 'p', enumerable: false });
+    expect(() => GateSurface(hiddenProps as never)).toThrow(/gate-surface: props has unknown key "pendingbadge"/);
+  });
+
   it('rejects invalid staged verdict and denied reason enum values', () => {
     const w = wired();
     const catalog = makeCatalog(w.onClick);

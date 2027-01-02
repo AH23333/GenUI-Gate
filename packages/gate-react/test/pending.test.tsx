@@ -280,6 +280,22 @@ describe('pending 渲染态（v2 §5.2）', () => {
     );
   });
 
+  it('rejects unknown and symbol props instead of silently ignoring typos', () => {
+    expect(() => PendingBoundary({ children: null, badgee: 'typo' } as never)).toThrow(
+      /pending-boundary: props has unknown key "badgee" \(known: children, badge\)/,
+    );
+    const symbolProps: Record<string | symbol, unknown> = { children: null };
+    symbolProps[Symbol('extra')] = true;
+    expect(() => PendingBoundary(symbolProps as never)).toThrow(
+      /pending-boundary: props has unknown key "Symbol\(extra\)"/,
+    );
+    const hiddenProps: Record<string, unknown> = { children: null };
+    Object.defineProperty(hiddenProps, 'badgee', { value: 'p', enumerable: false });
+    expect(() => PendingBoundary(hiddenProps as never)).toThrow(
+      /pending-boundary: props has unknown key "badgee"/,
+    );
+  });
+
   it('rejects non-plain props instead of dropping inherited badge', () => {
     const inherited = Object.assign(Object.create({ badge: 'Inherited badge' }), { children: null });
     expect(() => PendingBoundary(inherited as never)).toThrow(

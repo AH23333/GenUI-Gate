@@ -195,7 +195,7 @@ function collectSlotNodes(slots: Record<string, unknown>): IRNode[] | null {
   return out;
 }
 
-function snapshotIrViewPropKeys(props: unknown): ReadonlySet<string> {
+function snapshotIrViewPropKeys(props: unknown, knownKeys: readonly string[]): ReadonlySet<string> {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('ir-view: props must be an object with own data properties');
   }
@@ -218,7 +218,12 @@ function snapshotIrViewPropKeys(props: unknown): ReadonlySet<string> {
   }
   const listedKeys = new Set<string>();
   for (const key of keys) {
-    if (typeof key === 'string') listedKeys.add(key);
+    if (typeof key !== 'string' || !knownKeys.includes(key)) {
+      throw new RangeError(
+        `ir-view: props has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
+      );
+    }
+    listedKeys.add(key);
   }
   return listedKeys;
 }
@@ -244,7 +249,7 @@ function readIrViewProp(props: object, key: string, listedKeys: ReadonlySet<stri
 
 /** IR′ → React 渲染入口（v2 §6.3：渲染器只消费 Gate 产物） */
 export function IrView(rawProps: IrViewProps): ReactElement {
-  const listedKeys = snapshotIrViewPropKeys(rawProps);
+  const listedKeys = snapshotIrViewPropKeys(rawProps, ['node', 'catalog', 'onSkip']);
   const node = readIrViewProp(rawProps as object, 'node', listedKeys) as IRNode;
   const catalog = readIrViewProp(rawProps as object, 'catalog', listedKeys) as ComponentCatalog;
   const onSkipRaw = readIrViewProp(rawProps as object, 'onSkip', listedKeys);
@@ -261,7 +266,7 @@ export function IrView(rawProps: IrViewProps): ReactElement {
 
 /** 槽位子树渲染（catalog 组件内可用它渲染具名槽位，catalog 经上下文透传） */
 export function IrNodesView(rawProps: IrNodesViewProps): ReactElement {
-  const listedKeys = snapshotIrViewPropKeys(rawProps);
+  const listedKeys = snapshotIrViewPropKeys(rawProps, ['nodes']);
   const nodes = readIrViewProp(rawProps as object, 'nodes', listedKeys) as readonly IRNode[];
   const ctx = useContext(IrContext);
   const skipInvalid = (): ReactElement => {

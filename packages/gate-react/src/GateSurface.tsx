@@ -100,9 +100,15 @@ function snapshotSurfacePropKeys(props: object): ReadonlySet<string> {
   } catch {
     throw new RangeError('gate-surface: props must be an object with own data properties');
   }
+  const knownKeys = ['controller', 'catalog', 'fallback', 'confirmBar', 'empty', 'pendingBadge', 'onSkip'] as const;
   const listedKeys = new Set<string>();
   for (const key of keys) {
-    if (typeof key === 'string') listedKeys.add(key);
+    if (typeof key !== 'string' || !(knownKeys as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `gate-surface: props has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
+      );
+    }
+    listedKeys.add(key);
   }
   return listedKeys;
 }

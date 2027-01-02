@@ -32,9 +32,15 @@ function snapshotPendingPropKeys(props: object): ReadonlySet<string> {
   } catch {
     throw new RangeError('pending-boundary: props must be an object with own data properties');
   }
+  const knownKeys = ['children', 'badge'] as const;
   const listedKeys = new Set<string>();
   for (const key of keys) {
-    if (typeof key === 'string') listedKeys.add(key);
+    if (typeof key !== 'string' || !(knownKeys as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `pending-boundary: props has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
+      );
+    }
+    listedKeys.add(key);
   }
   return listedKeys;
 }

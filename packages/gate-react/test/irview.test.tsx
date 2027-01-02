@@ -518,6 +518,22 @@ describe('IrView（IR′ → React 渲染）', () => {
     );
   });
 
+  it('rejects unknown and symbol props on IrView and IrNodesView instead of ignoring typos', () => {
+    const tree = n('a', 'Label', { text: 'hi' });
+    expect(() => IrView({ node: tree, catalog, nodes: [tree] } as never)).toThrow(
+      /ir-view: props has unknown key "nodes" \(known: node, catalog, onSkip\)/,
+    );
+    expect(() => IrNodesView({ nodes: [tree], catalog } as never)).toThrow(
+      /ir-view: props has unknown key "catalog" \(known: nodes\)/,
+    );
+    const symbolProps: Record<string | symbol, unknown> = { node: tree, catalog };
+    symbolProps[Symbol('extra')] = true;
+    expect(() => IrView(symbolProps as never)).toThrow(/ir-view: props has unknown key "Symbol\(extra\)"/);
+    const hiddenProps: Record<string, unknown> = { nodes: [tree] };
+    Object.defineProperty(hiddenProps, 'catalog', { value: catalog, enumerable: false });
+    expect(() => IrNodesView(hiddenProps as never)).toThrow(/ir-view: props has unknown key "catalog"/);
+  });
+
   it('reads IrView and IrNodesView props via own descriptors without running getters', () => {
     let reads = 0;
     const tree = n('a', 'Label', { text: 'hi' });
