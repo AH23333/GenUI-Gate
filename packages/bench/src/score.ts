@@ -501,12 +501,21 @@ export function scoreCorpus(
   const taskItems = snapshotArrayItems(tasks, 'bench tasks');
   const submissionMap = snapshotSubmissions(submissions);
   const seenTaskIds = new Set<string>();
+  const benchTasks: BenchTask[] = [];
   for (const rawTask of taskItems) {
     const benchTask = snapshotBenchTask(rawTask);
     if (seenTaskIds.has(benchTask.id)) {
       throw new RangeError(`duplicate bench task id "${benchTask.id}"`);
     }
     seenTaskIds.add(benchTask.id);
+    benchTasks.push(benchTask);
+  }
+  for (const key of submissionMap.keys()) {
+    if (typeof key !== 'string' || !seenTaskIds.has(key)) {
+      throw new RangeError(`submissions has unknown task id "${String(key)}"`);
+    }
+  }
+  for (const benchTask of benchTasks) {
     const rawRounds = submissionMap.get(benchTask.id);
     if (rawRounds === undefined) {
       results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });

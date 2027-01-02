@@ -729,6 +729,22 @@ describe('bench scoring hostile descriptors', () => {
     expect(reads).toBe(0);
   });
 
+  it('scoreCorpus rejects unknown or non-string submission task ids instead of ignoring them', () => {
+    const original = CORPUS[0]!;
+    expect(() =>
+      scoreCorpus([original], new Map<string, readonly string[]>([['typo-task-id', [original.referenceRepair]]])),
+    ).toThrow(/submissions has unknown task id "typo-task-id"/);
+    expect(() =>
+      scoreCorpus([original], new Map<unknown, readonly string[]>([[42, [original.referenceRepair]]]) as ReadonlyMap<
+        string,
+        readonly string[]
+      >),
+    ).toThrow(/submissions has unknown task id "42"/);
+    expect(() =>
+      scoreCorpus([original], new Map<string, readonly string[]>([['../escape', [original.referenceRepair]]])),
+    ).toThrow(/submissions has unknown task id "\.\.\/escape"/);
+  });
+
   it('scoreRepair rejects task ids that are not a single safe file-name segment', () => {
     const original = CORPUS[0]!;
     for (const id of ['', '.', '..', '../escape', 'nested/id', 'nested\\id']) {
