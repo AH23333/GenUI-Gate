@@ -632,7 +632,18 @@ export class GateSurfaceController implements SurfaceController {
       this.setDenied('gate-error', 'Malformed staging result: unknown status');
       return;
     }
-    if (proposal === null || typeof proposal !== 'object' || Array.isArray(proposal)) {
+    if (proposal === null || typeof proposal !== 'object') {
+      this.setDenied('gate-error', 'Malformed staging result: proposal must be an object');
+      return;
+    }
+    let proposalIsArray: boolean;
+    try {
+      proposalIsArray = Array.isArray(proposal);
+    } catch (error) {
+      this.setDenied('gate-error', `Malformed staging result: ${errorMessage(error)}`);
+      return;
+    }
+    if (proposalIsArray) {
       this.setDenied('gate-error', 'Malformed staging result: proposal must be an object');
       return;
     }

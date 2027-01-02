@@ -684,6 +684,38 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
     expect(commits).toBe(0);
   });
 
+  it('quarantines a revoked-Proxy staged proposal and keeps draining the queue (KAN-662)', () => {
+    const { proxy: revokedProposal, revoke } = Proxy.revocable([], {});
+    revoke();
+    let stageCalls = 0;
+    const session = {
+      stage: () => {
+        stageCalls += 1;
+        return stageCalls === 1
+          ? { status: 'staged', proposal: revokedProposal }
+          : { status: 'denied-blocked' };
+      },
+      commit: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abort: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', snapshot: null, revertedProposalId: null, cancelledInflight: 0 }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+    controller.ingestFrame(frame(1, 'pass'));
+    controller.ingestFrame(frame(2, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(stageCalls).toBe(2);
+    expect(controller.getSnapshot().queueFrames).toBe(0);
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'blocked',
+      message: 'Proposal blocked by gate',
+    });
+  });
+
   it('hostile non-Error threw values and error message getters never run during quarantine', () => {
     let reads = 0;
     const hostile = {
