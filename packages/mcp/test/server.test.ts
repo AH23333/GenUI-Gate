@@ -1015,6 +1015,14 @@ describe('handleMcpLine: JSON-RPC framing', () => {
     expect(res.error.code).toBe(-32600);
   });
 
+  it('rejects whitespace-only methods as missing instead of method-not-found', () => {
+    for (const method of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      const res = expectError(send({ jsonrpc: '2.0', id: 51, method }));
+      expect(res.error.code, JSON.stringify(method)).toBe(-32600);
+      expect(res.error.message, JSON.stringify(method)).toContain('missing method');
+    }
+  });
+
   it('rejects non-object params with -32600', () => {
     const res = expectError(send({ jsonrpc: '2.0', id: 6, method: 'ping', params: [1, 2] }));
     expect(res.error.code).toBe(-32600);

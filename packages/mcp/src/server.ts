@@ -391,7 +391,7 @@ export function handleMcpMessage(message: unknown, deps: McpServerDeps): JsonRpc
     return errorResponse(id, INVALID_REQUEST, 'Invalid Request: jsonrpc must be "2.0"');
   }
   const method: unknown = snapshot.keys.has('method') ? snapshot.values['method'] : undefined;
-  if (typeof method !== 'string' || method === '') {
+  if (typeof method !== 'string' || method.trim() === '') {
     return errorResponse(id, INVALID_REQUEST, 'Invalid Request: missing method');
   }
   const rawParams: unknown = snapshot.keys.has('params') ? snapshot.values['params'] : undefined;
