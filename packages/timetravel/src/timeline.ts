@@ -300,6 +300,110 @@ function isPlainJsonRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+const MAX_TIMELINE_JSON_DEPTH = 256;
+
+function readTimelineDataField(target: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError('history irPrime field descriptor is not readable');
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError('history irPrime field must be an own data property');
+  }
+  return descriptor.value;
+}
+
+/**
+ * Descriptor-safe JSON snapshot of history irPrime. Unlike canonicalize()
+ * alone, hidden non-enumerable own data properties are included so a snapshot
+ * carrying hidden state cannot still be reported as verified; accessors,
+ * symbols, sparse arrays, cycles and non-plain objects fail closed without
+ * invoking getters.
+ */
+function snapshotTimelineJson(value: unknown, depth: number, active: Set<object>): JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError('history irPrime numbers must be finite');
+    return value;
+  }
+  if (typeof value !== 'object') throw new RangeError('history irPrime must contain only JSON values');
+  if (depth >= MAX_TIMELINE_JSON_DEPTH || active.has(value)) {
+    throw new RangeError('history irPrime exceeds depth limit or contains a cycle');
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('history irPrime is not readable');
+  }
+  active.add(value);
+  try {
+    if (isArray) {
+      const lengthValue = readTimelineDataField(value, 'length');
+      if (typeof lengthValue !== 'number' || !Number.isSafeInteger(lengthValue) || lengthValue < 0) {
+        throw new RangeError('history irPrime array length is invalid');
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value);
+      } catch {
+        throw new RangeError('history irPrime array keys are not readable');
+      }
+      let indexCount = 0;
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < lengthValue && String(index) === key) {
+            indexCount += 1;
+            continue;
+          }
+        }
+        throw new RangeError('history irPrime array carries extra properties');
+      }
+      if (indexCount !== lengthValue) throw new RangeError('history irPrime array must not be sparse');
+      const items: JsonValue[] = [];
+      for (let index = 0; index < lengthValue; index += 1) {
+        items.push(
+          snapshotTimelineJson(readTimelineDataField(value, String(index)), depth + 1, active),
+        );
+      }
+      return items;
+    }
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value);
+    } catch {
+      throw new RangeError('history irPrime prototype is not readable');
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('history irPrime must contain only plain JSON objects');
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new RangeError('history irPrime object keys are not readable');
+    }
+    const copy: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') throw new RangeError('history irPrime objects must not carry symbol keys');
+      const child = snapshotTimelineJson(readTimelineDataField(value, key), depth + 1, active);
+      Object.defineProperty(copy, key, {
+        value: child,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  } finally {
+    active.delete(value);
+  }
+}
+
 /** A canonical, JSON-parsed value is only a usable timeline tree when it has IRNode shape. */
 function isIrNodeTree(value: unknown): value is IRNode {
   if (!isPlainJsonRecord(value)) return false;
@@ -329,7 +433,7 @@ function prepareSnapshot(snap: unknown): PreparedSnapshot {
   let irPrime: IRNode | null = null;
   if (fields.irPrime.ok && fields.irPrime.present) {
     try {
-      const canonical = canonicalize(fields.irPrime.value as JsonValue);
+      const canonical = canonicalize(snapshotTimelineJson(fields.irPrime.value, 0, new Set<object>()));
       const computedHash = sha256Hex(canonical);
       const parsed = JSON.parse(canonical) as unknown;
       if (isIrNodeTree(parsed)) {
@@ -405,7 +509,7 @@ export function buildTimeline(history: readonly CommittedProposal[]): Timeline {
 function snapshotDiffTree(raw: IRNode, index: number): IRNode {
   let parsed: unknown;
   try {
-    const canonical = canonicalize(raw as unknown as JsonValue);
+    const canonical = canonicalize(snapshotTimelineJson(raw, 0, new Set<object>()));
     parsed = JSON.parse(canonical) as unknown;
   } catch {
     throw new RangeError(`history[${index}].irPrime is not a valid JSON IR tree`);

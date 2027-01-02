@@ -779,4 +779,50 @@ describe('diff helpers stateful snapshots', () => {
     expect(diffAt(history, 0).added).toEqual(['<root>']);
     expect(typeReads).toBe(2);
   });
+
+  it('covers hidden non-enumerable irPrime fields instead of reporting them verified', () => {
+    const valid = commitAll([T1])[0]!;
+    const hiddenRoot = node('t1', 'Column', { v: 1 }, { default: [node('t1a', 'Text', { c: 'x' })] });
+    Object.defineProperty(hiddenRoot, 'hidden', { value: 'secret', enumerable: false });
+    const rootTimeline = buildTimeline([
+      { ...valid, irPrime: hiddenRoot, irPrimeHash: specHash(T1) } as unknown as CommittedProposal,
+    ]);
+    expect(rootTimeline.tampered).toBe(true);
+    expect(rootTimeline.entries[0]!.integrity).toBe('tampered');
+
+    const hiddenProps = node('t1', 'Column', { v: 1 }, { default: [node('t1a', 'Text', { c: 'x' })] });
+    Object.defineProperty(hiddenProps.props, 'secret', { value: 'hidden', enumerable: false });
+    const propsTimeline = buildTimeline([
+      { ...valid, irPrime: hiddenProps, irPrimeHash: specHash(T1) } as unknown as CommittedProposal,
+    ]);
+    expect(propsTimeline.tampered).toBe(true);
+    expect(propsTimeline.entries[0]!.integrity).toBe('tampered');
+
+    const visible = node('t1', 'Column', { v: 1 });
+    const diffHidden = node('t1', 'Column', { v: 1 });
+    Object.defineProperty(diffHidden.props, 'secret', { value: 'hidden', enumerable: false });
+    const diffHistory = [
+      { ...valid, irPrime: visible },
+      { ...valid, irPrime: diffHidden },
+    ] as unknown as readonly CommittedProposal[];
+    const diff = diffAt(diffHistory, 1);
+    expect(diff.changed).toContain('<root>');
+  });
+
+  it('rejects irPrime accessors in diff helpers without running getters', () => {
+    let reads = 0;
+    const accessorTree = node('t1', 'Column', { v: 1 });
+    Object.defineProperty(accessorTree.props, 'v', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        reads += 1;
+        return 1;
+      },
+    });
+    const history = [{ irPrime: accessorTree }] as unknown as readonly CommittedProposal[];
+    expect(() => diffAt(history, 0)).toThrow(RangeError);
+    expect(() => diffBetween(history, 0, 0)).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
 });
