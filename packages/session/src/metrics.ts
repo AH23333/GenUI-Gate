@@ -194,7 +194,7 @@ function assertZone(zone: string): void {
   if (typeof zone !== 'string' || zone.trim() === '') {
     throw new RangeError('zone must be a non-empty string');
   }
-  if (zone === GLOBAL_ZONE) {
+  if (zone.trim() === GLOBAL_ZONE) {
     throw new RangeError(`zone name "${GLOBAL_ZONE}" is reserved for the global aggregate report`);
   }
 }

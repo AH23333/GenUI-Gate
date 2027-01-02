@@ -715,6 +715,10 @@ describe('zone 校验与快照形状', () => {
     expect(() => metrics.noteUserEdit('')).toThrow(RangeError);
     expect(() => metrics.noteUserEdit('   ')).toThrow(RangeError);
     expect(() => metrics.onEvent({ kind: 'zone-unlocked', zone: '\t' })).toThrow(RangeError);
+    for (const padded of [' * ', '\t*\n', '\u00a0*\u2003']) {
+      expect(() => metrics.onEvent({ kind: 'zone-unlocked', zone: padded })).toThrow(RangeError);
+      expect(() => metrics.noteUserEdit(padded)).toThrow(RangeError);
+    }
     expect(metrics.snapshot().zones).toEqual([]);
   });
 
