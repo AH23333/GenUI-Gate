@@ -255,7 +255,6 @@ function snapshotTraceJson(
       if (descriptor === undefined) {
         throw new RangeError(`${label}.${key} must be an own data property`);
       }
-      if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) {
         throw new RangeError(`${label}.${key} must be an own data property`);
       }

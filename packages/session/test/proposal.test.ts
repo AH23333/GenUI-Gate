@@ -822,6 +822,54 @@ describe('stage (v2 §9.1/§9.2)', () => {
     ).toThrow(/must be a JSON value/);
   });
 
+  it('preserves hidden non-enumerable trace JSON data fields and rejects hidden accessors unrun', () => {
+    const entry = {
+      ruleId: 'r',
+      severity: 'info' as const,
+      action: 'pass' as const,
+      nodePath: '<root>',
+      message: 'x',
+    };
+    const hiddenData: Record<string, unknown> = { visible: 1 };
+    Object.defineProperty(hiddenData, 'secret', {
+      value: 'hidden',
+      enumerable: false,
+      configurable: true,
+    });
+    const { session } = newSession();
+    const staged = session.stage(
+      'z',
+      mkGate(T1, 'pass', [{ ...entry, before: hiddenData } as never]),
+      { agentRequest: 'auto' },
+    );
+    expect(staged.status).toBe('staged');
+    const before = session.getStaged('z')!.trace[0]!.before as Record<string, unknown>;
+    expect(before).toEqual({ visible: 1, secret: 'hidden' });
+    expect(Object.keys(before)).toEqual(['visible', 'secret']);
+
+    let getterCalls = 0;
+    const hiddenAccessor: Record<string, unknown> = { visible: 2 };
+    Object.defineProperty(hiddenAccessor, 'toJSON', {
+      enumerable: false,
+      configurable: true,
+      get() {
+        getterCalls += 1;
+        return () => 'forged';
+      },
+    });
+    const { session: accessorSession, events } = newSession();
+    expect(() =>
+      accessorSession.stage(
+        'z',
+        mkGate(T1, 'pass', [{ ...entry, after: hiddenAccessor } as never]),
+        { agentRequest: 'auto' },
+      ),
+    ).toThrow(/gateResult\.trace\[0\]\.after\.toJSON must be an own data property/);
+    expect(getterCalls).toBe(0);
+    expect(accessorSession.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+  });
+
   it('rejects non-plain gate results, trace entries, and trace JSON objects instead of coercing to empty', () => {
     const baseEntry = {
       ruleId: 'r',
