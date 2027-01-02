@@ -152,4 +152,27 @@ describe('cloneJsonValue', () => {
     expect(() => cloneJsonValue(statefulAccessor as never)).toThrow(RangeError);
     expect(getterCalls).toBe(0);
   });
+
+  it('preserves hidden non-enumerable data fields while ignoring hidden toJSON getters', () => {
+    const payload: Record<string, unknown> = { visible: 'ok' };
+    Object.defineProperty(payload, 'hidden', { value: 'secret', enumerable: false, configurable: true });
+    const copied = cloneJsonValue(payload as never) as Record<string, unknown>;
+    expect(Object.keys(copied)).toEqual(['visible', 'hidden']);
+    expect(copied['hidden']).toBe('secret');
+
+    let toJSONReads = 0;
+    const helper: Record<string, unknown> = { visible: 'ok' };
+    Object.defineProperty(helper, 'toJSON', {
+      enumerable: false,
+      configurable: true,
+      get() {
+        toJSONReads += 1;
+        throw new Error('hidden toJSON getter must not run');
+      },
+    });
+    const helperCopied = cloneJsonValue(helper as never) as Record<string, unknown>;
+    expect(Object.keys(helperCopied)).toEqual(['visible']);
+    expect(Object.prototype.hasOwnProperty.call(helperCopied, 'toJSON')).toBe(false);
+    expect(toJSONReads).toBe(0);
+  });
 });
