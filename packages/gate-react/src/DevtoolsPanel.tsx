@@ -220,6 +220,7 @@ function assertKnownKeys(record: object, allowed: readonly string[], label: stri
 const ZONE_REPORT_KEYS = ['zone', 'counts', 'rates', 'health', 'everInteracted', 'pendingProposalId'] as const;
 const HEALTH_KEYS = ['engagementGate', 'falseGreenRisk'] as const;
 const EVENT_LOG_ENTRY_KEYS = ['seq', 'event'] as const;
+const PERF_STAT_KEYS = ['label', 'samples', 'minMs', 'maxMs', 'meanMs'] as const;
 
 function assertZoneReportShape(value: unknown, label: string): void {
   const record = asRecord(value, label);
@@ -608,9 +609,49 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   const rawLog = readOwnDataField(rawSnapshot, 'eventLog', 'devtools snapshot');
   const rawGlobal = readOwnDataField(rawSnapshot, 'global', 'devtools snapshot');
   const rawZones = readOwnDataField(rawSnapshot, 'zones', 'devtools snapshot');
+  const rawPerf = readOwnDataField(rawSnapshot, 'perf', 'devtools snapshot');
   const eventLogValue = snapshotData(rawLog, 'devtools snapshot.eventLog', new Set());
   const globalValue = snapshotData(rawGlobal, 'devtools snapshot.global', new Set());
   const zonesValue = snapshotData(rawZones, 'devtools snapshot.zones', new Set());
+  const perfValue = snapshotData(rawPerf, 'devtools snapshot.perf', new Set());
+  if (!Array.isArray(perfValue)) throw new RangeError('devtools snapshot.perf must be an array');
+  const seenPerfLabels = new Set<string>();
+  for (let index = 0; index < perfValue.length; index += 1) {
+    const label = `devtools snapshot.perf[${index}]`;
+    const perfEntry = asRecord(perfValue[index], label);
+    assertKnownKeys(perfEntry, PERF_STAT_KEYS, label);
+    const perfLabel = readOwnDataField(perfEntry, 'label', label);
+    if (typeof perfLabel !== 'string' || perfLabel.trim() === '') {
+      throw new RangeError(`${label}.label must be a non-empty string`);
+    }
+    if (seenPerfLabels.has(perfLabel)) {
+      throw new RangeError(`devtools snapshot.perf contains duplicate label "${perfLabel}"`);
+    }
+    seenPerfLabels.add(perfLabel);
+    const samples = readOwnDataField(perfEntry, 'samples', label);
+    if (typeof samples !== 'number' || !Number.isSafeInteger(samples) || samples < 1) {
+      throw new RangeError(`${label}.samples must be a positive safe integer`);
+    }
+    const numericFields = ['minMs', 'maxMs', 'meanMs'] as const;
+    const numbers: Record<(typeof numericFields)[number], number> = {
+      minMs: 0,
+      maxMs: 0,
+      meanMs: 0,
+    };
+    for (const field of numericFields) {
+      const value = readOwnDataField(perfEntry, field, label);
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new RangeError(`${label}.${field} must be a non-negative finite number`);
+      }
+      numbers[field] = value;
+    }
+    if (numbers.minMs > numbers.maxMs) {
+      throw new RangeError(`${label}.minMs cannot exceed maxMs`);
+    }
+    if (numbers.meanMs < numbers.minMs || numbers.meanMs > numbers.maxMs) {
+      throw new RangeError(`${label}.meanMs must be between minMs and maxMs`);
+    }
+  }
   if (!Array.isArray(eventLogValue)) throw new RangeError('devtools snapshot.eventLog must be an array');
   const seenEventSeqs = new Set<number>();
   for (let index = 0; index < eventLogValue.length; index += 1) {

@@ -393,6 +393,54 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     rejects({ snapshot: { ...snap, global: null } });
     rejects({ snapshot: { ...snap, zones: {} } });
     rejects({ snapshot: { ...snap, global: { ...snap.global, extra: () => 1 } } });
+    const snapWithoutPerf = { ...snap } as Record<string, unknown>;
+    delete snapWithoutPerf['perf'];
+    rejects({ snapshot: snapWithoutPerf });
+    rejects({ snapshot: { ...snap, perf: null } });
+    rejects({ snapshot: { ...snap, perf: {} } });
+    rejects({ snapshot: { ...snap, perf: '[]' } });
+    const badPerfEntries: unknown[] = [
+      { samples: 1, minMs: 0, maxMs: 0, meanMs: 0 },
+      { label: '   ', samples: 1, minMs: 0, maxMs: 0, meanMs: 0 },
+      { label: 'gate', samples: 0, minMs: 0, maxMs: 0, meanMs: 0 },
+      { label: 'gate', samples: 1.5, minMs: 0, maxMs: 0, meanMs: 0 },
+      { label: 'gate', samples: 1, minMs: -1, maxMs: 0, meanMs: 0 },
+      { label: 'gate', samples: 1, minMs: 0, maxMs: Number.NaN, meanMs: 0 },
+      { label: 'gate', samples: 2, minMs: 2, maxMs: 1, meanMs: 1.5 },
+      { label: 'gate', samples: 2, minMs: 1, maxMs: 2, meanMs: 3 },
+      { label: 'gate', samples: 1, minMs: 0, maxMs: 0, meanMs: 0, extra: true },
+    ];
+    for (const entry of badPerfEntries) {
+      rejects({ snapshot: { ...snap, perf: [entry] } });
+    }
+    rejects({
+      snapshot: {
+        ...snap,
+        perf: [
+          { label: 'gate', samples: 1, minMs: 0, maxMs: 0, meanMs: 0 },
+          { label: 'gate', samples: 1, minMs: 0, maxMs: 0, meanMs: 0 },
+        ],
+      },
+    });
+    let perfReads = 0;
+    const perfAccessor = { ...snap } as Record<string, unknown>;
+    Object.defineProperty(perfAccessor, 'perf', {
+      enumerable: true,
+      get() {
+        perfReads += 1;
+        return [];
+      },
+    });
+    rejects({ snapshot: perfAccessor });
+    expect(perfReads).toBe(0);
+    expect(
+      call({
+        snapshot: {
+          ...snap,
+          perf: [{ label: 'gate', samples: 2, minMs: 1, maxMs: 3, meanMs: 2 }],
+        },
+      }),
+    ).toBeDefined();
     const cyclicZone = { ...snap.global } as Record<string, unknown>;
     cyclicZone['self'] = cyclicZone;
     rejects({ snapshot: { ...snap, zones: [cyclicZone] } });
