@@ -252,6 +252,10 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
         break;
       }
       default:
+        if (arg.trim() === '') {
+          safeIo.stderr(`error: entry file must be a non-empty path\n${USAGE}`);
+          return 1;
+        }
         if (arg.startsWith('-')) {
           safeIo.stderr(`error: unknown flag "${safeText(arg)}"\n${USAGE}`);
           return 1;
