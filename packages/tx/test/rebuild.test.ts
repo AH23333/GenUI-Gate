@@ -1562,3 +1562,30 @@ describe('KAN-210 follow-up boundaries', () => {
     expect(rebuilt.report.resolvedUnits).toBe(1);
   });
 });
+
+describe('KAN-489 stage-aborted locked transition validation', () => {
+  const res: ActionResolver = (kind) => ({ kind, describe: {}, apply: async () => ({}), rollback: async () => {} });
+  const stage = { txId: 't1', unitType: 'single' as const, actionKind: 'a', describe: {}, requiresConfirmation: false };
+  it('rejects locked abort without a following lock', () => {
+    const ledger = new TxLedger();
+    ledger.append('stage', stage);
+    ledger.append('stage-aborted', { txId: 't1', reason: 'locked' });
+    expect(() => TxSession.rebuild(ledger, res)).toThrow(/stage-aborted reason "locked"/);
+  });
+  it('rejects locked abort followed by another session entry', () => {
+    const ledger = new TxLedger();
+    ledger.append('stage', stage);
+    ledger.append('stage-aborted', { txId: 't1', reason: 'locked' });
+    ledger.append('stage', { ...stage, txId: 't2' });
+    expect(() => TxSession.rebuild(ledger, res)).toThrow(/must be followed by lock/);
+  });
+  it('accepts the canonical stage-aborted locked + lock sequence', () => {
+    const ledger = new TxLedger();
+    ledger.append('stage', stage);
+    ledger.append('stage-aborted', { txId: 't1', reason: 'locked' });
+    ledger.append('lock', {});
+    const { report } = TxSession.rebuild(ledger, res);
+    expect(report.locked).toBe(true);
+    expect(report.pendingStage).toEqual([]);
+  });
+});

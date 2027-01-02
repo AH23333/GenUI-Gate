@@ -655,6 +655,7 @@ export class TxSession {
       kinds: readonly string[];
       remaining: number;
     } | null = null;
+    let pendingLockAbort = false;
 
     const trackTx = (payload: Record<string, JsonValue>, seq: number): string => {
       const txId = requireString(payload, 'txId', seq);
@@ -678,6 +679,9 @@ export class TxSession {
       if (!SESSION_ENTRY_KINDS.has(entry.kind)) continue;
       const seq = entry.seq;
       const payload = payloadObject(entry);
+      if (pendingLockAbort && entry.kind !== 'lock') {
+        throw new RangeError(`ledger entry ${seq} (${entry.kind}): stage-aborted reason "locked" must be followed by lock`);
+      }
       if (pendingAtomic !== null && entry.kind !== 'revert' && entry.kind !== 'revert-failed') {
         throw new RangeError(
           `ledger entry ${seq} (${entry.kind}): interrupted commit-atomic undo of ${pendingAtomic.txId}`,
@@ -796,6 +800,14 @@ export class TxSession {
             throw new RangeError(
               `ledger entry ${seq} (stage-aborted): reason must be one of "locked", "superseded-by-newer", "user-abort"`,
             );
+          }
+          if (payload.reason === 'locked') {
+            if (locked) {
+              throw new RangeError(`ledger entry ${seq} (stage-aborted): locked abort cannot occur while already locked`);
+            }
+            pendingLockAbort = true;
+          } else if (locked) {
+            throw new RangeError(`ledger entry ${seq} (stage-aborted): reason "${payload.reason}" cannot occur while locked`);
           }
           staged = null;
           break;
@@ -1118,6 +1130,7 @@ export class TxSession {
           if (staged !== null) {
             throw new RangeError(`ledger entry ${seq} (lock): staged ${staged.txId} was not aborted before locking`);
           }
+          pendingLockAbort = false;
           locked = true;
           break;
         }
@@ -1126,6 +1139,9 @@ export class TxSession {
           break;
         }
       }
+    }
+    if (pendingLockAbort) {
+      throw new RangeError('ledger ends with stage-aborted reason "locked" not followed by lock');
     }
     // 撤销中途崩溃：原子撤销未走完，未补偿前缀 = 孤儿（人工处置）
     if (pendingAtomic !== null) {
