@@ -536,8 +536,21 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
   }
   if (!Array.isArray(zonesValue)) throw new RangeError('devtools snapshot.zones must be an array');
   assertZoneReportShape(globalValue, 'devtools snapshot.global');
+  if (readOwnDataField(globalValue, 'zone', 'devtools snapshot.global') !== '*') {
+    throw new RangeError('devtools snapshot.global.zone must be "*"');
+  }
+  const seenZoneNames = new Set<string>();
   for (let index = 0; index < zonesValue.length; index += 1) {
-    assertZoneReportShape(zonesValue[index], `devtools snapshot.zones[${index}]`);
+    const label = `devtools snapshot.zones[${index}]`;
+    assertZoneReportShape(zonesValue[index], label);
+    const zoneName = readOwnDataField(zonesValue[index], 'zone', label);
+    if (typeof zoneName !== 'string' || zoneName === '' || zoneName === '*') {
+      throw new RangeError(`${label}.zone must be a non-empty string and not "*"`);
+    }
+    if (seenZoneNames.has(zoneName)) {
+      throw new RangeError(`devtools snapshot.zones contains duplicate zone "${zoneName}"`);
+    }
+    seenZoneNames.add(zoneName);
   }
   const eventLog = eventLogValue as readonly EventLogEntry[];
   const global = globalValue as ZoneReport;

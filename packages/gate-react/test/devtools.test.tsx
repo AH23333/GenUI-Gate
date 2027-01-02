@@ -536,8 +536,22 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     }
     expect(() => call({ snapshot: { ...snap, zones: [null] } })).toThrow(RangeError);
     expect(() => call({ snapshot: { ...snap, zones: [[]] } })).toThrow(RangeError);
+    expect(() => call({ snapshot: { ...snap, global: { ...globalRaw, zone: 'main' } } })).toThrow(
+      /global\.zone must be "\*"/,
+    );
+    const zoneReport = { ...globalRaw, zone: 'main' };
+    expect(() => call({ snapshot: { ...snap, zones: [{ ...zoneReport, zone: '*' }] } })).toThrow(
+      /non-empty string and not "\*"/,
+    );
+    expect(() => call({ snapshot: { ...snap, zones: [{ ...zoneReport, zone: '' }] } })).toThrow(
+      /non-empty string and not "\*"/,
+    );
+    expect(() => call({ snapshot: { ...snap, zones: [zoneReport, { ...zoneReport }] } })).toThrow(
+      /duplicate zone "main"/,
+    );
     const valid = call({ snapshot: snap });
     expect(valid).toBeDefined();
+    expect(call({ snapshot: { ...snap, zones: [zoneReport] } })).toBeDefined();
   });
 
   it('rejects non-JSON primitives and non-finite numbers in injected snapshot data', () => {
