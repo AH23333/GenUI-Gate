@@ -316,6 +316,13 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
     return null;
   }
   if (isArray) return null;
+  let resultProto: object | null;
+  try {
+    resultProto = Object.getPrototypeOf(result);
+  } catch {
+    return null;
+  }
+  if (resultProto !== Object.prototype && resultProto !== null) return null;
   let resultKeys: (string | symbol)[];
   try {
     resultKeys = Reflect.ownKeys(result);

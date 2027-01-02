@@ -1039,6 +1039,41 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('degrades fixer results with non-plain prototypes while keeping null-prototype results', () => {
+    const next = { ...root, props: { ...root.props, label: 'auto' } };
+    class FixerOutput {
+      node = next;
+      before = null;
+      after = 'auto';
+    }
+    for (const invalid of [
+      Object.assign(new Date(0), { node: next, before: null, after: 'auto' }),
+      new FixerOutput(),
+    ]) {
+      const result = applyFixes(
+        root,
+        [request({ nodePath: '<root>', fixer: 'bad', message: 'bad result' })],
+        { bad: () => invalid as never },
+      );
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.trace[0]).toMatchObject({
+        ruleId: 'test.needs-label',
+        severity: 'error',
+        action: 'block',
+        message: 'bad result; fixer "bad" not applicable',
+      });
+    }
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, {
+      node: next,
+      before: null,
+      after: 'auto',
+    });
+    const ok = applyFixes(root, [request({ nodePath: '<root>' })], { ensureLabel: () => nullProto as never });
+    expect(ok.applied).toBe(1);
+    expect(ok.ir.props['label']).toBe('auto');
+  });
+
   it('degrades fixer results with unknown own keys instead of silently accepting typos', () => {
     const withExtra = { node: root, before: null, after: null, extra: true };
     const withHidden: Record<string, unknown> = { node: root, before: null, after: null };
