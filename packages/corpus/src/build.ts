@@ -112,6 +112,15 @@ function assertKnownKeys(
     throw new RangeError(`${label} must be an object`);
   }
   if (isArray) throw new RangeError(`${label} must be an object`);
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError(`${label} must be a readable object`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`${label} must be a plain object`);
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);

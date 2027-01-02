@@ -393,6 +393,12 @@ describe('corpus manifest', () => {
     expect(() =>
       renderManifestJson({ version: 1, specimenCount: 1, specimens: [arrayEntry] }),
     ).toThrow(/must be an object/);
+    const dateManifest = Object.assign(new Date(), manifest) as unknown as CorpusManifest;
+    expect(() => renderManifestJson(dateManifest)).toThrow(/corpus manifest must be a plain object/);
+    const dateEntry = Object.assign(new Date(), entry) as unknown as CorpusManifestEntry;
+    expect(() =>
+      renderManifestJson({ version: 1, specimenCount: 1, specimens: [dateEntry] }),
+    ).toThrow(/corpus manifest\.specimens\[0\] must be a plain object/);
   });
 
   it('rejects symbol own keys on manifest records, specimens and sources', () => {
