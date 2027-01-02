@@ -653,6 +653,47 @@ describe('--attest (signing through the CLI core)', () => {
     }
   });
 
+  it('rejects audit output paths that alias the input spec, signing key, or policy file', () => {
+    const htmlSpec = new RecordingIo();
+    expect(runCli(['spec.json', '--html', './spec.json'], htmlSpec, 'v-test')).toBe(1);
+    expect(htmlSpec.err[0]).toContain('--html must not overwrite the input spec file');
+    expect(htmlSpec.writes).toEqual([]);
+
+    const attestKey = new RecordingIo();
+    expect(
+      runCli(['spec.json', '--attest', './key.pem', '--attest-out', 'key.pem'], attestKey, 'v-test'),
+    ).toBe(1);
+    expect(attestKey.err[0]).toContain('--attest-out must not overwrite the signing key file');
+    expect(attestKey.writes).toEqual([]);
+
+    const htmlPolicy = new RecordingIo();
+    htmlPolicy.readImpl = (path) => {
+      if (path === './custom-policy.json') return '{}';
+      throw new Error('must not read the spec before rejecting output collisions');
+    };
+    expect(
+      runCli(['spec.json', '--policy', './custom-policy.json', '--html', 'custom-policy.json'], htmlPolicy, 'v-test'),
+    ).toBe(1);
+    expect(htmlPolicy.err[0]).toContain('--html must not overwrite the policy file');
+    expect(htmlPolicy.writes).toEqual([]);
+  });
+
+  it('rejects ledger --anchor-out paths that alias the ledger or signing key', () => {
+    const ledgerAlias = new RecordingIo();
+    expect(
+      runCli(['ledger', 'ledger.json', '--sign', 'sign.pem', '--anchor-out', './ledger.json'], ledgerAlias, 'v-test'),
+    ).toBe(1);
+    expect(ledgerAlias.err[0]).toContain('--anchor-out must not overwrite the ledger file');
+    expect(ledgerAlias.writes).toEqual([]);
+
+    const keyAlias = new RecordingIo();
+    expect(
+      runCli(['ledger', 'ledger.json', '--sign', './sign.pem', '--anchor-out', 'sign.pem'], keyAlias, 'v-test'),
+    ).toBe(1);
+    expect(keyAlias.err[0]).toContain('--anchor-out must not overwrite the signing key file');
+    expect(keyAlias.writes).toEqual([]);
+  });
+
   it('rejects an oversized --attest signing key without reading it', () => {
     const io = signingIo();
     io.sizeImpl = (path) => (path === 'key.pem' ? MAX_INPUT_BYTES + 1 : 0);

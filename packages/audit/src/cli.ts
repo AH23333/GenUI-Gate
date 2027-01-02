@@ -437,6 +437,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
   let attestOutPath: string | undefined;
   let policy: PolicyEvaluator | undefined;
   let policyMeta: PolicyMeta | undefined;
+  let policyFilePath: string | undefined;
   const seenValueOptions = new Set<string>();
   const files: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
@@ -498,6 +499,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
         return 1;
       }
       i += 1;
+      const builtinPolicy = Object.hasOwn(BUILTIN_POLICIES, value);
       const loaded = loadPolicy(value, io);
       if (!loaded.ok) {
         io.stderr(`genui-audit: ${safeText(loaded.error)}\n`);
@@ -505,6 +507,7 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
       }
       policy = loaded.policy;
       policyMeta = loaded.meta;
+      policyFilePath = builtinPolicy ? undefined : value;
     } else if (arg.startsWith('-')) {
       io.stderr(`genui-audit: unknown option "${safeText(arg)}"\n\n${USAGE}`);
       return 1;
@@ -537,6 +540,22 @@ export function runCli(argv: string[], io: CliIo, version: string): number {
     return 1;
   }
   const file = files[0]!;
+  const outputInputCollisions: Array<
+    readonly [string, string | undefined, string | undefined, string]
+  > = [
+    ['--html', htmlPath, file, 'the input spec file'],
+    ['--html', htmlPath, attestKeyPath, 'the signing key file'],
+    ['--html', htmlPath, policyFilePath, 'the policy file'],
+    ['--attest-out', attestOutPath, file, 'the input spec file'],
+    ['--attest-out', attestOutPath, attestKeyPath, 'the signing key file'],
+    ['--attest-out', attestOutPath, policyFilePath, 'the policy file'],
+  ];
+  for (const [option, outputPath, inputPath, label] of outputInputCollisions) {
+    if (outputPath !== undefined && inputPath !== undefined && resolve(outputPath) === resolve(inputPath)) {
+      io.stderr(`genui-audit: ${option} must not overwrite ${label}\n`);
+      return 1;
+    }
+  }
   let raw: string;
   try {
     const tooLarge = inputSizeError(io, file, 'input file');
@@ -960,6 +979,16 @@ function runLedger(argv: string[], io: CliIo, version: string): number {
     return 1;
   }
   const ledgerPath = files[0]!;
+  if (anchorOutPath !== undefined) {
+    if (resolve(anchorOutPath) === resolve(ledgerPath)) {
+      io.stderr('genui-audit ledger: --anchor-out must not overwrite the ledger file\n');
+      return 1;
+    }
+    if (signKeyPath !== undefined && resolve(anchorOutPath) === resolve(signKeyPath)) {
+      io.stderr('genui-audit ledger: --anchor-out must not overwrite the signing key file\n');
+      return 1;
+    }
+  }
   const ledgerRead = readRequiredFile(io, 'ledger', ledgerPath, LEDGER_USAGE);
   if (!ledgerRead.ok) return ledgerRead.code;
   let parsedLedger: unknown;
