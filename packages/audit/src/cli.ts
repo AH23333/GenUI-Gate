@@ -334,6 +334,16 @@ function snapshotCliIoKeys(io: unknown): ReadonlySet<string> {
 }
 
 function snapshotCliIo(io: CliIo): CliIo {
+  if (io === null || typeof io !== 'object') {
+    throw new RangeError('cli io must be an object with readable own keys');
+  }
+  let isArrayIo = false;
+  try {
+    isArrayIo = Array.isArray(io);
+  } catch {
+    throw new RangeError('cli io must be an object with readable own keys');
+  }
+  if (isArrayIo) throw new RangeError('cli io must be an object with readable own keys');
   const listedOwnKeys = snapshotCliIoKeys(io);
   const requireMethod = (key: string): ((...args: unknown[]) => unknown) => {
     const found = findCliMethod(io, key, 'cli io', listedOwnKeys);

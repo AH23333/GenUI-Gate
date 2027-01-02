@@ -1536,6 +1536,25 @@ describe('audit CLI descriptor boundaries', () => {
     expect(io.out).toEqual([]);
   });
 
+  it('rejects array-backed CLI io even when every method is an own data function', () => {
+    const io = Object.assign([] as unknown[], {
+      size: () => 0,
+      read: () => '',
+      write: () => {},
+      stdout: () => {},
+      stderr: () => {},
+    }) as unknown as CliIo;
+    expect(() => runCli(['--version'], io, 'v-test')).toThrow(/cli io must be an object/);
+    const proto = Object.assign(Object.create(null) as Record<string, unknown>, {
+      size: () => 0,
+      read: () => '',
+      write: () => {},
+      stdout: () => {},
+      stderr: () => {},
+    }) as unknown as CliIo;
+    expect(runCli(['--version'], proto, 'v-test')).toBe(0);
+  });
+
   it('rejects listed optional io methods whose descriptors disappear after ownKeys', () => {
     const io: CliIo = {
       size: () => 0,
