@@ -12,6 +12,7 @@ import {
   MAX_SPEC_BYTES,
   SUPPORTED_PROTOCOL_VERSIONS,
   TOOL_NAME,
+  VERIFY_TOOL_NAME,
   handleMcpLine,
   handleMcpMessage,
   type McpServerDeps,
@@ -649,6 +650,33 @@ describe('handleMcpLine: tools/call', () => {
       ),
     );
     expect(exactly.content).toHaveLength(1);
+  });
+
+  it('rejects whitespace-only verify public keys before calling the verifier', () => {
+    let calls = 0;
+    const deps: McpServerDeps = {
+      ...stubDeps,
+      verifyBundle: () => {
+        calls += 1;
+        return { ok: true, verifiedCount: 1, gateVersion: 'v', inputSha256: null, verdictChecked: false };
+      },
+    };
+    for (const publicKey of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      const res = expectError(
+        send(
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: VERIFY_TOOL_NAME, arguments: { bundle: {}, publicKey } },
+          },
+          deps,
+        ),
+      );
+      expect(res.error.code, JSON.stringify(publicKey)).toBe(-32602);
+      expect(res.error.message, JSON.stringify(publicKey)).toContain('arguments.publicKey');
+    }
+    expect(calls).toBe(0);
   });
 });
 

@@ -878,7 +878,7 @@ function handleVerifyCall(
     );
   }
   const rawPublicKey: unknown = argsObj?.['publicKey'];
-  if (typeof rawPublicKey !== 'string' || rawPublicKey === '') {
+  if (typeof rawPublicKey !== 'string' || rawPublicKey.trim() === '') {
     return errorResponse(
       id,
       INVALID_PARAMS,
