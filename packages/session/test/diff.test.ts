@@ -339,6 +339,33 @@ describe('diffTrees non-plain props/slots guard (KAN-465)', () => {
     expect(diffTrees(null, root).added).toEqual(['<root>', '<root>/slots.default[0]']);
   });
 
+  it('rejects nodes with missing or blank ids and blank component types', () => {
+    const malformed = [
+      { type: 'Text', props: {}, slots: {} },
+      { id: '   ', type: 'Text', props: {}, slots: {} },
+      { id: 'r', type: '   ', props: {}, slots: {} },
+    ];
+    for (const bad of malformed) {
+      expect(() => diffTrees(null, bad as unknown as IRNode)).toThrow(RangeError);
+    }
+    expect(() =>
+      diffTrees(null, {
+        id: 'r',
+        type: 'Column',
+        props: {},
+        slots: { default: [{ type: 'Text', props: {}, slots: {} }] },
+      } as unknown as IRNode),
+    ).toThrow(/<root>\/slots\.default\[0\]\.id must be an own data property/);
+    expect(() =>
+      diffTrees(null, {
+        id: 'r',
+        type: 'Column',
+        props: {},
+        slots: { default: [{ id: 'c', type: '\t', props: {}, slots: {} }] },
+      } as unknown as IRNode),
+    ).toThrow(/<root>\/slots\.default\[0\]\.type must be a non-empty string/);
+  });
+
   it('diffs hidden non-enumerable props and rejects hidden accessors', () => {
     const withHidden = (hidden: string | undefined): IRNode => {
       const props: Record<string, unknown> = { text: 'A' };

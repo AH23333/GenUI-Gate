@@ -228,9 +228,13 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
     if (!isPlainRecord(rawNode)) {
       throw new RangeError(`diffTrees: invalid node at ${frame.path}`);
     }
+    const idValue = readOwnData(rawNode, 'id', frame.path);
+    if (typeof idValue !== 'string' || idValue.trim() === '') {
+      throw new RangeError(`diffTrees: ${frame.path}.id must be a non-empty string`);
+    }
     const typeValue = readOwnData(rawNode, 'type', frame.path);
-    if (typeof typeValue !== 'string') {
-      throw new RangeError(`diffTrees: ${frame.path}.type must be a string`);
+    if (typeof typeValue !== 'string' || typeValue.trim() === '') {
+      throw new RangeError(`diffTrees: ${frame.path}.type must be a non-empty string`);
     }
     const propsValue = readOwnData(rawNode, 'props', frame.path);
     if (!isPlainRecord(propsValue)) {
