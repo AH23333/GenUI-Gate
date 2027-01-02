@@ -1356,3 +1356,19 @@ describe('KAN-210 policy provenance boundary', () => {
     expect(() => verifyAuditBundle(bundle, { publicKeyPem })).toThrow(RangeError);
   });
 });
+
+describe('KAN-495 build run gateResults length alignment', () => {
+  it('rejects extra gateResults entries beyond report surfaces', () => {
+    const kp = generateAttestationKeyPair();
+    const run = runAudit(PASSING_SPEC);
+    const extra = [...run.gateResults, run.gateResults[0]];
+    expect(() => buildAuditBundle({ report: run.report, gateResults: extra }, {
+      gateVersion: 'v-test',
+      privateKeyPem: kp.privateKeyPem,
+    })).toThrow(RangeError);
+    expect(() => buildAuditBundle({ report: run.report, gateResults: extra }, {
+      gateVersion: 'v-test',
+      privateKeyPem: kp.privateKeyPem,
+    })).toThrow(/gateResults length/);
+  });
+});

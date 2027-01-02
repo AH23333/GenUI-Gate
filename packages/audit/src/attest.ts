@@ -371,7 +371,11 @@ function snapshotBuildRun(run: AuditRun): { report: AuditReport; gateResults: re
     if (!item.present) throw new RangeError('build run.gateResults must contain own data items');
     gateResults.push(item.value as GateResult);
   }
-  return { report: snapshotAuditReport(reportField.value as AuditReport), gateResults };
+  const report = snapshotAuditReport(reportField.value as AuditReport);
+  if (gateResults.length !== report.surfaces.length) {
+    throw new RangeError('build run.gateResults length must equal report.surfaces length');
+  }
+  return { report, gateResults };
 }
 
 export function buildAuditBundle(run: AuditRun, options: BuildBundleOptions): AuditAttestationBundle {
