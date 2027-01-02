@@ -2,12 +2,18 @@ import type { SurfaceController, SurfaceState } from '@genui/gate-react';
 import type { ClosedLoop, ClosedLoopState, ProposerGoal } from '@genui/proposer-example';
 import type { AbortResult, CommitResult, RevertResult } from '@genui/session';
 
+function sameDenied(a: SurfaceState['denied'], b: SurfaceState['denied']): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return a.reason === b.reason && a.message === b.message;
+}
+
 function sameSurfaceState(a: SurfaceState, b: SurfaceState): boolean {
   return (
     a.zone === b.zone &&
     a.applied === b.applied &&
     a.staged === b.staged &&
-    a.denied === b.denied &&
+    sameDenied(a.denied, b.denied) &&
     a.locked === b.locked &&
     a.queueFrames === b.queueFrames &&
     a.resyncRequired === b.resyncRequired
@@ -116,6 +122,49 @@ function isPlainObjectOrNull(value: unknown): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+const DENIED_KEYS = ['reason', 'message'] as const;
+const DENIED_REASONS = ['blocked', 'user-lock', 'gate-error'] as const;
+
+function readDeniedField(denied: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(denied, key);
+  } catch {
+    throw new RangeError(`loop state.denied.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`loop state.denied.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function snapshotDenied(raw: unknown): ClosedLoopState['denied'] {
+  if (raw === null) return null;
+  if (!isPlainObjectOrNull(raw)) throw new RangeError('loop state.denied must be a plain object or null');
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(raw as object);
+  } catch {
+    throw new RangeError('loop state.denied keys must be readable');
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !(DENIED_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `loop state.denied has unknown key "${String(key)}" (known: ${DENIED_KEYS.join(', ')})`,
+      );
+    }
+  }
+  const reason = readDeniedField(raw as object, 'reason');
+  const message = readDeniedField(raw as object, 'message');
+  if (typeof reason !== 'string' || !(DENIED_REASONS as readonly string[]).includes(reason)) {
+    throw new RangeError('loop state.denied.reason must be blocked, user-lock, or gate-error');
+  }
+  if (typeof message !== 'string') {
+    throw new RangeError('loop state.denied.message must be a string');
+  }
+  return Object.freeze({ reason, message }) as ClosedLoopState['denied'];
+}
+
 function snapshotLoopState(raw: unknown): ClosedLoopState {
   if (raw === null || typeof raw !== 'object') {
     throw new RangeError('loop state must be an object');
@@ -165,7 +214,7 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
   }
   if (!isPlainObjectOrNull(applied)) throw new RangeError('loop state.applied must be a plain object or null');
   if (!isPlainObjectOrNull(staged)) throw new RangeError('loop state.staged must be a plain object or null');
-  if (!isPlainObjectOrNull(denied)) throw new RangeError('loop state.denied must be a plain object or null');
+  const safeDenied = snapshotDenied(denied);
   if (typeof locked !== 'boolean') throw new RangeError('loop state.locked must be a boolean');
   if (typeof queueFrames !== 'number' || !Number.isSafeInteger(queueFrames) || queueFrames < 0) {
     throw new RangeError('loop state.queueFrames must be a non-negative safe integer');
@@ -176,7 +225,7 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
     surfaceId,
     applied: applied as ClosedLoopState['applied'],
     staged: staged as ClosedLoopState['staged'],
-    denied: denied as ClosedLoopState['denied'],
+    denied: safeDenied,
     locked,
     queueFrames,
     resyncRequired,

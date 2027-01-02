@@ -92,6 +92,81 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(late).toHaveBeenCalledTimes(1);
   });
 
+  it('validates denied snapshots as closed own-data records and freezes the mapped copy (KAN-645)', () => {
+    let reads = 0;
+    const denied: Record<string, unknown> = {};
+    Object.defineProperty(denied, 'reason', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return 'blocked';
+      },
+    });
+    Object.defineProperty(denied, 'message', { enumerable: true, value: 'x', writable: true });
+    const baseState = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeLoopWithState = (state: unknown): ClosedLoop =>
+      ({
+        propose: () => state,
+        confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+        discard: () => ({ status: 'no-staged', abortedId: null }),
+        revert: () => ({ status: 'no-snapshot', restoredId: null }),
+        lock: () => undefined,
+        unlock: () => undefined,
+        state: () => state,
+      }) as unknown as ClosedLoop;
+    expect(() => new LoopBridge(makeLoopWithState(baseState))).toThrow(RangeError);
+    expect(reads).toBe(0);
+
+    const mutableDenied = { reason: 'blocked', message: 'original' };
+    let currentState: Record<string, unknown> = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: mutableDenied,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const loop = {
+      propose: () => currentState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      discard: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', restoredId: null }),
+      lock: () => {
+        currentState = { ...currentState };
+      },
+      unlock: () => undefined,
+      state: () => currentState,
+    } as unknown as ClosedLoop;
+    const bridge = new LoopBridge(loop);
+    const first = bridge.getSnapshot();
+    expect(first.denied).toEqual({ reason: 'blocked', message: 'original' });
+    expect(Object.isFrozen(first.denied)).toBe(true);
+    mutableDenied.reason = 'bogus';
+    mutableDenied.message = 'mutated';
+    expect(first.denied).toEqual({ reason: 'blocked', message: 'original' });
+
+    // A fresh denied object with identical values is not a visible state change.
+    const subscriber = vi.fn();
+    bridge.subscribe(subscriber);
+    currentState = {
+      ...currentState,
+      denied: { reason: 'blocked', message: 'original' },
+    };
+    bridge.lock();
+    expect(subscriber).not.toHaveBeenCalled();
+  });
+
   it('rejects accessor-backed, array-backed, and malformed loop states', () => {
     let reads = 0;
     const baseState = {
@@ -146,6 +221,10 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
       { ...baseState, applied: new Date() },
       { ...baseState, staged: new Map() },
       { ...baseState, denied: new (class HelperState {})() },
+      { ...baseState, denied: { reason: 'blocked' } },
+      { ...baseState, denied: { reason: 'bogus', message: 'x' } },
+      { ...baseState, denied: { reason: 'blocked', message: 5 } },
+      { ...baseState, denied: { reason: 'blocked', message: 'x', extra: true } },
     ];
     for (const badState of badStates) {
       expect(() => new LoopBridge(makeLoopWithState(badState))).toThrow(RangeError);
