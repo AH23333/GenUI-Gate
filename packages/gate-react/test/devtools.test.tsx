@@ -322,6 +322,30 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       },
     });
     expect(() => call({ snapshot: snap, surface: hostileSurface })).toThrow(RangeError);
+    const hostileApplied = { ...SURFACE };
+    Object.defineProperty(hostileApplied, 'applied', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return SURFACE.applied;
+      },
+    });
+    expect(() => call({ snapshot: snap, surface: hostileApplied })).toThrow(RangeError);
+    const surfaceWithoutProposals = {
+      zone: SURFACE.zone,
+      denied: SURFACE.denied,
+      locked: SURFACE.locked,
+      queueFrames: SURFACE.queueFrames,
+      resyncRequired: SURFACE.resyncRequired,
+    };
+    expect(() => call({ snapshot: snap, surface: surfaceWithoutProposals })).toThrow(RangeError);
+    for (const proposalKey of ['applied', 'staged'] as const) {
+      for (const badProposal of [42, 'p1', [], new Date()]) {
+        expect(() =>
+          call({ snapshot: snap, surface: { ...SURFACE, [proposalKey]: badProposal } }),
+        ).toThrow(RangeError);
+      }
+    }
     const propsWithLimit: Record<string, unknown> = { snapshot: snap };
     Object.defineProperty(propsWithLimit, 'eventLimit', {
       enumerable: true,

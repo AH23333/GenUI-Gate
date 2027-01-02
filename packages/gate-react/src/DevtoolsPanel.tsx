@@ -545,6 +545,18 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
   if (typeof zone !== 'string' || zone.trim() === '' || zone.trim() === '*') {
     throw new RangeError('devtools surface.zone must be a non-empty string and not "*"');
   }
+  // applied/staged are part of SurfaceState even though the panel does not
+  // render them: require own data properties (accessors/missing fields are
+  // malformed) and only accept null or a plain proposal record.
+  for (const proposalKey of ['applied', 'staged'] as const) {
+    const proposal = readOwnDataField(surface, proposalKey, 'devtools surface');
+    if (proposal === null) continue;
+    if (typeof proposal !== 'object') {
+      throw new RangeError(`devtools surface.${proposalKey} must be a plain object or null`);
+    }
+    assertNotArrayRecord(proposal, `devtools surface.${proposalKey} must be a plain object or null`);
+    assertPlainRecord(proposal, `devtools surface.${proposalKey}`);
+  }
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
   if (typeof locked !== 'boolean') throw new RangeError('devtools surface.locked must be a boolean');
   const queueFrames = readOwnDataField(surface, 'queueFrames', 'devtools surface');
