@@ -419,6 +419,9 @@ function snapshotGenerateOptions(options: GenerateOptions): GenerateOptions {
     if (value !== undefined && typeof value !== 'string') {
       throw new RangeError(`catalog options.${key} must be a string when provided`);
     }
+    if (typeof value === 'string' && value.trim() === '') {
+      throw new RangeError(`catalog options.${key} must be a non-empty string when provided`);
+    }
   }
   if (strict !== undefined && typeof strict !== 'boolean') {
     throw new RangeError('catalog options.strict must be a boolean when provided');

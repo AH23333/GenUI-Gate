@@ -104,6 +104,18 @@ describe('catalog generation errors', () => {
     expect(generateCatalog({ source, strict: false }).catalog.Text).toBeDefined();
   });
 
+  it('rejects blank string options before touching the filesystem or TypeScript', () => {
+    const source = 'export type GenuiCatalogProps = { Text: { text: string } };';
+    for (const key of ['source', 'entryPath', 'mapName', 'tsconfigPath'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+        const options = key === 'source' || key === 'entryPath' ? { [key]: blank } : { source, [key]: blank };
+        expect(() => generateCatalog(options as unknown as GenerateOptions), `${key}=${JSON.stringify(blank)}`).toThrow(
+          `catalog options.${key} must be a non-empty string when provided`,
+        );
+      }
+    }
+  });
+
   it('rejects unknown option keys instead of silently ignoring them', () => {
     const source = 'export type GenuiCatalogProps = { Text: { text: string } };';
     // "tsconfig" / "strictMode" typos used to be ignored: generation silently
