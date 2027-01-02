@@ -1018,6 +1018,8 @@ describe('audit attestation bundles', () => {
       { ...validEntry, irHash: 42 },
       { ...validEntry, irHash: '' },
       { ...validEntry, surfaceId: '' },
+      { ...validEntry, surfaceId: '   ' },
+      { ...validEntry, surfaceId: '\u00a0' },
       { ...validEntry, attestation: { ...validAttestation, formatVersion: 2 } },
     ];
     for (const entry of malformedEntries) {
@@ -1261,6 +1263,14 @@ describe('audit attestation bundles', () => {
       inputSha256: null,
       verdictChecked: false,
     });
+    for (const blank of ['   ', '\u00a0', '\u2003']) {
+      const malformed = { ...empty, gateVersion: blank };
+      expect(isAuditBundle(malformed)).toBe(false);
+      expect(verifyAuditBundle(malformed, { publicKeyPem: pair.publicKeyPem })).toMatchObject({
+        ok: false,
+        reason: 'bad-format',
+      });
+    }
   });
 
   it('validates build options when a run has only deleted surfaces to sign', () => {
@@ -1275,6 +1285,12 @@ describe('audit attestation bundles', () => {
       rawSpec: DELETED_ONLY_SPEC,
     })).toMatchObject({ ok: true, verifiedCount: 0, verdictChecked: true });
     expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: '', privateKeyPem: pair.privateKeyPem })).toThrow(
+      RangeError,
+    );
+    expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: '   ', privateKeyPem: pair.privateKeyPem })).toThrow(
+      RangeError,
+    );
+    expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: '\u00a0', privateKeyPem: pair.privateKeyPem })).toThrow(
       RangeError,
     );
     expect(() => buildAuditBundle(deletedOnlyRun, { gateVersion: 'v-test', privateKeyPem: 'not a key' })).toThrow(

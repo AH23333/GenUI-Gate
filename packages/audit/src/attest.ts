@@ -196,7 +196,14 @@ function snapshotEntry(value: unknown): SurfaceAttestationEntry | null {
   const record = snapshotClosedRecord(value, ENTRY_KEYS);
   if (record === null) return null;
   const surfaceId = snapshotField(record, 'surfaceId');
-  if (!surfaceId.present || typeof surfaceId.value !== 'string' || surfaceId.value.length === 0) return null;
+  if (
+    !surfaceId.present ||
+    typeof surfaceId.value !== 'string' ||
+    surfaceId.value.length === 0 ||
+    (surfaceId.value.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(surfaceId.value))
+  ) {
+    return null;
+  }
   const irHash = snapshotField(record, 'irHash');
   if (!irHash.present || typeof irHash.value !== 'string' || !SHA256_HEX_PATTERN.test(irHash.value)) return null;
   const attestationField = snapshotField(record, 'attestation');
@@ -212,7 +219,7 @@ function snapshotAuditBundle(value: unknown): AuditAttestationBundle | null {
   const formatVersion = snapshotField(record, 'formatVersion');
   if (!formatVersion.present || formatVersion.value !== AUDIT_BUNDLE_FORMAT_VERSION) return null;
   const gateVersion = snapshotField(record, 'gateVersion');
-  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.length === 0) return null;
+  if (!gateVersion.present || typeof gateVersion.value !== 'string' || gateVersion.value.trim() === '') return null;
   const inputSha256 = snapshotField(record, 'inputSha256');
   if (!inputSha256.present || typeof inputSha256.value !== 'string' || !SHA256_HEX_PATTERN.test(inputSha256.value)) {
     return null;
@@ -291,7 +298,11 @@ function snapshotBuildOptions(options: BuildBundleOptions): SnapshotBuildOptions
   // must fail loud, not silently sign the bundle without the requested policy.
   const snapshot = snapshotOptionKeys(options, optionKeys, knownOptionKeys, 'build options');
   const hasOption = (key: string): boolean => Object.prototype.hasOwnProperty.call(snapshot, key);
-  if (!hasOption('gateVersion') || typeof snapshot['gateVersion'] !== 'string' || snapshot['gateVersion'].length === 0) {
+  if (
+    !hasOption('gateVersion') ||
+    typeof snapshot['gateVersion'] !== 'string' ||
+    snapshot['gateVersion'].trim() === ''
+  ) {
     throw new RangeError('build options.gateVersion must be a non-empty string');
   }
   if (
