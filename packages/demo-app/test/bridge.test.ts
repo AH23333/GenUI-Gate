@@ -125,6 +125,35 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(controlSurfaceBridge.getSnapshot().zone).toBe('main');
   });
 
+  it('rejects unknown, symbol-keyed, and hidden unexpected loop state fields', () => {
+    const baseState = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeLoopWithState = (state: unknown): ClosedLoop =>
+      ({
+        propose: () => state,
+        confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+        discard: () => ({ status: 'no-staged', abortedId: null }),
+        revert: () => ({ status: 'no-snapshot', restoredId: null }),
+        lock: () => undefined,
+        unlock: () => undefined,
+        state: () => state,
+      }) as unknown as ClosedLoop;
+    const hidden = { ...baseState };
+    Object.defineProperty(hidden, 'stagedd', { value: true, enumerable: false });
+    const withSymbol = Object.assign({ ...baseState }, { [Symbol('state')]: true });
+    for (const state of [{ ...baseState, resyncRequire: true }, withSymbol, hidden]) {
+      expect(() => new LoopBridge(makeLoopWithState(state))).toThrow(/loop state/);
+    }
+  });
+
   it('getSnapshot 缓存：无变化期间恒返回同一引用', () => {
     const bridge = new LoopBridge(makeLoop());
     expect(bridge.getSnapshot()).toBe(bridge.getSnapshot());

@@ -136,6 +136,18 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
   if (stateProto !== Object.prototype && stateProto !== null) {
     throw new RangeError('loop state must be a plain object');
   }
+  const stateKeys = ['zone', 'surfaceId', 'applied', 'staged', 'denied', 'locked', 'queueFrames', 'resyncRequired'];
+  let ownKeys: (string | symbol)[];
+  try {
+    ownKeys = Reflect.ownKeys(raw);
+  } catch {
+    throw new RangeError('loop state keys must be readable');
+  }
+  for (const key of ownKeys) {
+    if (typeof key !== 'string' || !stateKeys.includes(key)) {
+      throw new RangeError(`loop state has unknown key "${String(key)}" (known: ${stateKeys.join(', ')})`);
+    }
+  }
   const zone = readStateField(raw, 'zone');
   const surfaceId = readStateField(raw, 'surfaceId');
   const applied = readStateField(raw, 'applied');
