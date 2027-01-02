@@ -191,7 +191,7 @@ function newZoneState(): ZoneState {
 }
 
 function assertZone(zone: string): void {
-  if (typeof zone !== 'string' || zone === '') {
+  if (typeof zone !== 'string' || zone.trim() === '') {
     throw new RangeError('zone must be a non-empty string');
   }
   if (zone === GLOBAL_ZONE) {
@@ -585,7 +585,7 @@ export class SessionMetrics {
 
   /** 宿主上报：某阶段耗时样本（确定性每第 perfSampleEvery 次调用记录一个） */
   notePerfSample(label: string, ms: number): void {
-    if (typeof label !== 'string' || label === '') {
+    if (typeof label !== 'string' || label.trim() === '') {
       throw new RangeError('label must be a non-empty string');
     }
     if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) {

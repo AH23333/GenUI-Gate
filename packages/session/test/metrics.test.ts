@@ -656,6 +656,7 @@ describe('perf 采样（确定性 every-Nth，无随机）', () => {
   it('label 校验与 ms 校验 → RangeError', () => {
     const metrics = new SessionMetrics();
     expect(() => metrics.notePerfSample('', 1)).toThrow(RangeError);
+    expect(() => metrics.notePerfSample('   ', 1)).toThrow(RangeError);
     expect(() => metrics.notePerfSample('x', -1)).toThrow(RangeError);
     expect(() => metrics.notePerfSample('x', Number.NaN)).toThrow(RangeError);
     expect(() => metrics.notePerfSample('x', Number.POSITIVE_INFINITY)).toThrow(RangeError);
@@ -712,6 +713,8 @@ describe('zone 校验与快照形状', () => {
     expect(() => metrics.onEvent({ kind: 'zone-unlocked', zone: '*' })).toThrow(RangeError);
     expect(() => metrics.noteUserEdit('*')).toThrow(RangeError);
     expect(() => metrics.noteUserEdit('')).toThrow(RangeError);
+    expect(() => metrics.noteUserEdit('   ')).toThrow(RangeError);
+    expect(() => metrics.onEvent({ kind: 'zone-unlocked', zone: '\t' })).toThrow(RangeError);
     expect(metrics.snapshot().zones).toEqual([]);
   });
 
