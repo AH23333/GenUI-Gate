@@ -383,6 +383,36 @@ describe('DemoApp descriptor boundaries', () => {
     }
     expect(reads).toBe(0);
   });
+
+  it('rejects unknown, symbol, array, and non-plain props instead of silently ignoring them', () => {
+    const loop = new ClosedLoop({ rules: createDemoRules(), surfaceId: DEMO_SURFACE_ID });
+    const bridge = new LoopBridge(loop);
+    expect(() => DemoApp({ bridge, typoProp: true } as never)).toThrow(
+      /demo-app: props has unknown key "typoProp" \(known: bridge\)/,
+    );
+    expect(() => DemoApp({ bridge, [Symbol('extra')]: true } as never)).toThrow(/demo-app: props has unknown key/);
+
+    const arrayProps: unknown[] = [];
+    Object.defineProperty(arrayProps, 'bridge', { value: bridge, enumerable: true, configurable: true });
+    expect(() => DemoApp(arrayProps as never)).toThrow(/demo-app: props must be an object with own data properties/);
+
+    class PropsBox {
+      bridge = bridge;
+    }
+    expect(() => DemoApp(new PropsBox() as never)).toThrow(/demo-app: props must be an object with own data properties/);
+
+    let reads = 0;
+    const hiddenUnknown: Record<string, unknown> = { bridge };
+    Object.defineProperty(hiddenUnknown, 'extra', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return true;
+      },
+    });
+    expect(() => DemoApp(hiddenUnknown as never)).toThrow(/demo-app: props has unknown key "extra"/);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('demo catalog props descriptor boundaries', () => {

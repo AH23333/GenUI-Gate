@@ -106,6 +106,24 @@ function snapshotDemoAppProps(props: DemoAppProps): SafeDemoBridge {
   if (props === null || typeof props !== 'object') {
     throw new RangeError('demo-app: props must be an object with own data properties');
   }
+  let keys: (string | symbol)[];
+  try {
+    const proto = Object.getPrototypeOf(props);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('demo-app: props must be a plain object');
+    }
+    keys = Reflect.ownKeys(props);
+  } catch {
+    throw new RangeError('demo-app: props must be an object with own data properties');
+  }
+  const knownKeys = ['bridge'] as const;
+  for (const key of keys) {
+    if (typeof key !== 'string' || !(knownKeys as readonly string[]).includes(key)) {
+      throw new RangeError(
+        `demo-app: props has unknown key "${String(key)}" (known: ${knownKeys.join(', ')})`,
+      );
+    }
+  }
   let descriptor: PropertyDescriptor | undefined;
   try {
     descriptor = Object.getOwnPropertyDescriptor(props, 'bridge');
