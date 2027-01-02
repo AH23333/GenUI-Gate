@@ -82,6 +82,14 @@ describe('parseNodePath', () => {
     expect(parseNodePath('<root>')).toEqual([]);
   });
 
+  it('parses an empty-string slot name emitted as slots.[index]', () => {
+    expect(parseNodePath('<root>/slots.[0]')).toEqual([{ slot: '', index: 0 }]);
+    expect(parseNodePath('<root>/slots.[2]/slots.x[0]')).toEqual([
+      { slot: '', index: 2 },
+      { slot: 'x', index: 0 },
+    ]);
+  });
+
   it('parses nested slot paths in order', () => {
     expect(parseNodePath('<root>/slots.content[1]/slots.icon[0]')).toEqual([
       { slot: 'content', index: 1 },
@@ -165,6 +173,21 @@ describe('applyFixes', () => {
     );
     expect(exoticResult.applied).toBe(1);
     expect(exoticResult.ir.slots['a[0]/slots.b']![0]!.props['label']).toBe('auto');
+  });
+
+  it('applies a fixer inside an empty-string slot name', () => {
+    const target = makeNode('target', 'Text', {}, {});
+    const emptySlotRoot = makeNode('empty-root', 'Row', {}, { '': [target], other: [] });
+    const result = applyFixes(
+      emptySlotRoot,
+      [request({ nodePath: '<root>/slots.[0]' })],
+      FIXERS,
+    );
+    expect(result.applied).toBe(1);
+    expect(result.trace[0]!.action).toBe('transform');
+    expect(result.ir.slots['']![0]!.props['label']).toBe('auto');
+    expect(result.ir.slots['other']).toEqual(emptySlotRoot.slots['other']);
+    expect(emptySlotRoot.slots['']![0]!.props['label']).toBeUndefined();
   });
 
   it('preserves non-enumerable own slots and node fields when rebuilding the fixed path', () => {
