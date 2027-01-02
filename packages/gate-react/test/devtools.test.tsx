@@ -587,6 +587,29 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     ).toThrow(/eventLog\[0\] has unknown key "extra"/);
   });
 
+  it('rejects whitespace-padded reserved zone names in zones, surface, and events', () => {
+    const snap = new SessionMetrics().snapshot() as unknown as Record<string, unknown>;
+    const call = (props: Record<string, unknown>): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    const globalRaw = snap['global'] as Record<string, unknown>;
+    for (const zone of [' * ', '\t*\n', '* ']) {
+      expect(() => call({ snapshot: { ...snap, zones: [{ ...globalRaw, zone }] } })).toThrow(
+        /non-empty string and not "\*"/,
+      );
+      expect(() => call({ snapshot: snap, surface: { ...SURFACE, zone } })).toThrow(
+        /surface\.zone must be a non-empty string and not "\*"/,
+      );
+      expect(() =>
+        call({
+          snapshot: {
+            ...snap,
+            eventLog: [{ seq: 1, event: { kind: 'zone-unlocked', zone } }],
+          },
+        }),
+      ).toThrow(/event\.zone must be a non-empty string and not "\*"/);
+    }
+  });
+
   it('rejects unknown envelope fields and symbol keys on props, snapshot, surface, and denied', () => {
     const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
     const call = (props: unknown): unknown =>
