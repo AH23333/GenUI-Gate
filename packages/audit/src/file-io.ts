@@ -1,4 +1,5 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { TextDecoder } from 'node:util';
 
 const READ_CHUNK_BYTES = 64 * 1024;
 
@@ -35,7 +36,12 @@ export function readBoundedUtf8File(path: string, maxBytes: number): string {
       }
       chunks.push(chunk.subarray(0, bytesRead));
     }
-    return Buffer.concat(chunks, totalBytes).toString('utf8');
+    const bytes = Buffer.concat(chunks, totalBytes);
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      throw new RangeError('input is not valid UTF-8');
+    }
   } finally {
     closeSync(fd);
   }

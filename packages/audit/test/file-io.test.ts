@@ -23,6 +23,19 @@ describe('readBoundedUtf8File', () => {
     expect(readBoundedUtf8File(path, Buffer.byteLength('é🙂', 'utf8'))).toBe('é🙂');
   });
 
+  it('rejects files that are not valid UTF-8 instead of replacing bytes', () => {
+    const path = join(makeTempDir(), 'invalid.json');
+    writeFileSync(path, Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]));
+    expect(() => readBoundedUtf8File(path, 1024)).toThrow('input is not valid UTF-8');
+  });
+
+  it('preserves a UTF-8 BOM so input bytes round-trip unchanged', () => {
+    const path = join(makeTempDir(), 'bom.json');
+    const bytes = Buffer.from('\uFEFF{"a":1}', 'utf8');
+    writeFileSync(path, bytes);
+    expect(readBoundedUtf8File(path, bytes.length)).toBe('\uFEFF{"a":1}');
+  });
+
   it('rejects files larger than the configured limit', () => {
     const path = join(makeTempDir(), 'input.json');
     writeFileSync(path, '123456789', 'utf8');
