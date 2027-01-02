@@ -479,6 +479,13 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       event({ kind: 'revert-failed', reason: 'no-snapshot', steps: -1 }),
       event({ kind: 'snapshot-evicted', proposalId: null }),
       event({ kind: 'zone-locked', abortedStagedId: 5 }),
+      event({ kind: 'staged', proposalId: 'p1', verdict: 'pass' }),
+      event({ kind: 'staged', proposalId: 'p1', seq: 1, verdict: 'pass', extra: 1 }),
+      event({ kind: 'staged', zone: '', proposalId: 'p1', seq: 1, verdict: 'pass' }),
+      event({ kind: 'staged', zone: '*', proposalId: 'p1', seq: 1, verdict: 'pass' }),
+      event({ kind: 'committed', proposalId: 'p1', userConfirmed: true }),
+      event({ kind: 'reverted', restoredProposalId: 'p1', steps: 1 }),
+      event({ kind: 'reverted', restoredProposalId: 'p1', revertedProposalId: null, cancelledInflight: 0, steps: 0 }),
     ];
     for (const bad of badEntries) {
       expect(() => call({ snapshot: { ...snap, eventLog: [bad] } })).toThrow(RangeError);

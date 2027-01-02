@@ -101,6 +101,17 @@ const EVENT_KINDS: readonly string[] = [
   'zone-locked',
   'zone-unlocked',
 ];
+const EVENT_KIND_KEYS: Readonly<Record<string, readonly string[]>> = {
+  staged: ['kind', 'zone', 'proposalId', 'seq', 'verdict'],
+  'stage-denied': ['kind', 'zone', 'seq', 'reason'],
+  'staged-aborted': ['kind', 'zone', 'proposalId', 'seq', 'reason'],
+  committed: ['kind', 'zone', 'proposalId', 'committedSeq', 'supersededId', 'userConfirmed'],
+  reverted: ['kind', 'zone', 'restoredProposalId', 'revertedProposalId', 'cancelledInflight', 'steps'],
+  'revert-failed': ['kind', 'zone', 'reason', 'steps'],
+  'snapshot-evicted': ['kind', 'zone', 'proposalId'],
+  'zone-locked': ['kind', 'zone', 'abortedStagedId'],
+  'zone-unlocked': ['kind', 'zone'],
+};
 const VERDICTS: readonly string[] = ['pass', 'transform', 'requireApproval', 'block'];
 const STAGE_DENIED_REASONS: readonly string[] = ['blocked', 'user-lock'];
 const STAGED_ABORTED_REASONS: readonly string[] = ['superseded-by-newer', 'zone-locked', 'user-abort', 'reverted'];
@@ -235,51 +246,81 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
   if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) {
     throw new RangeError(`${label}.seq must be a positive safe integer`);
   }
-  const event = asRecord(readOwnDataField(entry, 'event', label), `${label}.event`);
-  const kind = readOwnDataField(event, 'kind', `${label}.event`);
+  const eventLabel = `${label}.event`;
+  const event = asRecord(readOwnDataField(entry, 'event', label), eventLabel);
+  const kind = readOwnDataField(event, 'kind', eventLabel);
   if (typeof kind !== 'string' || !EVENT_KINDS.includes(kind)) {
-    throw new RangeError(`${label}.event.kind must be a valid SessionEvent kind`);
+    throw new RangeError(`${eventLabel}.kind must be a valid SessionEvent kind`);
   }
-  if (typeof readOwnDataField(event, 'zone', `${label}.event`) !== 'string') {
-    throw new RangeError(`${label}.event.zone must be a string`);
+  const allowedEventKeys = EVENT_KIND_KEYS[kind]!;
+  for (const key of Reflect.ownKeys(event)) {
+    if (typeof key !== 'string' || !allowedEventKeys.includes(key)) {
+      throw new RangeError(`${eventLabel} has unknown key "${String(key)}" (known: ${allowedEventKeys.join(', ')})`);
+    }
+  }
+  const zoneValue = readOwnDataField(event, 'zone', eventLabel);
+  if (typeof zoneValue !== 'string' || zoneValue === '' || zoneValue === '*') {
+    throw new RangeError(`${eventLabel}.zone must be a non-empty string and not "*"`);
   }
   const requireString = (key: string): string => {
-    const field = readOwnDataField(event, key, `${label}.event`);
-    if (typeof field !== 'string') throw new RangeError(`${label}.event.${key} must be a string`);
+    const field = readOwnDataField(event, key, eventLabel);
+    if (typeof field !== 'string') throw new RangeError(`${eventLabel}.${key} must be a string`);
     return field;
+  };
+  const requireNullableString = (key: string): void => {
+    const field = readOwnDataField(event, key, eventLabel);
+    if (field !== null && typeof field !== 'string') {
+      throw new RangeError(`${eventLabel}.${key} must be a string or null`);
+    }
   };
   const requireEnum = (key: string, allowed: readonly string[]): string => {
     const field = requireString(key);
-    if (!allowed.includes(field)) throw new RangeError(`${label}.event.${key} must be a valid enum value`);
+    if (!allowed.includes(field)) throw new RangeError(`${eventLabel}.${key} must be a valid enum value`);
     return field;
   };
-  const requireSteps = (): void => {
-    const steps = readOwnDataField(event, 'steps', `${label}.event`);
-    if (typeof steps !== 'number' || !Number.isSafeInteger(steps) || steps < 0) {
-      throw new RangeError(`${label}.event.steps must be a non-negative safe integer`);
+  const requirePositiveInteger = (key: string): void => {
+    const value = readOwnDataField(event, key, eventLabel);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+      throw new RangeError(`${eventLabel}.${key} must be a positive safe integer`);
     }
+  };
+  const requireNonNegativeInteger = (key: string): void => {
+    const value = readOwnDataField(event, key, eventLabel);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`${eventLabel}.${key} must be a non-negative safe integer`);
+    }
+  };
+  const requireSteps = (): void => {
+    requirePositiveInteger('steps');
   };
   switch (kind) {
     case 'staged':
       requireString('proposalId');
+      requirePositiveInteger('seq');
       requireEnum('verdict', VERDICTS);
       break;
     case 'stage-denied':
+      requirePositiveInteger('seq');
       requireEnum('reason', STAGE_DENIED_REASONS);
       break;
     case 'staged-aborted':
       requireString('proposalId');
+      requirePositiveInteger('seq');
       requireEnum('reason', STAGED_ABORTED_REASONS);
       break;
     case 'committed': {
       requireString('proposalId');
-      if (typeof readOwnDataField(event, 'userConfirmed', `${label}.event`) !== 'boolean') {
-        throw new RangeError(`${label}.event.userConfirmed must be a boolean`);
+      requirePositiveInteger('committedSeq');
+      requireNullableString('supersededId');
+      if (typeof readOwnDataField(event, 'userConfirmed', eventLabel) !== 'boolean') {
+        throw new RangeError(`${eventLabel}.userConfirmed must be a boolean`);
       }
       break;
     }
     case 'reverted':
       requireString('restoredProposalId');
+      requireNullableString('revertedProposalId');
+      requireNonNegativeInteger('cancelledInflight');
       requireSteps();
       break;
     case 'revert-failed':
@@ -290,10 +331,7 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
       requireString('proposalId');
       break;
     case 'zone-locked': {
-      const aborted = readOwnDataField(event, 'abortedStagedId', `${label}.event`);
-      if (aborted !== null && typeof aborted !== 'string') {
-        throw new RangeError(`${label}.event.abortedStagedId must be a string or null`);
-      }
+      requireNullableString('abortedStagedId');
       break;
     }
     case 'zone-unlocked':
