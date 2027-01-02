@@ -128,6 +128,11 @@ function snapshotLoopState(raw: unknown): ClosedLoopState {
   const resyncRequired = readStateField(raw, 'resyncRequired');
   if (typeof zone !== 'string') throw new RangeError('loop state.zone must be a string');
   if (typeof surfaceId !== 'string') throw new RangeError('loop state.surfaceId must be a string');
+  if (zone.trim() === '') throw new RangeError('loop state.zone must be a non-empty string');
+  if (zone.trim() === '*') throw new RangeError('loop state.zone "*" is reserved');
+  if (surfaceId.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(surfaceId)) {
+    throw new RangeError('loop state.surfaceId must be a non-empty string');
+  }
   if (!isNonArrayObjectOrNull(applied)) throw new RangeError('loop state.applied must be an object or null');
   if (!isNonArrayObjectOrNull(staged)) throw new RangeError('loop state.staged must be an object or null');
   if (!isNonArrayObjectOrNull(denied)) throw new RangeError('loop state.denied must be an object or null');

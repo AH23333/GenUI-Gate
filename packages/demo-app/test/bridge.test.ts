@@ -96,6 +96,16 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     const badStates: unknown[] = [
       Object.assign([], baseState),
       { ...baseState, zone: 1 },
+      { ...baseState, surfaceId: 1 },
+      { ...baseState, zone: '   ' },
+      { ...baseState, zone: '\t\n' },
+      { ...baseState, zone: '\u00a0' },
+      { ...baseState, zone: '*' },
+      { ...baseState, zone: ' * ' },
+      { ...baseState, zone: '\u2003*\u00a0' },
+      { ...baseState, surfaceId: '   ' },
+      { ...baseState, surfaceId: '\u00a0' },
+      { ...baseState, surfaceId: '\u2003' },
       { ...baseState, locked: 'no' },
       { ...baseState, queueFrames: -1 },
       { ...baseState, queueFrames: Number.NaN },
@@ -107,6 +117,8 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     }
     const okBridge = new LoopBridge(makeLoopWithState(baseState));
     expect(okBridge.getSnapshot().zone).toBe('main');
+    const controlSurfaceBridge = new LoopBridge(makeLoopWithState({ ...baseState, surfaceId: '\r' }));
+    expect(controlSurfaceBridge.getSnapshot().zone).toBe('main');
   });
 
   it('getSnapshot 缓存：无变化期间恒返回同一引用', () => {
