@@ -136,6 +136,16 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(events.map((e) => e.kind)).toEqual(['staged']);
   });
 
+  it('stages a gate tree whose node id is control-only (KAN-673)', () => {
+    const controlIdTree = node('\r', 'Column', {}, { default: [node('\t', 'Text')] });
+    const { session, events } = newSession();
+    const result = session.stage('z', mkGate(controlIdTree, 'pass'));
+    expect(result.status).toBe('staged');
+    expect(result.proposal!.irPrime).toBe(controlIdTree);
+    expect(result.proposal!.diff.added).toEqual(['<root>', '<root>/slots.default[0]']);
+    expect(events.map((e) => e.kind)).toEqual(['staged']);
+  });
+
   it('trace = gate trace (原序) + arbitration trace entries（固定求值序进 trace）', () => {
     const { session } = newSession();
     const gateEntry: GateResult['trace'][number] = {

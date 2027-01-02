@@ -229,7 +229,10 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
       throw new RangeError(`diffTrees: invalid node at ${frame.path}`);
     }
     const idValue = readOwnData(rawNode, 'id', frame.path);
-    if (typeof idValue !== 'string' || idValue.trim() === '') {
+    if (
+      typeof idValue !== 'string' ||
+      (idValue.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(idValue))
+    ) {
       throw new RangeError(`diffTrees: ${frame.path}.id must be a non-empty string`);
     }
     const typeValue = readOwnData(rawNode, 'type', frame.path);

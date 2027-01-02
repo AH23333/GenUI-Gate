@@ -445,11 +445,17 @@ describe('buildTimeline', () => {
       expect(timeline.entries[0]!.diffCounts).toEqual(zeros);
     }
     const controlIdTree = { id: '\r', type: 'Column', props: {}, slots: {} };
-    const controlIdTimeline = buildTimeline([
-      { ...base, irPrime: controlIdTree, irPrimeHash: specHash(controlIdTree) } as CommittedProposal,
-    ]);
+    const controlIdSnapshot = { ...base, irPrime: controlIdTree, irPrimeHash: specHash(controlIdTree) } as CommittedProposal;
+    const controlIdTimeline = buildTimeline([controlIdSnapshot]);
     expect(controlIdTimeline.tampered).toBe(false);
     expect(controlIdTimeline.entries[0]!.integrity).toBe('verified');
+    expect(controlIdTimeline.entries[0]!.diffCounts).toEqual({
+      added: 1,
+      removed: 0,
+      changed: 0,
+      unchanged: 0,
+    });
+    expect(diffAt([controlIdSnapshot], 0).added).toEqual(['<root>']);
   });
 
   it('防投毒：null 快照、非数组 trace 与非对象 trace 条目也不抛', () => {

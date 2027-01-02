@@ -366,6 +366,22 @@ describe('diffTrees non-plain props/slots guard (KAN-465)', () => {
     ).toThrow(/<root>\/slots\.default\[0\]\.type must be a non-empty string/);
   });
 
+  it('accepts control-only node ids matching the IR/timeline contract (KAN-673)', () => {
+    for (const id of ['\r', '\t', '\n']) {
+      const root = node(id, 'Column', {}, { default: [node(id, 'Text')] });
+      expect(diffTrees(null, root)).toEqual({
+        added: ['<root>', '<root>/slots.default[0]'],
+        removed: [],
+        changed: [],
+        unchangedCount: 0,
+      });
+    }
+    for (const id of ['', '   ', '\u00a0', '\u2003']) {
+      expect(() => diffTrees(null, node(id, 'Text'))).toThrow(/id must be a non-empty string/);
+    }
+    expect(() => diffTrees(null, node('\r', '\t'))).toThrow(/type must be a non-empty string/);
+  });
+
   it('diffs hidden non-enumerable props and rejects hidden accessors', () => {
     const withHidden = (hidden: string | undefined): IRNode => {
       const props: Record<string, unknown> = { text: 'A' };
