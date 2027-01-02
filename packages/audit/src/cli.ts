@@ -684,7 +684,21 @@ function safeText(value: string): string {
 
 /** Sanitized `: <message>` suffix for caller-facing errors (PIT-008 newline/control stripping). */
 function errorDetail(error: unknown): string {
-  return error instanceof Error ? `: ${safeText(error.message)}` : '';
+  let isError = false;
+  try {
+    isError = error instanceof Error;
+  } catch {
+    return '';
+  }
+  if (!isError) return '';
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(error as object, 'message');
+  } catch {
+    return '';
+  }
+  if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') return '';
+  return `: ${safeText(descriptor.value)}`;
 }
 
 /**

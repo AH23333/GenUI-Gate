@@ -281,6 +281,42 @@ describe('runCli (pure core)', () => {
     expect(io.err[0]).toContain('cannot read file "weird.json"');
   });
 
+  it('formats forged Error instances without invoking message getters', () => {
+    let getterCalls = 0;
+    const forged = Object.create(Error.prototype) as Error;
+    Object.defineProperty(forged, 'message', {
+      get() {
+        getterCalls += 1;
+        return 'FORGED_MESSAGE';
+      },
+    });
+    const io = new RecordingIo();
+    io.readImpl = () => {
+      throw forged;
+    };
+    expect(runCli(['weird.json'], io, 'v-test')).toBe(1);
+    expect(io.err[0]).toContain('cannot read file "weird.json"');
+    expect(io.err.join('')).not.toContain('FORGED_MESSAGE');
+    expect(getterCalls).toBe(0);
+
+    let throwingGetterCalls = 0;
+    const throwingForged = Object.create(Error.prototype) as Error;
+    Object.defineProperty(throwingForged, 'message', {
+      get() {
+        throwingGetterCalls += 1;
+        throw new Error('GETTER_BOOM');
+      },
+    });
+    const secondIo = new RecordingIo();
+    secondIo.readImpl = () => {
+      throw throwingForged;
+    };
+    expect(runCli(['weird.json'], secondIo, 'v-test')).toBe(1);
+    expect(secondIo.err[0]).toContain('cannot read file "weird.json"');
+    expect(secondIo.err.join('')).not.toContain('GETTER_BOOM');
+    expect(throwingGetterCalls).toBe(0);
+  });
+
   it('exits 1 when the input exceeds the byte limit', () => {
     const io = new RecordingIo();
     io.sizeImpl = () => MAX_INPUT_BYTES + 1;
