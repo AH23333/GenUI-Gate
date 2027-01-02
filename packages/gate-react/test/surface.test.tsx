@@ -593,18 +593,25 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     Object.defineProperty(hiddenState, 'hiddenExtra', { value: true, enumerable: false });
     const hiddenDenied = { reason: 'blocked' as const, message: 'blocked by gate' };
     Object.defineProperty(hiddenDenied, 'hiddenExtra', { value: true, enumerable: false });
+    const treeNode = tree('1');
+    const hiddenStaged = { verdict: 'pass', irPrime: treeNode };
+    Object.defineProperty(hiddenStaged, 'hiddenExtra', { value: true, enumerable: false });
     const states: unknown[] = [
       { ...baseState, typoField: true },
       { ...baseState, [Symbol('extra')]: true },
       hiddenState,
       { ...baseState, denied: { ...baseState.denied, extra: true } },
       { ...baseState, denied: hiddenDenied },
+      { ...baseState, applied: { irPrime: treeNode, extra: true } },
+      { ...baseState, staged: { verdict: 'pass', irPrime: treeNode, extra: true } },
+      { ...baseState, staged: { verdict: 'pass', irPrime: treeNode, [Symbol('extra')]: true } },
+      { ...baseState, staged: hiddenStaged },
     ];
     const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       for (const state of states) {
         expect(() => render(<GateSurface controller={makeBridge(state)} catalog={catalog} />)).toThrow(
-          /gate-surface: snapshot(?:\.denied)? has unknown key/,
+          /gate-surface: snapshot(?:\.\w+)? has unknown key/,
         );
       }
     } finally {

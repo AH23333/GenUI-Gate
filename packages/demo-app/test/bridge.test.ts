@@ -258,6 +258,24 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
       new LoopBridge(makeLoopWithState({ ...baseState, staged: stagedAccessor })),
     ).toThrow(/staged\.verdict must be an own data property/);
     expect(proposalReads).toBe(0);
+    const extraApplied = { irPrime: { id: 'r', type: 'Text', props: {}, slots: {} }, extra: true };
+    const symbolStaged = {
+      verdict: 'pass',
+      irPrime: { id: 'r', type: 'Text', props: {}, slots: {} },
+      [Symbol('extra')]: true,
+    };
+    const hiddenStaged = {
+      verdict: 'pass',
+      irPrime: { id: 'r', type: 'Text', props: {}, slots: {} },
+    } as Record<string, unknown>;
+    Object.defineProperty(hiddenStaged, 'hiddenExtra', { value: true, enumerable: false });
+    for (const badState of [
+      { ...baseState, applied: extraApplied },
+      { ...baseState, staged: symbolStaged },
+      { ...baseState, staged: hiddenStaged },
+    ]) {
+      expect(() => new LoopBridge(makeLoopWithState(badState))).toThrow(/has unknown key/);
+    }
     const proposalBridge = new LoopBridge(
       makeLoopWithState({
         ...baseState,

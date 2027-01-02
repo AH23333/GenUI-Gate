@@ -274,6 +274,24 @@ const SURFACE_STATE_KEYS = [
   'resyncRequired',
 ] as const;
 const DENIED_STATE_KEYS = ['reason', 'message'] as const;
+const STAGED_PROPOSAL_KEYS = [
+  'id',
+  'zone',
+  'seq',
+  'irPrime',
+  'irPrimeHash',
+  'verdict',
+  'trace',
+  'arbitration',
+  'confirmation',
+  'diff',
+] as const;
+const COMMITTED_PROPOSAL_KEYS = [
+  ...STAGED_PROPOSAL_KEYS,
+  'committedSeq',
+  'focusHint',
+  'inflightCount',
+] as const;
 
 function assertKnownStateKeys(
   record: object,
@@ -340,7 +358,11 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
   const applied =
     appliedRaw === null
       ? null
-      : { irPrime: readOwnDataField(appliedRaw, 'irPrime', 'gate-surface: snapshot.applied') as IRNode };
+      : (() => {
+          const irPrime = readOwnDataField(appliedRaw, 'irPrime', 'gate-surface: snapshot.applied') as IRNode;
+          assertKnownStateKeys(appliedRaw, COMMITTED_PROPOSAL_KEYS, 'snapshot.applied');
+          return { irPrime };
+        })();
   let staged: SurfaceViewState['staged'] = null;
   if (stagedRaw !== null) {
     const verdict = readOwnDataField(stagedRaw, 'verdict', 'gate-surface: snapshot.staged');
@@ -350,9 +372,11 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
     if (!VERDICT_ACTIONS.includes(verdict)) {
       throw new RangeError('gate-surface: snapshot.staged.verdict must be a valid VerdictAction');
     }
+    const irPrime = readOwnDataField(stagedRaw, 'irPrime', 'gate-surface: snapshot.staged') as IRNode;
+    assertKnownStateKeys(stagedRaw, STAGED_PROPOSAL_KEYS, 'snapshot.staged');
     staged = {
       verdict: verdict as VerdictAction,
-      irPrime: readOwnDataField(stagedRaw, 'irPrime', 'gate-surface: snapshot.staged') as IRNode,
+      irPrime,
     };
   }
   let denied: DeniedState | null = null;

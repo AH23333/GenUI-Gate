@@ -125,6 +125,44 @@ function isPlainObjectOrNull(value: unknown): boolean {
 const DENIED_KEYS = ['reason', 'message'] as const;
 const DENIED_REASONS = ['blocked', 'user-lock', 'gate-error'] as const;
 const STAGED_VERDICTS = ['pass', 'transform', 'requireApproval', 'block'] as const;
+const STAGED_PROPOSAL_KEYS = [
+  'id',
+  'zone',
+  'seq',
+  'irPrime',
+  'irPrimeHash',
+  'verdict',
+  'trace',
+  'arbitration',
+  'confirmation',
+  'diff',
+] as const;
+const COMMITTED_PROPOSAL_KEYS = [
+  ...STAGED_PROPOSAL_KEYS,
+  'committedSeq',
+  'focusHint',
+  'inflightCount',
+] as const;
+
+function assertProposalKnownKeys(
+  record: object,
+  allowed: readonly string[],
+  label: string,
+): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`loop state.${label} keys must be readable`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(
+        `loop state.${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`,
+      );
+    }
+  }
+}
 
 function readDeniedField(denied: object, key: string): unknown {
   let descriptor: PropertyDescriptor | undefined;
@@ -181,7 +219,10 @@ function readProposalField(record: object, key: string, label: string): unknown 
 
 function validateApplied(raw: unknown): ClosedLoopState['applied'] {
   if (!isPlainObjectOrNull(raw)) throw new RangeError('loop state.applied must be a plain object or null');
-  if (raw !== null) readProposalField(raw as object, 'irPrime', 'applied');
+  if (raw !== null) {
+    readProposalField(raw as object, 'irPrime', 'applied');
+    assertProposalKnownKeys(raw as object, COMMITTED_PROPOSAL_KEYS, 'applied');
+  }
   return raw as ClosedLoopState['applied'];
 }
 
@@ -193,6 +234,7 @@ function validateStaged(raw: unknown): ClosedLoopState['staged'] {
     throw new RangeError('loop state.staged.verdict must be a valid VerdictAction');
   }
   readProposalField(raw as object, 'irPrime', 'staged');
+  assertProposalKnownKeys(raw as object, STAGED_PROPOSAL_KEYS, 'staged');
   return raw as ClosedLoopState['staged'];
 }
 

@@ -403,6 +403,24 @@ const PANEL_PROP_KEYS = ['snapshot', 'surface', 'eventLimit'] as const;
 const SNAPSHOT_KEYS = ['eventLog', 'global', 'zones', 'perf'] as const;
 const SURFACE_KEYS = ['zone', 'applied', 'staged', 'denied', 'locked', 'queueFrames', 'resyncRequired'] as const;
 const DENIED_KEYS = ['reason', 'message'] as const;
+const STAGED_PROPOSAL_KEYS = [
+  'id',
+  'zone',
+  'seq',
+  'irPrime',
+  'irPrimeHash',
+  'verdict',
+  'trace',
+  'arbitration',
+  'confirmation',
+  'diff',
+] as const;
+const COMMITTED_PROPOSAL_KEYS = [
+  ...STAGED_PROPOSAL_KEYS,
+  'committedSeq',
+  'focusHint',
+  'inflightCount',
+] as const;
 
 function assertPlainRecord(value: unknown, label: string): void {
   let proto: object | null;
@@ -595,6 +613,11 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
       }
     }
     readOwnDataField(proposal, 'irPrime', `devtools surface.${proposalKey}`);
+    assertKnownOwnKeys(
+      proposal,
+      proposalKey === 'staged' ? STAGED_PROPOSAL_KEYS : COMMITTED_PROPOSAL_KEYS,
+      `devtools surface.${proposalKey}`,
+    );
   }
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
   if (typeof locked !== 'boolean') throw new RangeError('devtools surface.locked must be a boolean');

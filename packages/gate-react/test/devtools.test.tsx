@@ -377,6 +377,23 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       { ...SURFACE, staged: { verdict: 'pass' } },
       { ...SURFACE, staged: { verdict: 'bogus', irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } } },
       { ...SURFACE, staged: { verdict: 1, irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } } },
+      { ...SURFACE, applied: { irPrime: { id: 'r', type: 'Text', props: {}, slots: {} }, extra: true } },
+      {
+        ...SURFACE,
+        staged: {
+          verdict: 'pass',
+          irPrime: { id: 'r', type: 'Text', props: {}, slots: {} },
+          [Symbol('extra')]: true,
+        },
+      },
+      {
+        ...SURFACE,
+        staged: (() => {
+          const hidden = { verdict: 'pass', irPrime: { id: 'r', type: 'Text', props: {}, slots: {} } };
+          Object.defineProperty(hidden, 'hiddenExtra', { value: true, enumerable: false });
+          return hidden;
+        })(),
+      },
     ]) {
       expect(() => call({ snapshot: snap, surface: badProposal })).toThrow(RangeError);
     }
