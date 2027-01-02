@@ -161,6 +161,28 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(onSkip3).toHaveBeenCalledWith('invalid-node', protoSlots);
   });
 
+  it('rejects whitespace-only node ids and component types while preserving control-bearing ids', () => {
+    for (const blankType of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const node = n('root', blankType);
+      const blankCatalog = { ...catalog, [blankType]: () => <span>RENDERED</span> } as ComponentCatalog;
+      const { container } = render(<IrView node={node} catalog={blankCatalog} onSkip={onSkip} />);
+      expect(container.textContent, JSON.stringify(blankType)).toBe('');
+      expect(onSkip).toHaveBeenCalledWith('invalid-node', node);
+      cleanup();
+    }
+    for (const blankId of ['   ', '\u00a0', '\u2003']) {
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const node = n(blankId, 'Label', { text: 'hidden' });
+      const { container } = render(<IrView node={node} catalog={catalog} onSkip={onSkip} />);
+      expect(container.textContent, JSON.stringify(blankId)).toBe('');
+      expect(onSkip).toHaveBeenCalledWith('invalid-node', node);
+      cleanup();
+    }
+    render(<IrView node={n('\r', 'Label', { text: 'hostile' })} catalog={catalog} />);
+    expect(screen.getByText('hostile')).toBeTruthy();
+  });
+
   it('renderer 行（v2 §14）：revoked Proxy 节点/属性/槽位 → invalid-node 跳过不崩溃', () => {
     const rootRevocable = Proxy.revocable(n('r1', 'Label', { text: 'x' }), {});
     rootRevocable.revoke();

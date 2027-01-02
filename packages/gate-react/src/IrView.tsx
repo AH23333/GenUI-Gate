@@ -104,8 +104,13 @@ function readRenderableShape(node: unknown): IrNodeShape | null {
   const props = readOwnData(node, 'props');
   const slots = readOwnData(node, 'slots');
   if (!id.ok || !type.ok || !props.ok || !slots.ok) return null;
-  if (typeof type.value !== 'string' || type.value === '') return null;
-  if (typeof id.value !== 'string') return null;
+  if (typeof type.value !== 'string' || type.value.trim() === '') return null;
+  if (
+    typeof id.value !== 'string' ||
+    (id.value.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(id.value))
+  ) {
+    return null;
+  }
   if (!isPlainObject(props.value) || !isPlainObject(slots.value)) return null;
   return { id: id.value, type: type.value, props: props.value, slots: slots.value };
 }
