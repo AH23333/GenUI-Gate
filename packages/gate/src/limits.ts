@@ -173,6 +173,7 @@ function propByteSize(value: JsonValue): number {
     } catch {
       return Number.POSITIVE_INFINITY;
     }
+    if (keys.length > PROP_SCAN_BUDGET) return Number.POSITIVE_INFINITY;
     // Structural bytes: braces plus each key's UTF-8 bytes, quotes and colon.
     total += 2 + Math.max(keys.length - 1, 0);
     for (let i = keys.length - 1; i >= 0; i--) {

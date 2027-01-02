@@ -625,6 +625,25 @@ describe('checkLimits sparse prop array guard', () => {
     expect(descriptorCalls).toBe(0);
   });
 
+  it('rejects an oversized ownKeys object without reading any property descriptors', () => {
+    const keys = Array.from({ length: 100_001 }, (_, i) => `k${i}`);
+    let descriptorCalls = 0;
+    const fakeObject = new Proxy({} as Record<string, unknown>, {
+      ownKeys() {
+        return keys;
+      },
+      getOwnPropertyDescriptor() {
+        descriptorCalls += 1;
+        return { value: 1, writable: true, enumerable: true, configurable: true };
+      },
+    });
+    const root: IRNode = { id: 'r', type: 'Row', props: { data: fakeObject } as never, slots: {} };
+    const violations = checkLimits(root, DEFAULT_LIMITS);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ ruleId: 'limits.prop-size', action: 'block' });
+    expect(descriptorCalls).toBe(0);
+  });
+
   it('scans prop and slot array keys once so a stateful ownKeys proxy is not misclassified', () => {
     let totalOwnKeysCalls = 0;
     const factory = <T extends unknown[]>(target: T): T => {
