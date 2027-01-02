@@ -177,12 +177,12 @@ function snapshotMeta(meta: CatalogModuleMeta): CatalogModuleMeta {
     }
   }
   const sourceLabel = readOwnDataDescriptor(meta, 'sourceLabel', 'catalog meta').value;
-  if (typeof sourceLabel !== 'string') {
-    throw new RangeError('catalog meta.sourceLabel must be a string');
+  if (typeof sourceLabel !== 'string' || sourceLabel.trim() === '') {
+    throw new RangeError('catalog meta.sourceLabel must be a non-empty string');
   }
   const mapName = readOwnDataDescriptor(meta, 'mapName', 'catalog meta').value;
-  if (typeof mapName !== 'string') {
-    throw new RangeError('catalog meta.mapName must be a string');
+  if (typeof mapName !== 'string' || mapName.trim() === '') {
+    throw new RangeError('catalog meta.mapName must be a non-empty string');
   }
   return { sourceLabel, mapName };
 }

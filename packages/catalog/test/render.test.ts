@@ -314,6 +314,18 @@ describe('catalog rendering', () => {
     }
   });
 
+  it('rejects blank header metadata instead of emitting an empty source or map label', () => {
+    const { catalog } = generateFromSource(CORE);
+    for (const field of ['sourceLabel', 'mapName'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+        const meta = { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME, [field]: blank };
+        expect(() => renderCatalogModule(catalog, meta), `${field}=${JSON.stringify(blank)}`).toThrow(
+          `catalog meta.${field} must be a non-empty string`,
+        );
+      }
+    }
+  });
+
   it('rejects unknown meta keys and array meta instead of accepting them', () => {
     const { catalog } = generateFromSource(CORE);
     // An array carrying both fields used to pass the descriptor reads, and an
