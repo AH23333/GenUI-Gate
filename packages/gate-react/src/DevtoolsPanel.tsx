@@ -282,7 +282,7 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
     }
   }
   const zoneValue = readOwnDataField(event, 'zone', eventLabel);
-  if (typeof zoneValue !== 'string' || zoneValue === '' || zoneValue === '*') {
+  if (typeof zoneValue !== 'string' || zoneValue.trim() === '' || zoneValue === '*') {
     throw new RangeError(`${eventLabel}.zone must be a non-empty string and not "*"`);
   }
   const requireString = (key: string): string => {
@@ -535,7 +535,9 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
   assertPlainRecord(surface, 'devtools surface');
   assertKnownOwnKeys(surface, SURFACE_KEYS, 'devtools surface');
   const zone = readOwnDataField(surface, 'zone', 'devtools surface');
-  if (typeof zone !== 'string') throw new RangeError('devtools surface.zone must be a string');
+  if (typeof zone !== 'string' || zone.trim() === '' || zone === '*') {
+    throw new RangeError('devtools surface.zone must be a non-empty string and not "*"');
+  }
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
   if (typeof locked !== 'boolean') throw new RangeError('devtools surface.locked must be a boolean');
   const queueFrames = readOwnDataField(surface, 'queueFrames', 'devtools surface');
@@ -607,7 +609,7 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
     const label = `devtools snapshot.zones[${index}]`;
     assertZoneReportShape(zonesValue[index], label);
     const zoneName = readOwnDataField(zonesValue[index], 'zone', label);
-    if (typeof zoneName !== 'string' || zoneName === '' || zoneName === '*') {
+    if (typeof zoneName !== 'string' || zoneName.trim() === '' || zoneName === '*') {
       throw new RangeError(`${label}.zone must be a non-empty string and not "*"`);
     }
     if (seenZoneNames.has(zoneName)) {

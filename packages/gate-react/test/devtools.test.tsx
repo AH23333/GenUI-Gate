@@ -342,6 +342,9 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     rejects({ snapshot: snap, surface: 'bad' });
     const badSurfaces: Record<string, unknown>[] = [
       { ...SURFACE, zone: 1 },
+      { ...SURFACE, zone: '' },
+      { ...SURFACE, zone: '   ' },
+      { ...SURFACE, zone: '*' },
       { ...SURFACE, locked: 'yes' },
       { ...SURFACE, queueFrames: '2' },
       { ...SURFACE, queueFrames: -1 },
@@ -482,6 +485,7 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       event({ kind: 'staged', proposalId: 'p1', verdict: 'pass' }),
       event({ kind: 'staged', proposalId: 'p1', seq: 1, verdict: 'pass', extra: 1 }),
       event({ kind: 'staged', zone: '', proposalId: 'p1', seq: 1, verdict: 'pass' }),
+      event({ kind: 'staged', zone: '   ', proposalId: 'p1', seq: 1, verdict: 'pass' }),
       event({ kind: 'staged', zone: '*', proposalId: 'p1', seq: 1, verdict: 'pass' }),
       event({ kind: 'committed', proposalId: 'p1', userConfirmed: true }),
       event({ kind: 'reverted', restoredProposalId: 'p1', steps: 1 }),
@@ -544,6 +548,9 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
       /non-empty string and not "\*"/,
     );
     expect(() => call({ snapshot: { ...snap, zones: [{ ...zoneReport, zone: '' }] } })).toThrow(
+      /non-empty string and not "\*"/,
+    );
+    expect(() => call({ snapshot: { ...snap, zones: [{ ...zoneReport, zone: '   ' }] } })).toThrow(
       /non-empty string and not "\*"/,
     );
     expect(() => call({ snapshot: { ...snap, zones: [zoneReport, { ...zoneReport }] } })).toThrow(
