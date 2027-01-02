@@ -1,5 +1,105 @@
 import { canonicalize } from '@genui/ir';
-import type { IRNode } from '@genui/ir';
+import type { IRNode, JsonValue } from '@genui/ir';
+
+const MAX_DIFF_JSON_DEPTH = 256;
+
+function readPropsData(target: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(target, key);
+  } catch {
+    throw new RangeError('props descriptor is not readable');
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError('props value must be an own data property');
+  }
+  return descriptor.value;
+}
+
+/**
+ * Descriptor-safe snapshot of props for canonical comparison. Unlike
+ * canonicalize() alone, hidden non-enumerable own data properties are included
+ * (policy/gate traversal sees them) and accessors are rejected without running.
+ */
+function snapshotPropsJson(value: unknown, depth: number, active: Set<object>): JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError('props must contain only finite numbers');
+    return value;
+  }
+  if (typeof value !== 'object') throw new RangeError('props must be a JSON value');
+  if (depth >= MAX_DIFF_JSON_DEPTH || active.has(value)) {
+    throw new RangeError('props exceeds depth limit or contains a cycle');
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('props value is not readable');
+  }
+  active.add(value);
+  try {
+    if (isArray) {
+      const lengthValue = readPropsData(value, 'length');
+      if (typeof lengthValue !== 'number' || !Number.isSafeInteger(lengthValue) || lengthValue < 0) {
+        throw new RangeError('props array length is invalid');
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value);
+      } catch {
+        throw new RangeError('props array keys are not readable');
+      }
+      let indexCount = 0;
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < lengthValue && String(index) === key) {
+            indexCount += 1;
+            continue;
+          }
+        }
+        throw new RangeError('props array carries extra properties');
+      }
+      if (indexCount !== lengthValue) throw new RangeError('props array must not be sparse');
+      const items: JsonValue[] = [];
+      for (let index = 0; index < lengthValue; index += 1) {
+        items.push(snapshotPropsJson(readPropsData(value, String(index)), depth + 1, active));
+      }
+      return items;
+    }
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value);
+    } catch {
+      throw new RangeError('props prototype is not readable');
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('props must contain only plain JSON objects');
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new RangeError('props object keys are not readable');
+    }
+    const copy: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') throw new RangeError('props objects must not carry symbol keys');
+      const child = snapshotPropsJson(readPropsData(value, key), depth + 1, active);
+      Object.defineProperty(copy, key, {
+        value: child,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  } finally {
+    active.delete(value);
+  }
+}
 
 /**
  * 提案 diff（v2 §9.1：stage 时生成 IR′ + diff）。
@@ -147,7 +247,7 @@ function collect(root: IRNode, out: Map<string, NodeInfo>): void {
     stack.push({ kind: 'exit', node: frame.node, path: frame.path });
     let propsCanonical: string;
     try {
-      propsCanonical = canonicalize(propsValue as never);
+      propsCanonical = canonicalize(snapshotPropsJson(propsValue, 0, new Set<object>()));
     } catch {
       throw new RangeError(`diffTrees: invalid props at ${frame.path}`);
     }

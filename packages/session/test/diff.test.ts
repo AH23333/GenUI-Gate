@@ -338,5 +338,29 @@ describe('diffTrees non-plain props/slots guard (KAN-465)', () => {
     const root = { id: 'r', type: 'Row', props, slots } as IRNode;
     expect(diffTrees(null, root).added).toEqual(['<root>', '<root>/slots.default[0]']);
   });
+
+  it('diffs hidden non-enumerable props and rejects hidden accessors', () => {
+    const withHidden = (hidden: string | undefined): IRNode => {
+      const props: Record<string, unknown> = { text: 'A' };
+      if (hidden !== undefined) {
+        Object.defineProperty(props, 'hidden', { value: hidden, enumerable: false });
+      }
+      return { id: 'r', type: 'Text', props: props as JsonObject, slots: {} };
+    };
+    expect(diffTrees(withHidden(undefined), withHidden('injected')).changed).toEqual(['<root>']);
+    expect(diffTrees(withHidden('old'), withHidden('new')).changed).toEqual(['<root>']);
+    expect(diffTrees(withHidden('same'), withHidden('same')).changed).toEqual([]);
+
+    const accessorProps = { text: 'A' };
+    Object.defineProperty(accessorProps, 'secret', {
+      enumerable: false,
+      get() {
+        throw new Error('accessor must not run');
+      },
+    });
+    expect(() =>
+      diffTrees(null, { id: 'r', type: 'Text', props: accessorProps as JsonObject, slots: {} }),
+    ).toThrow(/invalid props/);
+  });
 });
 
