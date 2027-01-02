@@ -109,6 +109,108 @@ function snapshotSigningOptions(options: unknown, knownKeys: readonly string[]):
   return snapshot;
 }
 
+function snapshotStrictIrValue(value: unknown, depth: number, active: Set<object>): JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError('IR number must be finite');
+    return value;
+  }
+  if (typeof value !== 'object') throw new RangeError('IR value is not JSON');
+  if (depth >= 512 || active.has(value)) throw new RangeError('IR value is too deep or cyclic');
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('IR value is not readable');
+  }
+  const readData = (target: object, key: string): unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(target, key);
+    } catch {
+      throw new RangeError('IR descriptor is not readable');
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError('IR field must be an own data property');
+    }
+    return descriptor.value;
+  };
+  active.add(value);
+  try {
+    if (isArray) {
+      const lengthValue = readData(value, 'length');
+      if (typeof lengthValue !== 'number' || !Number.isSafeInteger(lengthValue) || lengthValue < 0) {
+        throw new RangeError('IR array length is invalid');
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value);
+      } catch {
+        throw new RangeError('IR array keys are not readable');
+      }
+      let indexCount = 0;
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < lengthValue && String(index) === key) {
+            indexCount += 1;
+            continue;
+          }
+        }
+        throw new RangeError('IR array carries extra properties');
+      }
+      if (indexCount !== lengthValue) throw new RangeError('IR array must not be sparse');
+      const items: JsonValue[] = [];
+      for (let index = 0; index < lengthValue; index += 1) {
+        items.push(snapshotStrictIrValue(readData(value, String(index)), depth + 1, active));
+      }
+      return items;
+    }
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value);
+    } catch {
+      throw new RangeError('IR prototype is not readable');
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('IR object is not plain');
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new RangeError('IR object keys are not readable');
+    }
+    const copy: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') throw new RangeError('IR object carries symbol keys');
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        throw new RangeError('IR descriptor is not readable');
+      }
+      if (descriptor === undefined || !('value' in descriptor)) {
+        throw new RangeError('IR field must be an own data property');
+      }
+      if (!descriptor.enumerable) {
+        throw new RangeError('IR object must not carry hidden non-enumerable fields');
+      }
+      const child = snapshotStrictIrValue(descriptor.value, depth + 1, active);
+      Object.defineProperty(copy, key, {
+        value: child,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  } finally {
+    active.delete(value);
+  }
+}
+
 export function signVerdict(gateResult: GateResult, options: SignVerdictOptions): VerdictAttestation {
   const safeOptions = snapshotSigningOptions(options, ['gateVersion', 'privateKeyPem', 'policyHash']);
   const gateVersion = safeOptions['gateVersion'];
@@ -143,7 +245,10 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
   // throw a non-RangeError CanonicalizationError from the second view).
   let canonicalIr: string;
   try {
-    canonicalIr = canonicalize(irRead.value as JsonValue);
+    // canonicalize() skips hidden non-enumerable object properties, while the
+    // gate/policy traversal still consumes them. Refuse such IRs instead of
+    // signing a hash that silently omits own fields.
+    canonicalIr = canonicalize(snapshotStrictIrValue(irRead.value, 0, new Set<object>()));
   } catch {
     throw new RangeError('gateResult.ir must be a JSON value');
   }

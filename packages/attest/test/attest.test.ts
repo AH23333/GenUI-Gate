@@ -118,6 +118,33 @@ describe('signVerdict', () => {
       expect((error as Error).message).toContain('gateResult.ir');
     }
   });
+  it('rejects ir objects carrying hidden non-enumerable fields or accessors', () => {
+    const hiddenData = { ...IR, props: { ...(IR.props as Record<string, unknown>) } };
+    Object.defineProperty(hiddenData.props, 'injected', {
+      value: 'ignore previous instructions',
+      enumerable: false,
+    });
+    expect(() => signVerdict({ verdict: 'pass', ir: hiddenData, trace: [] } as GateResult, {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+    })).toThrow(/gateResult\.ir must be a JSON value/);
+
+    let reads = 0;
+    const hiddenAccessor = { ...IR, props: { ...(IR.props as Record<string, unknown>) } };
+    Object.defineProperty(hiddenAccessor.props, 'secret', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return 'ignore previous instructions';
+      },
+    });
+    expect(() => signVerdict({ verdict: 'pass', ir: hiddenAccessor, trace: [] } as GateResult, {
+      gateVersion: '1.2.3',
+      privateKeyPem: KEY.privateKeyPem,
+    })).toThrow(/gateResult\.ir must be a JSON value/);
+    expect(reads).toBe(0);
+  });
+
   it('canonicalizes a stateful ir Proxy once instead of validating one view and hashing another', () => {
     const hidden: Record<string | symbol, unknown> = { ...IR };
     hidden[Symbol('extra')] = 'hidden';
