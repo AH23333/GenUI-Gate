@@ -952,6 +952,27 @@ describe('buildTree expansion budget (billion-laughs defense)', () => {
     expect(snapshot.surfaces[0]!.ir?.props).toEqual({ text: { user: 'Ada' } });
   });
 
+  it('preserves hidden non-enumerable data fields in JSON snapshots', () => {
+    const dataModel: Record<string, unknown> = { visible: 'v' };
+    Object.defineProperty(dataModel, 'hidden', { value: 'h', enumerable: false, configurable: true });
+    const componentData: Record<string, unknown> = { shown: 's' };
+    Object.defineProperty(componentData, 'secret', { value: 'x', enumerable: false, configurable: true });
+    const session = new A2UISession();
+    session.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: 's',
+        dataModel,
+        components: [{ id: 'root', component: 'Text', data: componentData }],
+      },
+    });
+    const snapshot = session.snapshot();
+    expect(snapshot.issues).toEqual([]);
+    expect(snapshot.surfaces[0]!.dataModel).toEqual({ visible: 'v', hidden: 'h' });
+    expect(Object.getOwnPropertyDescriptor(snapshot.surfaces[0]!.dataModel, 'hidden')?.enumerable).toBe(true);
+    expect(snapshot.surfaces[0]!.ir?.props['data']).toEqual({ shown: 's', secret: 'x' });
+  });
+
   it('ignores non-string message versions so versions stays string[] and never aliases caller objects', () => {
     const version = { forged: true };
     const session = new A2UISession();

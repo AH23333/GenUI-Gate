@@ -182,8 +182,9 @@ function snapshotJsonValueAt(value: unknown, depth: number, active: Set<object>)
     for (const key of ownKeys) {
       if (typeof key !== 'string') return { ok: false };
     }
-    // Read enumerable keys and their values from this single ownKeys view so a
-    // stateful Proxy cannot hide a key between validation and the snapshot.
+    // Read every validated own data field from this single ownKeys view so a
+    // stateful Proxy cannot hide a key, hidden data fields are not dropped on
+    // snapshot, and hidden accessors (e.g. toJSON helpers) are never invoked.
     const entries: { key: string; value: unknown }[] = [];
     for (const key of ownKeys as string[]) {
       let descriptor: PropertyDescriptor | undefined;
@@ -193,8 +194,10 @@ function snapshotJsonValueAt(value: unknown, depth: number, active: Set<object>)
         return { ok: false };
       }
       if (descriptor === undefined) return { ok: false };
-      if (!descriptor.enumerable) continue;
-      if (!('value' in descriptor)) return { ok: false };
+      if (!('value' in descriptor)) {
+        if (!descriptor.enumerable) continue;
+        return { ok: false };
+      }
       entries.push({ key, value: descriptor.value });
     }
     const out: Record<string, JsonValue> = {};
