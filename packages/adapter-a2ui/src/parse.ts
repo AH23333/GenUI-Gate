@@ -119,7 +119,7 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
     Object.defineProperty(payloadCopy, key, {
       value: payloadDescriptor.value,
       writable: true,
-      enumerable: payloadDescriptor.enumerable,
+      enumerable: true,
       configurable: true,
     });
   }

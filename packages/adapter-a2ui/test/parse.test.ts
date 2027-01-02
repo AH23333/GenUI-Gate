@@ -251,4 +251,36 @@ describe('KAN-491 extractMessage payload descriptor snapshot', () => {
     payload.surfaceId = 'changed';
     expect(outcome.message?.payload['surfaceId']).toBe('s1');
   });
+  it('copies hidden non-enumerable payload data fields as enumerable snapshot fields', () => {
+    const payload: Record<string, unknown> = { surfaceId: 's1' };
+    Object.defineProperty(payload, 'components', {
+      value: [{ id: 'root', type: 'Text' }],
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+    const outcome = extractMessage({ createSurface: payload }, 0);
+    expect(outcome.message).toBeDefined();
+    expect(Object.keys(outcome.message!.payload)).toEqual(['surfaceId', 'components']);
+    expect(Object.getOwnPropertyDescriptor(outcome.message!.payload, 'components')?.enumerable).toBe(true);
+    expect(JSON.parse(JSON.stringify(outcome.message!)).payload).toEqual({
+      surfaceId: 's1',
+      components: [{ id: 'root', type: 'Text' }],
+    });
+  });
+  it('rejects a hidden payload accessor without invoking its getter', () => {
+    let reads = 0;
+    const payload: Record<string, unknown> = { surfaceId: 's1' };
+    Object.defineProperty(payload, 'toJSON', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return () => ({});
+      },
+    });
+    const outcome = extractMessage({ createSurface: payload }, 1);
+    expect(outcome.message).toBeUndefined();
+    expect(outcome.issue?.code).toBe('invalid-message-payload');
+    expect(reads).toBe(0);
+  });
 });
