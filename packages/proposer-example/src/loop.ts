@@ -448,7 +448,10 @@ export class ClosedLoop {
       throw new RangeError('options.surfaceId must be an own data property');
     }
     const surfaceId = surfaceRead.kind === 'data' ? surfaceRead.value : undefined;
-    if (typeof surfaceId !== 'string' || surfaceId === '') {
+    if (
+      typeof surfaceId !== 'string' ||
+      (surfaceId.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(surfaceId))
+    ) {
       throw new RangeError('options.surfaceId must be a non-empty string');
     }
     const zoneRead = readOwnField(options, 'zone');
@@ -457,10 +460,10 @@ export class ClosedLoop {
     }
     const rawZone = zoneRead.kind === 'data' ? zoneRead.value : undefined;
     const zone = rawZone === undefined ? 'main' : rawZone;
-    if (typeof zone !== 'string' || zone === '') {
+    if (typeof zone !== 'string' || zone.trim() === '') {
       throw new RangeError('zone must be a non-empty string');
     }
-    if (zone === '*') {
+    if (zone.trim() === '*') {
       throw new RangeError('zone "*" is reserved for the global aggregate report');
     }
     const rulesRead = readOwnField(options, 'rules');

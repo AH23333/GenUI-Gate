@@ -134,11 +134,21 @@ describe('ClosedLoop 构造校验（fail-loud）', () => {
   it('surfaceId 空/非字符串抛 RangeError', () => {
     expect(() => new ClosedLoop({ rules: [], surfaceId: '' })).toThrow(RangeError);
     expect(() => new ClosedLoop({ rules: [], surfaceId: 7 as unknown as string })).toThrow(RangeError);
+    for (const blank of ['   ', '\u00a0', '\u2003']) {
+      expect(() => new ClosedLoop({ rules: [], surfaceId: blank })).toThrow(RangeError);
+    }
+    expect(new ClosedLoop({ rules: [], surfaceId: '\r' })).toBeInstanceOf(ClosedLoop);
   });
 
   it('zone 空/非字符串/保留聚合标签 * 抛 RangeError', () => {
     expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: '' })).toThrow(RangeError);
     expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: '*' })).toThrow(RangeError);
+    for (const blank of ['   ', '\u00a0', '\u2003']) {
+      expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: blank })).toThrow(RangeError);
+    }
+    for (const padded of [' * ', '\t*\n', '\u00a0*\u2003']) {
+      expect(() => new ClosedLoop({ rules: [], surfaceId: 'x', zone: padded })).toThrow(RangeError);
+    }
   });
 
   it('rules 非数组抛 TypeError', () => {
