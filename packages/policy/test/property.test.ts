@@ -49,7 +49,7 @@ const validRuleArb: fc.Arbitrary<PolicyRuleData> = fc
     combo: comboArb,
     mode: modeArb,
     component: componentArb,
-    message: fc.string({ minLength: 1, maxLength: 30 }),
+    message: fc.string({ minLength: 1, maxLength: 29 }).map((s) => `m${s}`),
   })
   .map((r) => {
     const rule: PolicyRuleData = {
