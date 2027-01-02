@@ -34,6 +34,15 @@ function readMaxLineBytes(deps: McpServerDeps): number {
   if (descriptor === undefined || !('value' in descriptor)) {
     throw new RangeError('mcp stdio deps.maxSpecBytes must be an own data property');
   }
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(deps);
+  } catch {
+    throw new RangeError('mcp stdio deps must be a plain object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('mcp stdio deps must be a plain object');
+  }
   return mcpLineByteLimitForSpecBytes(descriptor.value as number);
 }
 

@@ -219,6 +219,31 @@ describe('serveStdio (in-process streams)', () => {
     expect(inheritedInput.listenerCount('data')).toBe(0);
   });
 
+  it('rejects non-plain deps after validating maxSpecBytes while accepting null-prototype deps', () => {
+    class Deps {
+      serverName = 'x';
+      serverVersion = '1';
+      maxSpecBytes = 64;
+      auditSpec = () => null;
+      inspectLedger = () => null;
+      verifyBundle = () => null;
+    }
+    const cases: unknown[] = [
+      Object.assign(new Date(0), stubDeps),
+      new Deps(),
+      Object.assign([], stubDeps),
+    ];
+    for (const deps of cases) {
+      const input = new PassThrough();
+      expect(() => serveStdio(deps as McpServerDeps, input, new PassThrough())).toThrow(/plain object/);
+      expect(input.listenerCount('data')).toBe(0);
+    }
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, stubDeps);
+    const input = new PassThrough();
+    serveStdio(nullProto as unknown as McpServerDeps, input, new PassThrough());
+    expect(input.listenerCount('data')).toBe(1);
+  });
+
   it('bounds extreme safe maxSpecBytes without overflowing the line limit', () => {
     expect(mcpLineByteLimitForSpecBytes(Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER);
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
