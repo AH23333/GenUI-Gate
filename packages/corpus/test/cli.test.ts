@@ -656,6 +656,24 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(() => runCorpusCli(base.io, ROOTS, arrayPaths, VERSION, ['list'])).toThrow(/own data object/);
   });
 
+  it('rejects non-plain io, roots, and paths records even with own data fields', () => {
+    const base = makeIo();
+    const dateIo = Object.assign(new Date(0), base.io);
+    expect(() => runCorpusCli(dateIo as unknown as CliIo, ROOTS, PATHS, VERSION, ['--version'])).toThrow(
+      /corpus: io must be an object/,
+    );
+    expect(base.out).toEqual([]);
+    const dateRoots = Object.assign(new Date(0), ROOTS);
+    expect(() =>
+      runCorpusCli(base.io, dateRoots as unknown as CorpusRoots, PATHS, VERSION, ['--version']),
+    ).toThrow(/corpus: roots must be an own data object/);
+    const datePaths = Object.assign(new Date(0), PATHS);
+    expect(() =>
+      runCorpusCli(base.io, ROOTS, datePaths as unknown as CliPaths, VERSION, ['--version']),
+    ).toThrow(/corpus: paths must be an own data object/);
+    expect(base.out).toEqual([]);
+  });
+
   it('rejects args arrays carrying extra named or symbol properties', () => {
     for (const enumerable of [true, false]) {
       const t = makeIo();
