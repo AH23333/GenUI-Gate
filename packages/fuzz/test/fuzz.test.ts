@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isJsonValue } from '@genui/ir';
 import { loadCorpusTexts } from '../src/corpus';
 import { mutateText, randomJsonValue, randomText } from '../src/gen';
@@ -313,6 +313,33 @@ describe('seed corpus', () => {
     for (const text of texts) {
       expect(typeof text).toBe('string');
       expect(text.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('sorts directory entries regardless of readdir order', async () => {
+    vi.resetModules();
+    const actualFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const readdirMock = vi.fn((dir: unknown, options?: unknown) => {
+      const result = (actualFs.readdirSync as (...args: unknown[]) => unknown)(dir, options);
+      if (
+        typeof dir === 'string' &&
+        dir.includes('fixtures') &&
+        dir.includes('official') &&
+        Array.isArray(result)
+      ) {
+        return [...result].reverse();
+      }
+      return result;
+    });
+    vi.doMock('node:fs', () => ({ ...actualFs, readdirSync: readdirMock }));
+    try {
+      const { loadCorpusTexts: loadWithReversedReaddir } = await import('../src/corpus');
+      const texts = loadWithReversedReaddir();
+      expect(readdirMock).toHaveBeenCalled();
+      expect(texts[0]).toMatch(/^# Official A2UI fixtures/);
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
     }
   });
 });

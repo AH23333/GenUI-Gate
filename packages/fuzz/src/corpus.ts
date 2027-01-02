@@ -14,7 +14,7 @@ const CORPUS_ROOT: string = fileURLToPath(
 
 function collectFiles(dir: string): string[] {
   const out: string[] = [];
-  for (const name of readdirSync(dir)) {
+  for (const name of readdirSync(dir).sort()) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) {
       out.push(...collectFiles(path));
@@ -27,7 +27,7 @@ function collectFiles(dir: string): string[] {
 
 let cache: string[] | null = null;
 
-/** All official fixture texts (file contents, order = directory walk order — deterministic per platform). */
+/** All official fixture texts (file contents, order = sorted directory walk — deterministic across platforms). */
 export function loadCorpusTexts(): string[] {
   if (cache !== null) return cache;
   const texts: string[] = [];
