@@ -1621,3 +1621,27 @@ describe('KAN-492 revert-failed remaining counts consistency', () => {
     expect(report.liveUnits).toBe(1);
   });
 });
+
+describe('KAN-498 commit-atomic revert step consistency', () => {
+  const res: ActionResolver = (kind) => ({ kind, describe: {}, apply: async () => ({}), rollback: async () => {} });
+  const stage = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [{ actionKind: 'b0', describe: {} }, { actionKind: 'b1', describe: {} }, { actionKind: 'b2', describe: {} }],
+    requiresConfirmation: false,
+  };
+  function ledgerWith(steps: [number, number]) {
+    const l = new TxLedger();
+    l.append('stage', stage);
+    l.append('commit-failed', { txId: 't1', unitType: 'batch', failedAtIndex: 2, error: 'boom', appliedEvidence: [{ e: 0 }, { e: 1 }] });
+    l.append('revert', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, reason: 'commit-atomic', step: steps[0] });
+    l.append('revert', { txId: 't1', unitType: 'batch', actionKind: 'b0', actionIndex: 0, reason: 'commit-atomic', step: steps[1] });
+    return l;
+  }
+  it('rejects forged commit-atomic steps', () => {
+    expect(() => TxSession.rebuild(ledgerWith([99, 2]), res)).toThrow(/commit-atomic step/);
+  });
+  it('accepts the live 1..N step sequence', () => {
+    const { report } = TxSession.rebuild(ledgerWith([1, 2]), res);
+    expect(report.orphaned).toEqual([]);
+  });
+});

@@ -974,6 +974,12 @@ export class TxSession {
             if (kind !== pendingAtomic.kinds[actionIndex]) {
               throw new RangeError(`ledger entry ${seq} (revert): actionKind mismatch at index ${actionIndex}`);
             }
+            const expectedStep = pendingAtomic.kinds.length - actionIndex;
+            if (step !== expectedStep) {
+              throw new RangeError(
+                `ledger entry ${seq} (revert): commit-atomic step ${step} does not match expected ${expectedStep}`,
+              );
+            }
             pendingAtomic.remaining -= 1;
             if (pendingAtomic.remaining <= 0) pendingAtomic = null;
             break;
