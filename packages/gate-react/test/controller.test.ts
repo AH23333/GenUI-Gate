@@ -1199,6 +1199,58 @@ describe('人工确认 / 拒绝 / 回滚', () => {
     }
   });
 
+  it('returns frozen snapshots of session action results instead of caller-owned proxies (KAN-667)', () => {
+    const tampered = (target: Record<string, unknown>) =>
+      new Proxy(target, {
+        get(obj, prop, receiver) {
+          if (prop === 'status') return 'tampered';
+          if (prop === 'snapshot') return null;
+          return Reflect.get(obj, prop, receiver);
+        },
+      });
+    const rawCommit = tampered({
+      status: 'committed',
+      proposal: { irPrime: node('n1') },
+      supersededId: null,
+    });
+    const rawAbort = tampered({ status: 'aborted', abortedId: 'p1' });
+    const rawRevert = tampered({
+      status: 'reverted',
+      snapshot: { irPrime: node('n2') },
+      revertedProposalId: 'p2',
+      cancelledInflight: 1,
+    });
+    const session = {
+      stage: () => ({ status: 'denied-blocked' }),
+      commit: () => rawCommit,
+      abort: () => rawAbort,
+      revert: () => rawRevert,
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+
+    const confirmed = controller.confirm();
+    expect(confirmed).not.toBe(rawCommit);
+    expect(Object.isFrozen(confirmed)).toBe(true);
+    expect(confirmed.status).toBe('committed');
+    expect(confirmed.proposal?.irPrime.id).toBe('n1');
+
+    const aborted = controller.abortPreview();
+    expect(aborted).not.toBe(rawAbort);
+    expect(Object.isFrozen(aborted)).toBe(true);
+    expect(aborted).toEqual({ status: 'aborted', abortedId: 'p1' });
+
+    const reverted = controller.revert(1);
+    expect(reverted).not.toBe(rawRevert);
+    expect(Object.isFrozen(reverted)).toBe(true);
+    expect(reverted.status).toBe('reverted');
+    expect(reverted.snapshot?.irPrime.id).toBe('n2');
+  });
+
   it('abortPreview() → 回到无 staged', () => {
     const { controller } = wired();
     controller.ingestFrame(frame(1, 'pass'));

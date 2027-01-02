@@ -587,7 +587,8 @@ function validateControllerCommitResult(raw: unknown): CommitResult {
     throw new RangeError(`${label}.status must be committed, no-staged, or confirmation-required`);
   }
   const proposal = resultField(record, 'proposal', label);
-  assertResultNullableId(resultField(record, 'supersededId', label), 'supersededId', label);
+  const supersededId = resultField(record, 'supersededId', label);
+  assertResultNullableId(supersededId, 'supersededId', label);
   if (status === 'committed') {
     if (!resultIsPlainObject(proposal)) {
       throw new RangeError(`${label}.proposal must be a plain object when status is committed`);
@@ -597,7 +598,11 @@ function validateControllerCommitResult(raw: unknown): CommitResult {
   } else if (proposal !== null) {
     throw new RangeError(`${label}.proposal must be null unless status is committed`);
   }
-  return raw as CommitResult;
+  return Object.freeze({
+    status: status as CommitResult['status'],
+    proposal: proposal as CommitResult['proposal'],
+    supersededId: supersededId as string | null,
+  });
 }
 
 function validateControllerAbortResult(raw: unknown): AbortResult {
@@ -617,7 +622,10 @@ function validateControllerAbortResult(raw: unknown): AbortResult {
   if (status === 'no-staged' && abortedId !== null) {
     throw new RangeError(`${label}.abortedId must be null when status is no-staged`);
   }
-  return raw as AbortResult;
+  return Object.freeze({
+    status: status as AbortResult['status'],
+    abortedId: abortedId as string | null,
+  });
 }
 
 function validateControllerRevertResult(raw: unknown): RevertResult {
@@ -648,7 +656,12 @@ function validateControllerRevertResult(raw: unknown): RevertResult {
   } else if (snapshot !== null || revertedProposalId !== null) {
     throw new RangeError(`${label}.snapshot and revertedProposalId must be null unless status is reverted`);
   }
-  return raw as RevertResult;
+  return Object.freeze({
+    status: status as RevertResult['status'],
+    snapshot: snapshot as RevertResult['snapshot'],
+    revertedProposalId: revertedProposalId as string | null,
+    cancelledInflight: cancelledInflight as number,
+  });
 }
 
 function snapshotQueue(queue: PendingFrameQueue): QueueOps {
