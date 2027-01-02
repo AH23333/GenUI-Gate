@@ -481,6 +481,8 @@ describe('genui-bench CLI multi-round submissions', () => {
     const { io } = makeIo();
     const arrayIo = Object.assign([], io) as unknown as CliIo;
     expect(() => runBenchCli(['--help'], arrayIo, VERSION)).toThrow(/io must be an object/);
+    const dateIo = Object.assign(new Date(), io) as unknown as CliIo;
+    expect(() => runBenchCli(['--help'], dateIo, VERSION)).toThrow(/io must be a plain object/);
   });
 
   it('rejects argv arrays carrying extra named or symbol properties', () => {

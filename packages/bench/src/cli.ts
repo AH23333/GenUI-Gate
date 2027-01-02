@@ -361,6 +361,15 @@ function snapshotBenchIo(io: CliIo): CliIo {
   const read = readMethod('read');
   const stdout = readMethod('stdout');
   const stderr = readMethod('stderr');
+  let ioProto: object | null;
+  try {
+    ioProto = Object.getPrototypeOf(io);
+  } catch {
+    throw new RangeError('bench: io must be an object');
+  }
+  if (ioProto !== Object.prototype && ioProto !== null) {
+    throw new RangeError('bench: io must be a plain object');
+  }
   return {
     read: (path: string) => read.call(io, path) as string,
     stdout: (text: string) => {
