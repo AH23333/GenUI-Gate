@@ -121,6 +121,24 @@ describe('catalog CLI', () => {
     expect(writeGetterCalls).toBe(0);
   });
 
+  it('rejects --out paths that overwrite the entry or tsconfig input', () => {
+    const entry = makeIo();
+    expect(runCatalogCli(['entry.ts', '--out', './entry.ts'], entry.io, '0.1.0')).toBe(1);
+    expect(entry.captured.stderrText).toContain('--out must not overwrite the entry file');
+    expect(entry.captured.written.size).toBe(0);
+
+    const tsconfig = makeIo();
+    expect(
+      runCatalogCli(
+        ['entry.ts', '--tsconfig', 'tsconfig.json', '--out', './tsconfig.json'],
+        tsconfig.io,
+        '0.1.0',
+      ),
+    ).toBe(1);
+    expect(tsconfig.captured.stderrText).toContain('--out must not overwrite the tsconfig file');
+    expect(tsconfig.captured.written.size).toBe(0);
+  });
+
   it('accepts a UTF-8 BOM-prefixed manifest in --lint mode', () => {
     const { io, captured } = makeIo();
     captured.readable.set(

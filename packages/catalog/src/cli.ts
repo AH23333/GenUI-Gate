@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { SchemaManifestError, validateCatalog, type Catalog } from '@genui/gate';
 import { CatalogGenerateError, DEFAULT_MAP_NAME, generateCatalog } from './generate';
 import { renderCatalogJson, renderCatalogModule } from './render';
@@ -277,6 +278,16 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
   if (entry === undefined) {
     safeIo.stderr(`error: missing entry file\n${USAGE}`);
     return 1;
+  }
+  if (out !== undefined) {
+    if (resolve(out) === resolve(entry)) {
+      safeIo.stderr('error: --out must not overwrite the entry file\n');
+      return 1;
+    }
+    if (tsconfigPath !== undefined && resolve(out) === resolve(tsconfigPath)) {
+      safeIo.stderr('error: --out must not overwrite the tsconfig file\n');
+      return 1;
+    }
   }
   try {
     const result = generateCatalog({ entryPath: entry, mapName, strict, tsconfigPath });
