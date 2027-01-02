@@ -46,8 +46,23 @@ function parseArgs(argv: readonly string[]): CliOptions {
     list: false,
     noArtifacts: false,
   };
+  const seen = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
+    if (
+      arg === '--list' ||
+      arg === '--no-artifacts' ||
+      arg === '--target' ||
+      arg === '--iterations' ||
+      arg === '--seconds' ||
+      arg === '--seed'
+    ) {
+      if (seen.has(arg)) {
+        process.stderr.write(`duplicate option: ${safeText(arg)}\n${USAGE}`);
+        process.exit(1);
+      }
+      seen.add(arg);
+    }
     if (arg === '--list') {
       options.list = true;
     } else if (arg === '--no-artifacts') {

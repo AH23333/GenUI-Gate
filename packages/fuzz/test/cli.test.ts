@@ -49,4 +49,20 @@ describe('fuzz CLI terminal sanitization (PIT-008)', () => {
       }
     }
   });
+
+  it('rejects duplicate options instead of silently taking the last one', () => {
+    const cases: [string, string[]][] = [
+      ['--seed', ['--seed', 'a', '--seed', 'b']],
+      ['--iterations', ['--iterations', '1', '--iterations', '0']],
+      ['--seconds', ['--seconds', '1', '--seconds', '2']],
+      ['--target', ['--target', 'a', '--target', 'b']],
+      ['--list', ['--list', '--list']],
+      ['--no-artifacts', ['--no-artifacts', '--no-artifacts']],
+    ];
+    for (const [flag, args] of cases) {
+      const result = runFuzz([...args, '--no-artifacts']);
+      expect(result.status, flag).toBe(1);
+      expect(result.stderr.startsWith(`duplicate option: ${flag}\n`), flag).toBe(true);
+    }
+  });
 });
