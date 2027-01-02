@@ -261,34 +261,43 @@ function copyDataArray(value: object, length: number): unknown[] | null {
   const out = new Array<unknown>(length);
   for (let i = 0; i < length; i++) {
     const read = readOwnField(value, String(i));
-    if (!read.ok) return null;
-    if (read.present) out[i] = read.value;
+    if (!read.ok || !read.present) return null;
+    out[i] = read.value;
   }
   return out;
 }
 
-function cloneSlotsWithUpdate(
-  slots: Record<string, unknown>,
-  updatedSlot: string,
-  newChildren: IRNode[],
-): Record<string, IRNode[]> | null {
+interface OwnEntry {
+  key: string;
+  value: unknown;
+}
+
+function snapshotOwnEntries(record: object): OwnEntry[] | null {
   let keys: (string | symbol)[];
   try {
-    // Preserve every own slot name, including hidden non-enumerable ones, so
-    // rebuilding an ancestor path cannot silently drop part of the IR.
-    // Symbol-keyed slots are not representable in IR: fail closed instead of
-    // dropping them from the rebuilt ancestor.
-    keys = Reflect.ownKeys(slots);
+    keys = Reflect.ownKeys(record);
   } catch {
     return null;
   }
-  const out: Record<string, IRNode[]> = {};
+  const entries: OwnEntry[] = [];
   for (const key of keys) {
     if (typeof key !== 'string') return null;
-    const read = readOwnField(slots, key);
+    const read = readOwnField(record, key);
     if (!read.ok || !read.present) return null;
-    const value = key === updatedSlot ? newChildren : (read.value as IRNode[]);
-    Object.defineProperty(out, key, {
+    entries.push({ key, value: read.value });
+  }
+  return entries;
+}
+
+function cloneSlotsWithUpdate(
+  entries: readonly OwnEntry[],
+  updatedSlot: string,
+  newChildren: IRNode[],
+): Record<string, IRNode[]> {
+  const out: Record<string, IRNode[]> = {};
+  for (const entry of entries) {
+    const value = entry.key === updatedSlot ? newChildren : (entry.value as IRNode[]);
+    Object.defineProperty(out, entry.key, {
       value,
       writable: true,
       enumerable: true,
@@ -356,27 +365,22 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   return { node: clonedNode as IRNode, before: before.value, after: after.value };
 }
 
-function cloneNodeWithSlots(node: IRNode, nextSlots: Record<string, IRNode[]>): IRNode | null {
-  let ownKeys: (string | symbol)[];
-  try {
-    ownKeys = Reflect.ownKeys(node);
-  } catch {
-    return null;
-  }
-  if (ownKeys.some((key) => typeof key !== 'string')) return null;
-  const keys = ownKeys as string[];
+function cloneNodeWithSlots(entries: readonly OwnEntry[], nextSlots: Record<string, IRNode[]>): IRNode {
   const out: Record<string, unknown> = {};
   let placedSlots = false;
-  for (const key of keys) {
-    if (key === 'slots') {
-      out[key] = nextSlots;
+  for (const entry of entries) {
+    if (entry.key === 'slots') {
+      Object.defineProperty(out, 'slots', {
+        value: nextSlots,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
       placedSlots = true;
       continue;
     }
-    const read = readOwnField(node, key);
-    if (!read.ok || !read.present) return null;
-    Object.defineProperty(out, key, {
-      value: read.value,
+    Object.defineProperty(out, entry.key, {
+      value: entry.value,
       writable: true,
       enumerable: true,
       configurable: true,
@@ -432,6 +436,13 @@ function applyAtPath(
   const seg = segments[0]!;
   const slots = readSlotsRecord(node);
   if (slots === null) return null;
+  // Snapshot the ancestor node/slots/child arrays before descending: a fixer
+  // closure can still reach the caller's original root and mutate it while the
+  // recursive fixer runs. Rebuilding from live originals afterwards would leak
+  // those unrecorded mutations (or sparse children) into the returned IR.
+  const nodeEntries = snapshotOwnEntries(node);
+  const slotsEntries = snapshotOwnEntries(slots);
+  if (nodeEntries === null || slotsEntries === null) return null;
   const slotRead = readOwnField(slots, seg.slot);
   if (!slotRead.ok || !slotRead.present) return null;
   const children = slotRead.value;
@@ -454,10 +465,45 @@ function applyAtPath(
   }
   if (!hasOnlyArrayIndexes(children as object, lengthRead.value)) return null;
   if (seg.index >= lengthRead.value) return null;
-  const childRead = readOwnField(children as object, String(seg.index));
-  if (!childRead.ok || !childRead.present) return null;
+  const copied = copyDataArray(children as object, lengthRead.value);
+  if (copied === null) return null;
+  const childValue = copied[seg.index];
+  const slotsSnapshots: OwnEntry[] = [];
+  let replacedTargetSlot = false;
+  for (const entry of slotsEntries) {
+    if (entry.key === seg.slot) {
+      slotsSnapshots.push({ key: entry.key, value: copied });
+      replacedTargetSlot = true;
+      continue;
+    }
+    let entryIsArray = false;
+    try {
+      entryIsArray = Array.isArray(entry.value);
+    } catch {
+      return null;
+    }
+    if (!entryIsArray) {
+      slotsSnapshots.push(entry);
+      continue;
+    }
+    const entryLength = readOwnField(entry.value as object, 'length');
+    if (
+      !entryLength.ok ||
+      !entryLength.present ||
+      typeof entryLength.value !== 'number' ||
+      !Number.isSafeInteger(entryLength.value) ||
+      entryLength.value < 0
+    ) {
+      return null;
+    }
+    if (!hasOnlyArrayIndexes(entry.value as object, entryLength.value)) return null;
+    const copiedSlot = copyDataArray(entry.value as object, entryLength.value);
+    if (copiedSlot === null) return null;
+    slotsSnapshots.push({ key: entry.key, value: copiedSlot });
+  }
+  if (!replacedTargetSlot) return null;
   const appliedNode = applyAtPath(
-    childRead.value as IRNode,
+    childValue as IRNode,
     segments.slice(1),
     fixer,
     limits,
@@ -465,14 +511,10 @@ function applyAtPath(
     pathDepth + 1,
   );
   if (appliedNode === null) return null;
-  const copied = copyDataArray(children as object, lengthRead.value);
-  if (copied === null) return null;
   const newChildren = copied as IRNode[];
   newChildren[seg.index] = appliedNode.node;
-  const nextSlots = cloneSlotsWithUpdate(slots, seg.slot, newChildren);
-  if (nextSlots === null) return null;
-  const clonedNode = cloneNodeWithSlots(node, nextSlots);
-  if (clonedNode === null) return null;
+  const nextSlots = cloneSlotsWithUpdate(slotsSnapshots, seg.slot, newChildren);
+  const clonedNode = cloneNodeWithSlots(nodeEntries, nextSlots);
   return { node: clonedNode, before: appliedNode.before, after: appliedNode.after };
 }
 

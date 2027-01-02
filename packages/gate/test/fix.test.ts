@@ -1205,3 +1205,61 @@ describe('KAN-496 parseNodePath canonical safe indices', () => {
     expect(parseNodePath('<root>/slots.a[0]')).toEqual([{ slot: 'a', index: 0 }]);
   });
 });
+
+describe('KAN-501 applyAtPath snapshots ancestors before fixer recursion', () => {
+  it('keeps sibling children dense when a fixer deletes one through the original root', () => {
+    const result = applyFixes(
+      root,
+      [request({ nodePath: '<root>/slots.content[0]', fixer: 'mutate' })],
+      {
+        mutate: (node) => {
+          delete (root.slots['content'] as unknown as Record<number, unknown>)[1];
+          return { node: { ...node, props: { ...node.props, label: 'auto' } }, before: null, after: 'auto' };
+        },
+      },
+    );
+    expect(result.applied).toBe(1);
+    const children = result.ir.slots['content']!;
+    expect(children).toHaveLength(2);
+    expect(Object.hasOwn(children, '0')).toBe(true);
+    expect(Object.hasOwn(children, '1')).toBe(true);
+    expect(children[1]!.id).toBe('b1');
+    expect(children[0]!.props['label']).toBe('auto');
+  });
+
+  it('ignores node fields injected on an ancestor during fixer recursion', () => {
+    const result = applyFixes(
+      root,
+      [request({ nodePath: '<root>/slots.content[0]', fixer: 'mutate' })],
+      {
+        mutate: (node) => {
+          (root as unknown as Record<string, unknown>)['injected'] = 'leak';
+          return { node: { ...node, props: { ...node.props, label: 'auto' } }, before: null, after: 'auto' };
+        },
+      },
+    );
+    expect(result.applied).toBe(1);
+    expect(Object.hasOwn(result.ir as unknown as Record<string, unknown>, 'injected')).toBe(false);
+    expect(result.ir.slots['content']![0]!.props['label']).toBe('auto');
+  });
+
+  it('snapshots sibling slot arrays before fixer recursion', () => {
+    const withOther = makeNode('r2', 'Row', { title: 'menu' }, {
+      content: [makeNode('t1', 'Text', { text: 'x' }, {})],
+      other: [makeNode('o1', 'Text', { text: 'y' }, {})],
+    });
+    const result = applyFixes(
+      withOther,
+      [request({ nodePath: '<root>/slots.content[0]', fixer: 'mutate' })],
+      {
+        mutate: (node) => {
+          (withOther.slots['other'] as IRNode[]).push(makeNode('injected', 'Text', {}, {}));
+          return { node: { ...node, props: { ...node.props, label: 'auto' } }, before: null, after: 'auto' };
+        },
+      },
+    );
+    expect(result.applied).toBe(1);
+    expect(result.ir.slots['other']).toHaveLength(1);
+    expect(withOther.slots['other']).toHaveLength(2);
+  });
+});
