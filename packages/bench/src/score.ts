@@ -291,6 +291,7 @@ function snapshotBenchTask(task: unknown): BenchTask {
 function reportRuleIds(report: AuditReport): string[] {
   const ids = new Set<string>();
   for (const surfaceAudit of report.surfaces) {
+    if (surfaceAudit.deleted) continue;
     for (const hit of surfaceAudit.ruleHits) {
       ids.add(hit.ruleId);
     }
@@ -309,6 +310,7 @@ function reportVerdict(report: AuditReport): VerdictAction {
   if (report.surfaceCount === 0 || report.liveSurfaceCount === 0) return 'block';
   let verdict: VerdictAction = 'pass';
   for (const surfaceAudit of report.surfaces) {
+    if (surfaceAudit.deleted) continue;
     const current: VerdictAction = surfaceAudit.blocked ? 'block' : surfaceAudit.verdict;
     if (VERDICT_RANK[current] > VERDICT_RANK[verdict]) {
       verdict = current;

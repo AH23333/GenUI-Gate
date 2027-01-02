@@ -192,6 +192,53 @@ describe('scorer semantics', () => {
     expect(score.verdictAfter).toBe('block');
   });
 
+  it('KAN-503 deleted surfaces do not contribute rule hits or blocked verdicts', () => {
+    const task = CORPUS.find((candidate) => candidate.id === 'repair-a11y-landmark');
+    expect(task).toBeDefined();
+    const reference = JSON.parse(task!.referenceRepair) as unknown[];
+    const badDeleted = {
+      createSurface: {
+        surfaceId: 'dead-bad',
+        components: [
+          { id: 'root', component: 'Column', lang: 'en', children: ['t'] },
+          { id: 't', component: 'Text', text: 'Account settings' },
+        ],
+      },
+      version: 'v1',
+    };
+    const messages = [...reference, badDeleted, { deleteSurface: { surfaceId: 'dead-bad' } }];
+    const profile = profileOf(JSON.stringify(messages));
+    expect(profile.ruleIds).toEqual([]);
+    expect(profile.verdict).toBe('pass');
+    expect(scoreRepair(task!, JSON.stringify(messages)).passed).toBe(true);
+  });
+
+  it('KAN-503 a deleted deep-blocked surface cannot block surviving live surfaces', () => {
+    const components: Record<string, unknown>[] = [
+      { id: 'root', component: 'Column', accessibility: { role: 'main' }, lang: 'en', child: 'c1' },
+    ];
+    for (let i = 1; i <= 31; i++) components.push({ id: `c${i}`, component: 'Column', child: `c${i + 1}` });
+    components.push({ id: 'c32', component: 'Text', text: 'deep' });
+    const messages = [
+      {
+        createSurface: {
+          surfaceId: 'live',
+          components: [
+            { id: 'root', component: 'Column', accessibility: { role: 'main' }, lang: 'en', children: ['t'] },
+            { id: 't', component: 'Text', text: 'Hello' },
+          ],
+        },
+        version: 'v1',
+      },
+      { createSurface: { surfaceId: 'dead-deep', components }, version: 'v1' },
+      { deleteSurface: { surfaceId: 'dead-deep' } },
+    ];
+    const profile = profileOf(JSON.stringify(messages));
+    expect(profile.surfaceCount).toBe(2);
+    expect(profile.verdict).toBe('pass');
+    expect(profile.ruleIds).toEqual([]);
+  });
+
   it('structural seeds audit to block, reference repairs back to pass', () => {
     for (const task of CORPUS) {
       if (task.category !== 'structural') continue;
