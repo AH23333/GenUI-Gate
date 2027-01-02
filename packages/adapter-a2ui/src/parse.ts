@@ -96,6 +96,33 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
       },
     };
   }
+  const payloadCopy: Record<string, unknown> = {};
+  let payloadKeys: (string | symbol)[];
+  try {
+    payloadKeys = Reflect.ownKeys(payload);
+  } catch {
+    return { issue: { code: 'invalid-message-payload', message: `"${kind}" payload is not readable`, messageIndex: index } };
+  }
+  for (const key of payloadKeys) {
+    if (typeof key !== 'string') {
+      return { issue: { code: 'invalid-message-payload', message: `"${kind}" payload carries a symbol key`, messageIndex: index } };
+    }
+    let payloadDescriptor: PropertyDescriptor | undefined;
+    try {
+      payloadDescriptor = Object.getOwnPropertyDescriptor(payload, key);
+    } catch {
+      return { issue: { code: 'invalid-message-payload', message: `"${kind}" payload descriptor is not readable`, messageIndex: index } };
+    }
+    if (payloadDescriptor === undefined || !('value' in payloadDescriptor)) {
+      return { issue: { code: 'invalid-message-payload', message: `"${kind}" payload contains an accessor property`, messageIndex: index } };
+    }
+    Object.defineProperty(payloadCopy, key, {
+      value: payloadDescriptor.value,
+      writable: true,
+      enumerable: payloadDescriptor.enumerable,
+      configurable: true,
+    });
+  }
   const allowed = new Set<string>(['version', kind]);
   for (const key of names) {
     // Check every own name, not only enumerable ones: a non-enumerable extra
@@ -118,7 +145,7 @@ export function extractMessage(value: unknown, index: number): ExtractOutcome {
   return {
     message: {
       kind,
-      payload: payload as Record<string, unknown>,
+      payload: payloadCopy,
       ...(typeof version === 'string' ? { version } : {}),
     },
   };

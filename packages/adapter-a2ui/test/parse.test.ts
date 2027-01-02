@@ -230,3 +230,25 @@ describe('parseA2UISpec raw input validation', () => {
     expect(reads).toBe(0);
   });
 });
+describe('KAN-491 extractMessage payload descriptor snapshot', () => {
+  it('rejects payload accessors without running getters', () => {
+    let reads = 0;
+    const payload: Record<string, unknown> = {};
+    Object.defineProperty(payload, 'surfaceId', { enumerable: true, get() { reads += 1; return 's1'; } });
+    const outcome = extractMessage({ createSurface: payload }, 3);
+    expect(outcome.message).toBeUndefined();
+    expect(outcome.issue?.code).toBe('invalid-message-payload');
+    expect(outcome.issue?.messageIndex).toBe(3);
+    expect(reads).toBe(0);
+  });
+  it('rejects payload symbol keys and detaches plain payloads', () => {
+    const symbolic: Record<PropertyKey, unknown> = { surfaceId: 's1' };
+    symbolic[Symbol('x')] = true;
+    expect(extractMessage({ createSurface: symbolic }, 0).issue?.code).toBe('invalid-message-payload');
+    const payload = { surfaceId: 's1' };
+    const outcome = extractMessage({ createSurface: payload }, 0);
+    expect(outcome.message?.payload).toEqual({ surfaceId: 's1' });
+    payload.surfaceId = 'changed';
+    expect(outcome.message?.payload['surfaceId']).toBe('s1');
+  });
+});
