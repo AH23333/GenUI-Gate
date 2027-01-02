@@ -754,6 +754,19 @@ describe('bench scoring hostile descriptors', () => {
     }
   });
 
+  it('rejects an explicitly mapped undefined submission instead of treating it as missing (KAN-671)', () => {
+    const original = CORPUS[0]!;
+    expect(() =>
+      scoreCorpus(
+        [original],
+        new Map<string, readonly string[]>([[original.id, undefined as unknown as readonly string[]]]),
+      ),
+    ).toThrow(/bench submissions must be an array/);
+    const absent = scoreCorpus([original], new Map());
+    expect(absent.results[0]!.status).toBe('missing');
+    expect(absent.tasksMissing).toBe(1);
+  });
+
   it('scoreCorpus rejects duplicate task ids before scoring any duplicate', () => {
     const original = CORPUS[0]!;
     const duplicate = { ...original };

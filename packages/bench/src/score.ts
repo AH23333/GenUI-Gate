@@ -516,11 +516,11 @@ export function scoreCorpus(
     }
   }
   for (const benchTask of benchTasks) {
-    const rawRounds = submissionMap.get(benchTask.id);
-    if (rawRounds === undefined) {
+    if (!submissionMap.has(benchTask.id)) {
       results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });
       continue;
     }
+    const rawRounds = submissionMap.get(benchTask.id);
     const rounds = snapshotRounds(rawRounds);
     if (rounds.length === 0) {
       results.push({ taskId: benchTask.id, category: benchTask.category, status: 'missing' });
