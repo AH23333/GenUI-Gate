@@ -552,6 +552,32 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     const valid = call({ snapshot: snap });
     expect(valid).toBeDefined();
     expect(call({ snapshot: { ...snap, zones: [zoneReport] } })).toBeDefined();
+    expect(() => call({ snapshot: { ...snap, global: { ...globalRaw, extra: 'x' } } })).toThrow(
+      /global has unknown key "extra"/,
+    );
+    expect(() =>
+      call({ snapshot: { ...snap, global: { ...globalRaw, counts: { ...countsRaw, extra: 1 } } } }),
+    ).toThrow(/counts has unknown key "extra"/);
+    expect(() =>
+      call({ snapshot: { ...snap, global: { ...globalRaw, rates: { ...ratesRaw, extra: null } } } }),
+    ).toThrow(/rates has unknown key "extra"/);
+    expect(() =>
+      call({ snapshot: { ...snap, global: { ...globalRaw, health: { ...healthRaw, extra: true } } } }),
+    ).toThrow(/health has unknown key "extra"/);
+    expect(() =>
+      call({
+        snapshot: {
+          ...snap,
+          eventLog: [
+            {
+              seq: 1,
+              extra: true,
+              event: { kind: 'staged', zone: 'main', proposalId: 'p1', seq: 1, verdict: 'pass' },
+            },
+          ],
+        },
+      }),
+    ).toThrow(/eventLog\[0\] has unknown key "extra"/);
   });
 
   it('rejects non-JSON primitives and non-finite numbers in injected snapshot data', () => {

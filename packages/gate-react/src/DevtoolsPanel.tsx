@@ -203,12 +203,32 @@ function asRecord(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function assertKnownKeys(record: object, allowed: readonly string[], label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`${label} keys are not readable`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
+    }
+  }
+}
+
+const ZONE_REPORT_KEYS = ['zone', 'counts', 'rates', 'health', 'everInteracted', 'pendingProposalId'] as const;
+const HEALTH_KEYS = ['engagementGate', 'falseGreenRisk'] as const;
+const EVENT_LOG_ENTRY_KEYS = ['seq', 'event'] as const;
+
 function assertZoneReportShape(value: unknown, label: string): void {
   const record = asRecord(value, label);
+  assertKnownKeys(record, ZONE_REPORT_KEYS, label);
   if (typeof readOwnDataField(record, 'zone', label) !== 'string') {
     throw new RangeError(`${label}.zone must be a string`);
   }
   const counts = asRecord(readOwnDataField(record, 'counts', label), `${label}.counts`);
+  assertKnownKeys(counts, COUNT_FIELDS, `${label}.counts`);
   for (const field of COUNT_FIELDS) {
     const count = readOwnDataField(counts, field, `${label}.counts`);
     if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
@@ -216,6 +236,7 @@ function assertZoneReportShape(value: unknown, label: string): void {
     }
   }
   const rates = asRecord(readOwnDataField(record, 'rates', label), `${label}.rates`);
+  assertKnownKeys(rates, RATE_FIELDS, `${label}.rates`);
   for (const field of RATE_FIELDS) {
     const rate = readOwnDataField(rates, field, `${label}.rates`);
     if (rate !== null && (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0)) {
@@ -223,6 +244,7 @@ function assertZoneReportShape(value: unknown, label: string): void {
     }
   }
   const health = asRecord(readOwnDataField(record, 'health', label), `${label}.health`);
+  assertKnownKeys(health, HEALTH_KEYS, `${label}.health`);
   const gate = readOwnDataField(health, 'engagementGate', `${label}.health`);
   if (typeof gate !== 'string' || !ENGAGEMENT_GATES.includes(gate)) {
     throw new RangeError(`${label}.health.engagementGate must be a valid EngagementGate`);
@@ -242,6 +264,7 @@ function assertZoneReportShape(value: unknown, label: string): void {
 
 function assertEventLogEntryShape(value: unknown, label: string): void {
   const entry = asRecord(value, label);
+  assertKnownKeys(entry, EVENT_LOG_ENTRY_KEYS, label);
   const seq = readOwnDataField(entry, 'seq', label);
   if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) {
     throw new RangeError(`${label}.seq must be a positive safe integer`);
