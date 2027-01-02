@@ -1589,3 +1589,35 @@ describe('KAN-489 stage-aborted locked transition validation', () => {
     expect(report.pendingStage).toEqual([]);
   });
 });
+
+describe('KAN-492 revert-failed remaining counts consistency', () => {
+  const res: ActionResolver = (kind) => ({ kind, describe: {}, apply: async () => ({}), rollback: async () => {} });
+  const stage = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [{ actionKind: 'b0', describe: {} }, { actionKind: 'b1', describe: {} }],
+    requiresConfirmation: false,
+  };
+  const commit = {
+    txId: 't1', unitType: 'batch' as const,
+    actions: [{ actionKind: 'b0', evidence: { e: 0 } }, { actionKind: 'b1', evidence: { e: 1 } }],
+  };
+  function withFailure(extra: Record<string, unknown>) {
+    const ledger = new TxLedger();
+    ledger.append('stage', stage);
+    ledger.append('commit', commit);
+    ledger.append('revert-failed', { txId: 't1', unitType: 'batch', actionKind: 'b1', actionIndex: 1, error: 'boom', ...extra });
+    return ledger;
+  }
+  it('rejects a remainingActions count that disagrees with uncompensated actions', () => {
+    expect(() => TxSession.rebuild(withFailure({ remainingActions: 99, remainingSteps: 1 }), res))
+      .toThrow(/remainingActions/);
+  });
+  it('rejects remainingSteps beyond the pending stack depth', () => {
+    expect(() => TxSession.rebuild(withFailure({ remainingActions: 2, remainingSteps: 2 }), res))
+      .toThrow(/remainingSteps/);
+  });
+  it('accepts live-consistent counts', () => {
+    const { report } = TxSession.rebuild(withFailure({ remainingActions: 2, remainingSteps: 1 }), res);
+    expect(report.liveUnits).toBe(1);
+  });
+});

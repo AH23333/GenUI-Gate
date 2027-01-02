@@ -1112,6 +1112,17 @@ export class TxSession {
               `ledger entry ${seq} (revert-failed): remainingSteps must be a positive integer`,
             );
           }
+          const uncompensatedCount = top.actions.filter((action) => !action.compensated).length;
+          if (remainingActions !== uncompensatedCount) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): remainingActions ${remainingActions} does not match ${uncompensatedCount} uncompensated actions`,
+            );
+          }
+          if (remainingSteps > stack.length) {
+            throw new RangeError(
+              `ledger entry ${seq} (revert-failed): remainingSteps ${remainingSteps} exceeds pending stack depth ${stack.length}`,
+            );
+          }
           if (payload.cancelledInflight !== undefined) {
             const cancelledInflight = requireInt(payload, 'cancelledInflight', seq);
             if (cancelledInflight < 1) {
