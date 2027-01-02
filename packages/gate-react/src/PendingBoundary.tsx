@@ -78,6 +78,9 @@ function snapshotPendingProps(props: PendingBoundaryProps): { children: ReactNod
   if (badge !== undefined && typeof badge !== 'string') {
     throw new RangeError('pending-boundary: props.badge must be an own data string');
   }
+  if (typeof badge === 'string' && badge.trim() === '') {
+    throw new RangeError('pending-boundary: props.badge must be a non-empty string when provided');
+  }
   return {
     children: readProp('children', true) as ReactNode,
     badge: badge === undefined ? 'Pending review' : badge,

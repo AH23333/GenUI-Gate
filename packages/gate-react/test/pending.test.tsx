@@ -294,6 +294,14 @@ describe('pending 渲染态（v2 §5.2）', () => {
     );
   });
 
+  it('rejects blank pending badges so the safety label cannot be rendered invisible', () => {
+    for (const badge of ['', '   ', '\t\n']) {
+      expect(() => PendingBoundary({ children: null, badge } as never), JSON.stringify(badge)).toThrow(
+        /pending-boundary: props\.badge must be a non-empty string/,
+      );
+    }
+  });
+
   it('reads props via own data descriptors without running getters', () => {
     let reads = 0;
     const badgeGetter: Record<string, unknown> = { children: null };
