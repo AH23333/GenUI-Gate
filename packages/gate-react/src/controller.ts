@@ -560,17 +560,44 @@ export class GateSurfaceController implements SurfaceController {
       this.setDenied('gate-error', `Gate staging failed: ${errorMessage(error)}`);
       return;
     }
-    if (staged.status === 'denied-blocked') {
+    if (staged === null || typeof staged !== 'object') {
+      this.setDenied('gate-error', 'Malformed staging result: expected an object');
+      return;
+    }
+    let status: unknown;
+    let proposal: unknown;
+    try {
+      status = (staged as { status?: unknown }).status;
+      proposal = (staged as { proposal?: unknown }).proposal;
+    } catch (error) {
+      this.setDenied('gate-error', `Malformed staging result: ${errorMessage(error)}`);
+      return;
+    }
+    if (status === 'denied-blocked') {
       this.setDenied('blocked', 'Proposal blocked by gate');
       return;
     }
-    if (staged.status === 'denied-user-lock') {
+    if (status === 'denied-user-lock') {
       this.setDenied('user-lock', 'Zone is locked by user');
       return;
     }
+    if (status !== 'staged') {
+      this.setDenied('gate-error', 'Malformed staging result: unknown status');
+      return;
+    }
+    if (proposal === null || typeof proposal !== 'object' || Array.isArray(proposal)) {
+      this.setDenied('gate-error', 'Malformed staging result: proposal must be an object');
+      return;
+    }
+    let needsConfirm: boolean;
+    try {
+      needsConfirm = needsConfirmation(proposal as StagedProposal);
+    } catch (error) {
+      this.setDenied('gate-error', `Malformed staging result: ${errorMessage(error)}`);
+      return;
+    }
     this.denied = null;
-    const proposal = staged.proposal;
-    if (proposal !== null && this.autoCommit && !needsConfirmation(proposal)) {
+    if (this.autoCommit && !needsConfirm) {
       // 低风险自动应用（v2 §5.2）：不带 confirmed → 指标记 autoApplied
       try {
         this.session.commit(this.zone);

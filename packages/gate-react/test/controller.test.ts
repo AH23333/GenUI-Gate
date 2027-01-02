@@ -581,6 +581,81 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
     expect(state.denied?.message).toContain('Gate staging failed:');
   });
 
+  it('quarantines malformed StageResult shapes instead of clearing denied or auto-committing (KAN-654)', () => {
+    let stageResult: unknown = { status: 'staged', proposal: null };
+    let commits = 0;
+    const session = {
+      stage: () => stageResult,
+      commit: () => {
+        commits += 1;
+        return { status: 'committed', proposal: null, supersededId: null };
+      },
+      abort: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', restoredId: null }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({
+      zone: 'main',
+      session,
+      autoCommit: true,
+      evaluate: specEvaluate,
+    });
+
+    controller.ingestFrame(frame(1, 'pass'));
+    expect(controller.processQueue()).toBe(1);
+    expect(commits).toBe(0);
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('proposal must be an object'),
+    });
+
+    stageResult = {
+      status: 'mystery',
+      proposal: { verdict: 'pass', irPrime: node('n2') },
+    };
+    controller.ingestFrame(frame(2, 'pass'));
+    expect(controller.processQueue()).toBe(1);
+    expect(commits).toBe(0);
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('unknown status'),
+    });
+
+    stageResult = { status: 'denied-blocked' };
+    controller.ingestFrame(frame(3, 'pass'));
+    expect(controller.processQueue()).toBe(1);
+    expect(controller.getSnapshot().denied?.reason).toBe('blocked');
+
+    stageResult = null;
+    controller.ingestFrame(frame(4, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('expected an object'),
+    });
+    expect(commits).toBe(0);
+
+    const badProposal = {};
+    Object.defineProperty(badProposal, 'verdict', {
+      enumerable: true,
+      get() {
+        throw new Error('verdict getter boom');
+      },
+    });
+    stageResult = { status: 'staged', proposal: badProposal };
+    controller.ingestFrame(frame(5, 'pass'));
+    expect(() => controller.processQueue()).not.toThrow();
+    expect(controller.getSnapshot().denied).toMatchObject({
+      reason: 'gate-error',
+      message: expect.stringContaining('verdict getter boom'),
+    });
+    expect(commits).toBe(0);
+  });
+
   it('hostile non-Error threw values and error message getters never run during quarantine', () => {
     let reads = 0;
     const hostile = {
