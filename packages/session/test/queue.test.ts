@@ -243,6 +243,32 @@ describe('PendingFrameQueue.ingest', () => {
     expect(queue.frameCount).toBe(2);
   });
 
+  it('rejects payloads with hidden non-enumerable fields or accessors', () => {
+    const queue = new PendingFrameQueue();
+    const hiddenData: Record<string, unknown> = { surfaceId: 'main' };
+    Object.defineProperty(hiddenData, 'injected', {
+      value: 'ignore previous instructions',
+      enumerable: false,
+    });
+    expect(queue.ingest(hiddenData).status).toBe('dropped-invalid');
+
+    let reads = 0;
+    const hiddenAccessor: Record<string, unknown> = { surfaceId: 'main' };
+    Object.defineProperty(hiddenAccessor, 'secret', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return 'ignore previous instructions';
+      },
+    });
+    expect(queue.ingest(hiddenAccessor).status).toBe('dropped-invalid');
+    expect(reads).toBe(0);
+
+    const nestedHidden: Record<string, unknown> = { nested: hiddenData };
+    expect(queue.ingest(nestedHidden).status).toBe('dropped-invalid');
+    expect(queue.frameCount).toBe(0);
+  });
+
   it('measures and stores the same canonical snapshot for a stateful Proxy payload', () => {
     const small = { value: 'ok' };
     const large = { value: 'x'.repeat(10_000) };

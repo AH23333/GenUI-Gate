@@ -39,6 +39,113 @@ function clonePayload(payload: JsonValue): JsonValue {
 }
 
 /**
+ * Descriptor-safe JSON snapshot for frame payloads. Object fields must be
+ * enumerable own data properties: canonicalize() would silently drop hidden
+ * fields/accessors, changing the payload that actually reaches the adapter.
+ */
+function snapshotFramePayload(value: unknown, depth: number, active: Set<object>): JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new RangeError('payload number must be finite');
+    return value;
+  }
+  if (typeof value !== 'object') throw new RangeError('payload is not JSON');
+  if (depth >= 512 || active.has(value)) throw new RangeError('payload is too deep or cyclic');
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError('payload is not readable');
+  }
+  active.add(value);
+  const readData = (target: object, key: string): unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(target, key);
+    } catch {
+      throw new RangeError('payload descriptor is not readable');
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError('payload field must be an own data property');
+    }
+    return descriptor.value;
+  };
+  try {
+    if (isArray) {
+      const lengthValue = readData(value, 'length');
+      if (typeof lengthValue !== 'number' || !Number.isSafeInteger(lengthValue) || lengthValue < 0) {
+        throw new RangeError('payload array length is invalid');
+      }
+      let keys: (string | symbol)[];
+      try {
+        keys = Reflect.ownKeys(value);
+      } catch {
+        throw new RangeError('payload array keys are not readable');
+      }
+      let indexCount = 0;
+      for (const key of keys) {
+        if (key === 'length') continue;
+        if (typeof key === 'string') {
+          const index = Number(key);
+          if (Number.isSafeInteger(index) && index >= 0 && index < lengthValue && String(index) === key) {
+            indexCount += 1;
+            continue;
+          }
+        }
+        throw new RangeError('payload array carries extra properties');
+      }
+      if (indexCount !== lengthValue) throw new RangeError('payload array must not be sparse');
+      const items: JsonValue[] = [];
+      for (let index = 0; index < lengthValue; index += 1) {
+        items.push(snapshotFramePayload(readData(value, String(index)), depth + 1, active));
+      }
+      return items;
+    }
+    let proto: object | null;
+    try {
+      proto = Object.getPrototypeOf(value);
+    } catch {
+      throw new RangeError('payload prototype is not readable');
+    }
+    if (proto !== Object.prototype && proto !== null) {
+      throw new RangeError('payload object is not plain');
+    }
+    let keys: (string | symbol)[];
+    try {
+      keys = Reflect.ownKeys(value);
+    } catch {
+      throw new RangeError('payload object keys are not readable');
+    }
+    const copy: Record<string, JsonValue> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') throw new RangeError('payload object carries symbol keys');
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        throw new RangeError('payload descriptor is not readable');
+      }
+      if (descriptor === undefined || !('value' in descriptor)) {
+        throw new RangeError('payload field must be an own data property');
+      }
+      if (!descriptor.enumerable) {
+        throw new RangeError('payload object must not carry hidden non-enumerable fields');
+      }
+      const child = snapshotFramePayload(descriptor.value, depth + 1, active);
+      Object.defineProperty(copy, key, {
+        value: child,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    return copy;
+  } finally {
+    active.delete(value);
+  }
+}
+
+/**
  * 帧字节度量：canonical JSON（审计基准，v2 §5.3）的 UTF-8 字节数。
  * 确定性：同一 payload 字节数恒定，无隐藏状态。
  */
@@ -172,7 +279,7 @@ export class PendingFrameQueue {
     // as a small frame and then present a huge or invalid frame to canonicalize.
     let canonical: string;
     try {
-      canonical = canonicalize(payload as JsonValue);
+      canonical = canonicalize(snapshotFramePayload(payload, 0, new Set<object>()));
     } catch {
       return {
         status: 'dropped-invalid',
