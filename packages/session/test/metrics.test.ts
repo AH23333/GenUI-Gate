@@ -817,6 +817,22 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot()).toEqual(before);
   });
 
+  it('rejects non-plain event records instead of accepting class and custom-prototype instances', () => {
+    class CustomEvent {
+      kind = 'zone-unlocked' as const;
+      zone = 'z';
+    }
+    const inheritedProto = { marker: true };
+    const inherited = Object.assign(Object.create(inheritedProto), { kind: 'zone-unlocked', zone: 'z' });
+    const dateEvent = Object.assign(new Date(), { kind: 'zone-unlocked', zone: 'z' });
+    const metrics = new SessionMetrics();
+    const before = metrics.snapshot();
+    for (const event of [new CustomEvent(), inherited, dateEvent]) {
+      expect(() => metrics.onEvent(event as unknown as SessionEvent)).toThrow(/event must be a plain object/);
+    }
+    expect(metrics.snapshot()).toEqual(before);
+  });
+
   it('rejects wrong-typed event fields before mutating state or logging', () => {
     const metrics = new SessionMetrics();
     const before = metrics.snapshot();

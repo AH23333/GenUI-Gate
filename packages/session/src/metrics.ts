@@ -321,6 +321,15 @@ function snapshotEvent(value: unknown): SessionEvent {
     throw new RangeError('event must be an object');
   }
   if (isArray) throw new RangeError('event must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError('event must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('event must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(value);
