@@ -458,6 +458,31 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(locked.events.map((e) => e.kind)).toEqual(['zone-locked', 'stage-denied']);
   });
 
+  it('rejects trace entries with a blank ruleId before mutating session state', () => {
+    for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      const { session, events } = newSession();
+      const gateResult = {
+        ir: T1,
+        verdict: 'pass',
+        trace: [{ ruleId: blank, severity: 'info', action: 'pass', nodePath: '<root>', message: 'x' }],
+      } as GateResult;
+      expect(() => session.stage('z', gateResult, { agentRequest: 'auto' }), JSON.stringify(blank)).toThrow(
+        'gateResult.trace[0].ruleId must be a non-empty string',
+      );
+      expect(session.getStaged('z')).toBeNull();
+      expect(session.getZones()).toEqual([]);
+      expect(events).toEqual([]);
+    }
+    // Empty nodePath/message remain legal trace values for host evaluator diagnostics.
+    const { session } = newSession();
+    const staged = session.stage(
+      'z',
+      { ir: T1, verdict: 'pass', trace: [{ ruleId: 'r', severity: 'info', action: 'pass', nodePath: '', message: '' }] },
+      { agentRequest: 'auto' },
+    );
+    expect(staged.status).toBe('staged');
+  });
+
   it('rejects array-backed and unknown-key gate results before any state/event mutation', () => {
     const { session, events } = newSession();
     const arrayGate = Object.assign([], mkGate(T1, 'pass')) as unknown as GateResult;

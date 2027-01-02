@@ -334,6 +334,9 @@ function validateTraceEntrySnapshot(record: Record<string, unknown>, label: stri
   for (const key of ['ruleId', 'nodePath', 'message']) {
     if (typeof record[key] !== 'string') return `${label}.${key} must be a string`;
   }
+  if ((record.ruleId as string).trim() === '') {
+    return `${label}.ruleId must be a non-empty string`;
+  }
   if (!SEVERITY_VALUES.includes(record.severity as Severity)) {
     return `${label}.severity must be a valid severity`;
   }
@@ -371,6 +374,7 @@ function validateTraceEntrySnapshot(record: Record<string, unknown>, label: stri
 function validateFixRequestSnapshot(record: Record<string, unknown>, label: string): string | null {
   for (const key of ['ruleId', 'nodePath', 'fixer', 'message']) {
     if (typeof record[key] !== 'string') return `${label}.${key} must be a string`;
+    if ((record[key] as string).trim() === '') return `${label}.${key} must be a non-empty string`;
   }
   if (!SEVERITY_VALUES.includes(record.severity as Severity)) {
     return `${label}.severity must be a valid severity`;

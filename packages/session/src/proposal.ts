@@ -352,6 +352,9 @@ function validateTraceEntry(raw: unknown, label: string): TraceEntry {
       throw new RangeError(`${label}.${key} must be a string`);
     }
   }
+  if ((copy.ruleId as string).trim() === '') {
+    throw new RangeError(`${label}.ruleId must be a non-empty string`);
+  }
   if (!SEVERITY_VALUES.includes(copy.severity as Severity)) {
     throw new RangeError(`${label}.severity must be a valid severity`);
   }

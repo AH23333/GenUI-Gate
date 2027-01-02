@@ -966,6 +966,44 @@ describe('hostile policy evaluation results', () => {
     }
   });
 
+  it('rejects blank trace rule ids and blank fix-request fields as unreadable policy output', () => {
+    const blanks = ['', '   ', '\t\n', '\u00a0', '\u2003'];
+    for (const blank of blanks) {
+      const entryResult = gate(tree(), {
+        policy: () => ({
+          entries: [{ ruleId: blank, severity: 'info', action: 'pass', nodePath: '<root>', message: 'x' }],
+          fixRequests: [],
+        }) as never,
+      });
+      expect(entryResult.verdict, `entry=${JSON.stringify(blank)}`).toBe('block');
+      expect(entryResult.trace, `entry=${JSON.stringify(blank)}`).toHaveLength(1);
+      expect(entryResult.trace[0], `entry=${JSON.stringify(blank)}`).toMatchObject({
+        ruleId: 'policy.unreadable-result',
+        severity: 'critical',
+        action: 'block',
+      });
+      for (const field of ['ruleId', 'nodePath', 'fixer', 'message'] as const) {
+        const validRequest = {
+          ruleId: 'policy.test',
+          severity: 'warn' as const,
+          nodePath: '<root>',
+          fixer: 'noop',
+          message: 'fix',
+          [field]: blank,
+        };
+        const requestResult = gate(tree(), {
+          policy: () => ({ entries: [], fixRequests: [validRequest] }) as never,
+        });
+        expect(requestResult.verdict, `${field}=${JSON.stringify(blank)}`).toBe('block');
+        expect(requestResult.trace[0], `${field}=${JSON.stringify(blank)}`).toMatchObject({
+          ruleId: 'policy.unreadable-result',
+          severity: 'critical',
+          action: 'block',
+        });
+      }
+    }
+  });
+
   it('rejects duplicate fix requests for one rule and node path', () => {
     const ir = tree();
     const result = gate(ir, {
