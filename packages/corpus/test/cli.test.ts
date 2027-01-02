@@ -261,6 +261,17 @@ describe('corpus CLI', () => {
     expect(runCorpusCli(t.io, ROOTS, PATHS, VERSION, ['--version'])).toBe(0);
     expect(t.out.join('')).toContain(VERSION);
   });
+
+  it('rejects blank or control-only CLI versions before producing output', () => {
+    for (const version of ['', '   ', '\t\n', '\u0001\u0002']) {
+      const t = makeIo();
+      expect(() => runCorpusCli(t.io, ROOTS, PATHS, version, ['--version'])).toThrow(
+        /version must be a non-empty string/,
+      );
+      expect(t.out).toEqual([]);
+      expect(t.err).toEqual([]);
+    }
+  });
 });
 
 const CAPTURE_SPEC = JSON.stringify([

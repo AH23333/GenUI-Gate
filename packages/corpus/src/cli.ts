@@ -274,6 +274,9 @@ export function runCorpusCli(
   if (typeof version !== 'string') {
     throw new RangeError('corpus: version must be an own data string');
   }
+  if (safeTerminalOutput(version).trim() === '') {
+    throw new RangeError('corpus: version must be a non-empty string');
+  }
   const argv = safeArgs;
   if (argv.some((arg) => arg === '')) {
     safeIo.stderr(`corpus: empty argument is not allowed\n\n${USAGE}`);
