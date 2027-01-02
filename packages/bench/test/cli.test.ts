@@ -84,6 +84,17 @@ describe('genui-bench CLI', () => {
     expect(captured.err.includes('\u001b')).toBe(false);
   });
 
+  it('rejects blank or control-only CLI versions', () => {
+    for (const version of ['', '   ', '\u001b', '\n\t']) {
+      const { io, captured } = makeIo();
+      expect(() => runBenchCli(['--version'], io, version, [])).toThrow(
+        /version must be a non-empty string/,
+      );
+      expect(captured.out).toBe('');
+      expect(captured.err).toBe('');
+    }
+  });
+
   it('sanitizes stdout and stderr at the IO choke point (PIT-008)', () => {
     const version = makeIo();
     expect(runBenchCli(['--version'], version.io, '1.0\t\u001b[31m\u009b2J\nFORGED', [])).toBe(0);

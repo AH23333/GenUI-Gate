@@ -589,6 +589,9 @@ export function runBenchCli(
   if (typeof version !== 'string') {
     throw new RangeError('bench: version must be an own data string');
   }
+  if (safeText(version).trim() === '') {
+    throw new RangeError('bench: version must be a non-empty string');
+  }
   const safeTasks = snapshotBenchTasks(tasks);
   let mode: Mode | undefined;
   let dir = '';
