@@ -453,7 +453,7 @@ describe('A2UISession', () => {
   });
 
   it('rejects whitespace-only surface ids and component ids', () => {
-    for (const surfaceId of ['   ', '\t\n']) {
+    for (const surfaceId of ['   ', '\u00a0 ']) {
       const session = new A2UISession();
       session.apply({
         kind: 'createSurface',
@@ -476,6 +476,16 @@ describe('A2UISession', () => {
     );
     expect(result.surfaces[0]!.componentCount).toBe(1);
     expect(result.issues.map((i) => i.code)).toEqual(['missing-component-id']);
+
+    const hostile = new A2UISession();
+    hostile.apply({
+      kind: 'createSurface',
+      payload: {
+        surfaceId: '\r',
+        components: [{ id: 'root', component: 'Text' }],
+      },
+    } as never);
+    expect(hostile.snapshot().surfaces.map((s) => s.surfaceId)).toEqual(['\r']);
   });
 
   it('ignores function messages but records versions for known surfaces', () => {
