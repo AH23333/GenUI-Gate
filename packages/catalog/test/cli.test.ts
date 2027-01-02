@@ -77,6 +77,50 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('formats forged Error instances without invoking message getters', () => {
+    let readGetterCalls = 0;
+    const forgedRead = Object.create(Error.prototype) as Error;
+    Object.defineProperty(forgedRead, 'message', {
+      get() {
+        readGetterCalls += 1;
+        return 'FORGED_READ';
+      },
+    });
+    const { io: baseIo, captured: readCaptured } = makeIo();
+    const readIo = {
+      ...baseIo,
+      read: () => {
+        throw forgedRead;
+      },
+    };
+    expect(runCatalogCli(['--lint', 'catalog.json'], readIo, '0.1.0')).toBe(1);
+    expect(readCaptured.stderrText).toContain('cannot read catalog manifest');
+    expect(readCaptured.stderrText).not.toContain('FORGED_READ');
+    expect(readGetterCalls).toBe(0);
+
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    let writeGetterCalls = 0;
+    const forgedWrite = Object.create(Error.prototype) as Error;
+    Object.defineProperty(forgedWrite, 'message', {
+      get() {
+        writeGetterCalls += 1;
+        throw new Error('GETTER_BOOM');
+      },
+    });
+    const { io: writeBaseIo, captured: writeCaptured } = makeIo();
+    const writeIo = {
+      ...writeBaseIo,
+      write: () => {
+        throw forgedWrite;
+      },
+    };
+    expect(runCatalogCli([join(dir, 'entry.ts'), '--out', 'out.json'], writeIo, '0.1.0')).toBe(1);
+    expect(writeCaptured.stderrText).toContain('cannot write output file');
+    expect(writeCaptured.stderrText).not.toContain('GETTER_BOOM');
+    expect(writeGetterCalls).toBe(0);
+  });
+
   it('accepts a UTF-8 BOM-prefixed manifest in --lint mode', () => {
     const { io, captured } = makeIo();
     captured.readable.set(

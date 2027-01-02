@@ -36,14 +36,32 @@ function safeTerminalOutput(value: string): string {
   return value.replace(/[\x00-\x09\x0B-\x1F\x7F-\x9F]/g, '');
 }
 
+function errorDetail(error: unknown): string {
+  let isError = false;
+  try {
+    isError = error instanceof Error;
+  } catch {
+    return '';
+  }
+  if (!isError) return '';
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(error as object, 'message');
+  } catch {
+    return '';
+  }
+  if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') return '';
+  return `: ${safeText(descriptor.value)}`;
+}
+
 function lintCatalogFile(path: string, io: CatalogCliIo): number {
   let text: string;
   try {
     text = io.read(path);
     if (typeof text !== 'string') throw new TypeError('read did not return text');
   } catch (error) {
-    const detail = error instanceof Error ? `: ${error.message}` : '';
-    io.stderr(`error: cannot read catalog manifest "${safeText(path)}"${safeText(detail)}\n`);
+    const detail = errorDetail(error);
+    io.stderr(`error: cannot read catalog manifest "${safeText(path)}"${detail}\n`);
     return 1;
   }
   let catalog: Catalog;
@@ -265,8 +283,8 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       try {
         safeIo.write(out, text);
       } catch (error) {
-        const detail = error instanceof Error ? `: ${error.message}` : '';
-        safeIo.stderr(`error: cannot write output file "${safeText(out)}"${safeText(detail)}\n`);
+        const detail = errorDetail(error);
+        safeIo.stderr(`error: cannot write output file "${safeText(out)}"${detail}\n`);
         return 1;
       }
     } else {
