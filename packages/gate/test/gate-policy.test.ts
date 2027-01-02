@@ -75,10 +75,17 @@ describe('gate with policy + fix wiring', () => {
   });
 
   it('stops before fixers when a policy exceeds text and list budgets', () => {
-    for (const scenario of [
+    const scenarios: ReadonlyArray<{
+      budget: { maxTextLength?: number; maxListLength?: number };
+      prop: string;
+      value: JsonValue;
+      fixed: JsonValue;
+      ruleId: string;
+    }> = [
       { budget: { maxTextLength: 4 }, prop: 'content', value: 'too long', fixed: 'ok', ruleId: 'budget.text-length' },
       { budget: { maxListLength: 2 }, prop: 'items', value: ['a', 'b', 'c'], fixed: [], ruleId: 'budget.list-length' },
-    ] as const) {
+    ];
+    for (const scenario of scenarios) {
       const ir = makeNode('r', 'Button', {}, {});
       let calls = 0;
       let fixerCalls = 0;
@@ -87,7 +94,7 @@ describe('gate with policy + fix wiring', () => {
         policy: (current) => {
           calls += 1;
           if (calls === 1) {
-            current.props[scenario.prop] = scenario.value as never;
+            current.props[scenario.prop] = scenario.value;
             return {
               entries: [
                 { ruleId: 'style', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'style' },
