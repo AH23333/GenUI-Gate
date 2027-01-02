@@ -600,7 +600,12 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
   assertLimitsAndBudgets(limits, budgets);
   const inlineBudgetScan = catalogOption === undefined && policyOption === undefined;
   const budgetTrace: TraceEntry[] = [];
-  const visitBudgetProp = inlineBudgetScan ? createBudgetPropVisitor(budgets, budgetTrace) : undefined;
+  const prePolicyBudgetTrace: TraceEntry[] = [];
+  const visitBudgetProp = inlineBudgetScan
+    ? createBudgetPropVisitor(budgets, budgetTrace)
+    : policyOption !== undefined
+      ? createBudgetPropVisitor(budgets, prePolicyBudgetTrace)
+      : undefined;
   const trace: TraceEntry[] = checkLimits(ir, limits, visitBudgetProp);
   if (trace.some((entry) => entry.ruleId.startsWith('limits.'))) {
     if (inlineBudgetScan) trace.push(...budgetTrace);
@@ -641,7 +646,11 @@ export function gate(ir: IRNode, options: GateOptions = {}): GateResult {
       }
     }
     trace.push(...policyBudgetTrace);
-    if (postPolicyLimits.length > 0 || policyBudgetTrace.some((entry) => entry.ruleId === 'budget.scan-budget')) {
+    const prePolicyBudgetKeys = new Set(prePolicyBudgetTrace.map(traceEntryKey));
+    const newPolicyBudgetTrace = policyBudgetTrace.filter(
+      (entry) => entry.ruleId === 'budget.scan-budget' || !prePolicyBudgetKeys.has(traceEntryKey(entry)),
+    );
+    if (postPolicyLimits.length > 0 || newPolicyBudgetTrace.length > 0) {
       return { ir: workingIr, verdict: 'block', trace };
     }
     let postPolicyCatalogTrace: TraceEntry[] = [];

@@ -74,6 +74,46 @@ describe('gate with policy + fix wiring', () => {
     expect(result.trace.some((entry) => entry.ruleId === 'budget.text-length')).toBe(true);
   });
 
+  it('stops before fixers when a policy exceeds text and list budgets', () => {
+    for (const scenario of [
+      { budget: { maxTextLength: 4 }, prop: 'content', value: 'too long', fixed: 'ok', ruleId: 'budget.text-length' },
+      { budget: { maxListLength: 2 }, prop: 'items', value: ['a', 'b', 'c'], fixed: [], ruleId: 'budget.list-length' },
+    ] as const) {
+      const ir = makeNode('r', 'Button', {}, {});
+      let calls = 0;
+      let fixerCalls = 0;
+      const result = gate(ir, {
+        budget: scenario.budget,
+        policy: (current) => {
+          calls += 1;
+          if (calls === 1) {
+            current.props[scenario.prop] = scenario.value as never;
+            return {
+              entries: [
+                { ruleId: 'style', severity: 'warn', action: 'transform', nodePath: '<root>', message: 'style' },
+              ],
+              fixRequests: [
+                { ruleId: 'style', severity: 'warn', nodePath: '<root>', fixer: 'style', message: 'style' },
+              ],
+            };
+          }
+          return { entries: [], fixRequests: [] };
+        },
+        fixers: {
+          style: (node) => {
+            fixerCalls += 1;
+            return { node: { ...node, props: { ...node.props, [scenario.prop]: scenario.fixed } }, before: null, after: null };
+          },
+        },
+      });
+
+      expect(fixerCalls).toBe(0);
+      expect(result.verdict).toBe('block');
+      expect(result.ir).toBe(ir);
+      expect(result.trace.some((entry) => entry.ruleId === scenario.ruleId && entry.action === 'block')).toBe(true);
+    }
+  });
+
   it('stops before fixers when a policy mutates the IR beyond bounded limits', () => {
     const ir = makeNode('r', 'Button', {}, {});
     const items = new Array(1_000_000_000);
