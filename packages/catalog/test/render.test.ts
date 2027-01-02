@@ -331,6 +331,22 @@ describe('catalog rendering', () => {
     expect(() =>
       renderCatalogModule(catalog, arrayMeta as unknown as { sourceLabel: string; mapName: string }),
     ).toThrow(RangeError);
+    const dateMeta = Object.assign(new Date(), { sourceLabel: 'src/props.ts', mapName: DEFAULT_MAP_NAME });
+    expect(() =>
+      renderCatalogModule(catalog, dateMeta as unknown as { sourceLabel: string; mapName: string }),
+    ).toThrow(/catalog meta must be a plain object/);
+    class CustomMeta {
+      sourceLabel = 'src/props.ts';
+      mapName = DEFAULT_MAP_NAME;
+    }
+    expect(() => renderCatalogModule(catalog, new CustomMeta())).toThrow(/catalog meta must be a plain object/);
+    const nullProtoMeta = Object.assign(Object.create(null) as object, {
+      sourceLabel: 'src/props.ts',
+      mapName: DEFAULT_MAP_NAME,
+    });
+    expect(
+      renderCatalogModule(catalog, nullProtoMeta as unknown as { sourceLabel: string; mapName: string }),
+    ).toContain(`// Source: src/props.ts (map: ${DEFAULT_MAP_NAME})`);
   });
 
   it('rejects non-enumerable unknown meta keys', () => {

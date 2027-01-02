@@ -152,6 +152,15 @@ function snapshotMeta(meta: CatalogModuleMeta): CatalogModuleMeta {
     throw new RangeError('catalog meta must be an object');
   }
   if (isArrayMeta) throw new RangeError('catalog meta must be an object');
+  let metaProto: object | null;
+  try {
+    metaProto = Object.getPrototypeOf(meta);
+  } catch {
+    throw new RangeError('catalog meta must be an object');
+  }
+  if (metaProto !== Object.prototype && metaProto !== null) {
+    throw new RangeError('catalog meta must be a plain object');
+  }
   let metaKeys: (string | symbol)[];
   try {
     metaKeys = Reflect.ownKeys(meta);
