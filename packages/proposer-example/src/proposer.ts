@@ -122,8 +122,8 @@ function snapshotJsonValue(
     for (const key of ownKeys) {
       if (typeof key !== 'string') return { ok: false };
     }
-    // Read enumerable keys and their values from the single validated ownKeys
-    // view so a stateful Proxy cannot hide keys from the snapshot.
+    // Read every validated own data field from the single ownKeys view so a
+    // stateful Proxy cannot hide keys and non-enumerable data is not dropped.
     const entries: { key: string; value: unknown }[] = [];
     for (const key of ownKeys as string[]) {
       let descriptor: PropertyDescriptor | undefined;
@@ -133,7 +133,6 @@ function snapshotJsonValue(
         return { ok: false };
       }
       if (descriptor === undefined) return { ok: false };
-      if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) return { ok: false };
       entries.push({ key, value: descriptor.value });
     }

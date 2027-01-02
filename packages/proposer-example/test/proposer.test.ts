@@ -226,6 +226,39 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
     ).toThrow(RangeError);
   });
 
+  it('snapshots hidden non-enumerable params data fields instead of dropping them', () => {
+    let seen: Record<string, unknown> = {};
+    const rule = {
+      id: 'inspect-hidden',
+      description: 'inspect params keys',
+      instantiate(params: Record<string, unknown>) {
+        seen = params;
+        return { kind: 'createSurface', payload: {} };
+      },
+    };
+    const proposer = new RuleProposer([rule as never]);
+    const params: Record<string, unknown> = { visible: 'v' };
+    Object.defineProperty(params, 'hidden', { value: 'h', enumerable: false, configurable: true });
+    proposer.propose({ ruleId: 'inspect-hidden', params } as never);
+    expect(Object.keys(seen)).toEqual(['visible', 'hidden']);
+    expect(seen.hidden).toBe('h');
+    expect(Object.getOwnPropertyDescriptor(seen, 'hidden')?.enumerable).toBe(true);
+
+    let reads = 0;
+    const accessorParams: Record<string, unknown> = { visible: 'v' };
+    Object.defineProperty(accessorParams, 'secret', {
+      enumerable: false,
+      get() {
+        reads += 1;
+        return 'x';
+      },
+    });
+    expect(() =>
+      proposer.propose({ ruleId: 'inspect-hidden', params: accessorParams } as never),
+    ).toThrow(RangeError);
+    expect(reads).toBe(0);
+  });
+
   it('rejects goal objects carrying symbol own keys', () => {
     const proposer = new RuleProposer(createDemoRules());
     const goal: Record<string | symbol, unknown> = {
