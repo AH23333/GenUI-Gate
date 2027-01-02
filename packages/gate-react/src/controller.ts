@@ -325,8 +325,20 @@ function snapshotQueue(queue: PendingFrameQueue): QueueOps {
     clear: () => {
       clear();
     },
-    frameCount: () => frameCount() as number,
-    resyncRequired: () => resyncRequired() as boolean,
+    frameCount: () => {
+      const value = frameCount();
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+        throw new RangeError('queue.frameCount must be a non-negative safe integer');
+      }
+      return value;
+    },
+    resyncRequired: () => {
+      const value = resyncRequired();
+      if (typeof value !== 'boolean') {
+        throw new RangeError('queue.resyncRequired must be a boolean');
+      }
+      return value;
+    },
   };
 }
 

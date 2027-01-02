@@ -470,6 +470,34 @@ describe('constructor', () => {
     controller.clearQueue();
     expect(controller.getSnapshot().queueFrames).toBe(0);
   });
+  it('rejects malformed queue metrics instead of exposing them in controller snapshots (KAN-657)', () => {
+    const session = new ProposalSession();
+    const makeQueue = (frameCount: unknown, resyncRequired: unknown): PendingFrameQueue => {
+      const proto = Object.create(PendingFrameQueue.prototype);
+      Object.defineProperty(proto, 'frameCount', { get: () => frameCount });
+      Object.defineProperty(proto, 'resyncRequired', { get: () => resyncRequired });
+      return Object.create(proto) as PendingFrameQueue;
+    };
+    for (const [count, resync] of [
+      [-1, false],
+      [1.5, false],
+      [Number.NaN, false],
+      [0, 'yes'],
+      [0, 1],
+    ] as const) {
+      expect(
+        () =>
+          new GateSurfaceController({
+            zone: 'main',
+            session,
+            evaluate: specEvaluate,
+            queue: makeQueue(count, resync),
+          }),
+        `${String(count)}/${String(resync)}`,
+      ).toThrow(RangeError);
+    }
+  });
+
   it('初始快照字段 + 引用稳定', () => {
     const { controller } = wired();
     const state = controller.getSnapshot();
