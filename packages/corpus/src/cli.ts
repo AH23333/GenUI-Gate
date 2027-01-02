@@ -265,20 +265,41 @@ function readOwnStringField(target: unknown, key: string, label: string): string
   return descriptor.value;
 }
 
+function assertKnownCliConfigKeys(record: object, allowed: readonly string[], label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`${label} must be an own data object`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}" (known: ${allowed.join(', ')})`);
+    }
+  }
+}
+
+const CLI_ROOT_KEYS = ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const;
+const CLI_PATH_KEYS = ['manifestPath', 'distDir'] as const;
+
 function snapshotCliRoots(roots: CorpusRoots): CorpusRoots {
-  return {
+  const snapshot = {
     officialRoot: readOwnStringField(roots, 'officialRoot', 'corpus: roots'),
     communityRoot: readOwnStringField(roots, 'communityRoot', 'corpus: roots'),
     officialDisplay: readOwnStringField(roots, 'officialDisplay', 'corpus: roots'),
     communityDisplay: readOwnStringField(roots, 'communityDisplay', 'corpus: roots'),
   };
+  assertKnownCliConfigKeys(roots as object, CLI_ROOT_KEYS, 'corpus: roots');
+  return snapshot;
 }
 
 function snapshotCliPaths(paths: CliPaths): CliPaths {
-  return {
+  const snapshot = {
     manifestPath: readOwnStringField(paths, 'manifestPath', 'corpus: paths'),
     distDir: readOwnStringField(paths, 'distDir', 'corpus: paths'),
   };
+  assertKnownCliConfigKeys(paths as object, CLI_PATH_KEYS, 'corpus: paths');
+  return snapshot;
 }
 export function runCorpusCli(
   io: CliIo,

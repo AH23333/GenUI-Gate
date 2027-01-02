@@ -745,6 +745,29 @@ describe('corpus CLI descriptor boundaries', () => {
     }
   });
 
+  it('rejects unknown, symbol, and hidden keys on roots and paths config', () => {
+    const io = makeIo().io;
+    expect(() => runCorpusCli(io, { ...ROOTS, officialRoots: 'typo' } as unknown as CorpusRoots, PATHS, VERSION, ['--version'])).toThrow(
+      /corpus: roots has unknown key "officialRoots"/,
+    );
+    expect(() =>
+      runCorpusCli(io, { ...ROOTS, [Symbol('extra')]: true } as unknown as CorpusRoots, PATHS, VERSION, ['--version']),
+    ).toThrow(/corpus: roots has unknown key "Symbol\(extra\)"/);
+    const hiddenRoots = { ...ROOTS };
+    Object.defineProperty(hiddenRoots, 'hiddenExtra', { value: true, enumerable: false });
+    expect(() => runCorpusCli(io, hiddenRoots, PATHS, VERSION, ['--version'])).toThrow(
+      /corpus: roots has unknown key "hiddenExtra"/,
+    );
+    expect(() =>
+      runCorpusCli(io, ROOTS, { ...PATHS, manifestPathh: 'typo' } as unknown as CliPaths, VERSION, ['--version']),
+    ).toThrow(/corpus: paths has unknown key "manifestPathh"/);
+    const hiddenPaths = { ...PATHS };
+    Object.defineProperty(hiddenPaths, 'hiddenExtra', { value: true, enumerable: false });
+    expect(() => runCorpusCli(io, ROOTS, hiddenPaths, VERSION, ['--version'])).toThrow(
+      /corpus: paths has unknown key "hiddenExtra"/,
+    );
+  });
+
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();
