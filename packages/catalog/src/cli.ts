@@ -10,6 +10,13 @@ export interface CatalogCliIo {
   write(path: string, text: string): void;
 }
 
+function sameFilePath(a: string, b: string): boolean {
+  const left = resolve(a);
+  const right = resolve(b);
+  if (left === right) return true;
+  return process.platform === 'win32' && left.toLowerCase() === right.toLowerCase();
+}
+
 const USAGE = `Usage: genui-catalog <entry-file> [options]
        genui-catalog --lint <manifest.json>
 
@@ -280,11 +287,11 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
     return 1;
   }
   if (out !== undefined) {
-    if (resolve(out) === resolve(entry)) {
+    if (sameFilePath(out, entry)) {
       safeIo.stderr('error: --out must not overwrite the entry file\n');
       return 1;
     }
-    if (tsconfigPath !== undefined && resolve(out) === resolve(tsconfigPath)) {
+    if (tsconfigPath !== undefined && sameFilePath(out, tsconfigPath)) {
       safeIo.stderr('error: --out must not overwrite the tsconfig file\n');
       return 1;
     }

@@ -139,6 +139,24 @@ describe('catalog CLI', () => {
     expect(tsconfig.captured.written.size).toBe(0);
   });
 
+  it.runIf(process.platform === 'win32')('rejects case-variant Windows --out aliases of entry and tsconfig', () => {
+    const entry = makeIo();
+    expect(runCatalogCli(['entry.ts', '--out', 'ENTRY.TS'], entry.io, '0.1.0')).toBe(1);
+    expect(entry.captured.stderrText).toContain('--out must not overwrite the entry file');
+    expect(entry.captured.written.size).toBe(0);
+
+    const tsconfig = makeIo();
+    expect(
+      runCatalogCli(
+        ['entry.ts', '--tsconfig', 'tsconfig.json', '--out', 'TSCONFIG.JSON'],
+        tsconfig.io,
+        '0.1.0',
+      ),
+    ).toBe(1);
+    expect(tsconfig.captured.stderrText).toContain('--out must not overwrite the tsconfig file');
+    expect(tsconfig.captured.written.size).toBe(0);
+  });
+
   it('accepts a UTF-8 BOM-prefixed manifest in --lint mode', () => {
     const { io, captured } = makeIo();
     captured.readable.set(
