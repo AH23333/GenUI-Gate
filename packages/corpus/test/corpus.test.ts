@@ -998,4 +998,17 @@ describe('corpus loader descriptor boundaries', () => {
     }
     expect(reads).toBe(0);
   });
+
+  it('rejects io.list paths that escape roots or are not canonical relative paths', () => {
+    const io = fakeIo(communityFiles(VALID_SPEC, '{"name":"agent-x demo","license":"MIT"}'));
+    for (const badPath of ['../outside.json', '/abs.json', 'a/../b.json', 'a//b.json', 'a/./b.json', 'a\\b.json', '']) {
+      const hostileIo: CorpusIo = {
+        ...io,
+        list: (dir) => (dir === FAKE_ROOTS.officialRoot ? [badPath] : []),
+      };
+      expect(() => loadCorpus(hostileIo, FAKE_ROOTS), JSON.stringify(badPath)).toThrow(
+        /canonical POSIX relative path/,
+      );
+    }
+  });
 });

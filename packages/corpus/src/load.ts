@@ -121,6 +121,16 @@ function snapshotPathList(raw: unknown, label: string): string[] {
     if (typeof value !== 'string') {
       throw new RangeError(`${label}[${index}] must be a string`);
     }
+    const segments = value.split('/');
+    if (
+      value.length === 0 ||
+      value.startsWith('/') ||
+      value.includes('\\') ||
+      value.includes('\0') ||
+      segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')
+    ) {
+      throw new RangeError(`${label}[${index}] must be a canonical POSIX relative path`);
+    }
     paths.push(value);
   }
   return paths;
