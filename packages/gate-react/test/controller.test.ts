@@ -675,11 +675,12 @@ describe('帧管线（takeOldest + stage 消费点，v2 §5.2）', () => {
       });
     };
 
-    for (const kind of ['primitive', 'undefined', 'accessor'] as const) {
+    for (const kind of ['primitive', 'undefined', 'accessor', 'non-plain'] as const) {
       let reads = 0;
       let bad: unknown;
       if (kind === 'primitive') bad = 'bad-frame';
       if (kind === 'undefined') bad = undefined;
+      if (kind === 'non-plain') bad = Object.assign(new Date(), { payload: frame(1, 'pass') });
       if (kind === 'accessor') {
         bad = {};
         Object.defineProperty(bad, 'payload', {

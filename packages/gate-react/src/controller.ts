@@ -128,6 +128,15 @@ function readQueuedPayload(frame: unknown): JsonValue {
     throw new RangeError('queued frame is not readable');
   }
   if (isArray) throw new RangeError('queued frame must be an object');
+  let frameProto: object | null;
+  try {
+    frameProto = Object.getPrototypeOf(frame);
+  } catch {
+    throw new RangeError('queued frame is not readable');
+  }
+  if (frameProto !== Object.prototype && frameProto !== null) {
+    throw new RangeError('queued frame must be a plain object');
+  }
   let descriptor: PropertyDescriptor | undefined;
   try {
     descriptor = Object.getOwnPropertyDescriptor(frame, 'payload');
