@@ -428,6 +428,28 @@ describe('IrView（IR′ → React 渲染）', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects array and class-instance catalogs as catalog-missing (KAN-670)', () => {
+    const node = n('np1', 'Label', { text: 'x' });
+    const arrayCatalog = Object.assign([], { Label: catalog['Label'] }) as unknown as ComponentCatalog;
+    class ClassCatalog {
+      readonly Label = catalog['Label'];
+    }
+    const classCatalog = new ClassCatalog() as unknown as ComponentCatalog;
+    for (const bad of [arrayCatalog, classCatalog]) {
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const { container } = render(<IrView node={node} catalog={bad} onSkip={onSkip} />);
+      expect(container.innerHTML).toBe('');
+      expect(onSkip).toHaveBeenCalledWith('catalog-missing', node);
+      cleanup();
+    }
+    const nullProto = Object.assign(Object.create(null) as Record<string, ComponentCatalog[string]>, {
+      Label: catalog['Label'],
+    });
+    render(<IrView node={node} catalog={nullProto} />);
+    expect(screen.getByTestId('label-np1').textContent).toBe('x');
+    cleanup();
+  });
+
   it('catalog 值不是组件（字符串/数字/null）→ catalog-missing 跳过，绝不渲染成宿主 DOM 标签', () => {
     const node = n('nf', 'Label', { text: 'x' });
     for (const value of ['div', 42, null, {}, true]) {

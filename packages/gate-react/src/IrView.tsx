@@ -85,7 +85,7 @@ function readCatalogComponent(
   catalog: unknown,
   type: string,
 ): ComponentType<CatalogComponentProps> | undefined {
-  if (typeof catalog !== 'object' || catalog === null) return undefined;
+  if (!isPlainObject(catalog)) return undefined;
   const read = readOwnData(catalog, type);
   if (!read.ok) return undefined;
   const value = read.value;
