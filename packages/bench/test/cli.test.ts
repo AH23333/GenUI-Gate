@@ -108,7 +108,7 @@ describe('genui-bench CLI', () => {
   });
 
   it('--dir rejects a following flag instead of using it as the directory', () => {
-    for (const argv of [['--dir', '--json'], ['--dir', '--help'], ['--dir', '-h'], ['--dir', '--list'], ['--dir', '']]) {
+    for (const argv of [['--dir', '--json'], ['--dir', '--help'], ['--dir', '-h'], ['--dir', '--list'], ['--dir', ''], ['--dir', '   '], ['--dir', '\t']]) {
       const { code, captured } = run(argv);
       expect(code, argv.join(' ')).toBe(1);
       expect(captured.err, argv.join(' ')).toContain('--dir requires a directory path');

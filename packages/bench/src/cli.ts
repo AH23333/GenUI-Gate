@@ -606,7 +606,7 @@ export function runBenchCli(
         return 1;
       }
       const value = safeArgv[i + 1];
-      if (value === undefined || value === '' || value.startsWith('-')) {
+      if (value === undefined || value.trim() === '' || value.startsWith('-')) {
         safeIo.stderr('genui-bench: --dir requires a directory path\n');
         return 1;
       }
