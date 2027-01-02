@@ -227,6 +227,15 @@ export function signVerdict(gateResult: GateResult, options: SignVerdictOptions)
     throw new RangeError('gateResult must be an object');
   }
   if (gateResultIsArray) throw new RangeError('gateResult must be an object');
+  let gateResultProto: object | null;
+  try {
+    gateResultProto = Object.getPrototypeOf(gateResult);
+  } catch {
+    throw new RangeError('gateResult must be an object');
+  }
+  if (gateResultProto !== Object.prototype && gateResultProto !== null) {
+    throw new RangeError('gateResult must be a plain object');
+  }
   const verdict = readOwnOption(gateResult, 'verdict', 'gateResult').value;
   if (!VERDICT_ACTIONS.includes(verdict as VerdictAction)) {
     throw new RangeError('gateResult.verdict must be pass, transform, requireApproval, or block');

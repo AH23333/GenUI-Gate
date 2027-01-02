@@ -497,6 +497,30 @@ describe('signing options descriptors', () => {
     expect(() => signLedgerAnchor('', 0, arrayAnchorOptions as never)).toThrow(RangeError);
   });
 
+  it('rejects non-plain gateResult records while accepting null-prototype records', () => {
+    const options = { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem };
+    const dateGate = Object.assign(new Date(0), { verdict: 'pass', ir: IR, trace: [] });
+    expect(() => signVerdict(dateGate as unknown as GateResult, options)).toThrow(
+      /gateResult must be a plain object/,
+    );
+    const inherited = Object.assign(Object.create({ inherited: true }), {
+      verdict: 'pass',
+      ir: IR,
+      trace: [],
+    });
+    expect(() => signVerdict(inherited as unknown as GateResult, options)).toThrow(
+      /gateResult must be a plain object/,
+    );
+    const nullProto = Object.assign(Object.create(null), {
+      verdict: 'pass',
+      ir: IR,
+      trace: [],
+    }) as unknown as GateResult;
+    const attestation = signVerdict(nullProto, options);
+    expect(attestation.verdict).toBe('pass');
+    expect(verifyAttestation(attestation, KEY.publicKeyPem).ok).toBe(true);
+  });
+
   it('rejects non-plain signing options instead of dropping inherited policyHash bindings', () => {
     const policyHash = 'a'.repeat(64);
     const inherited = Object.create({ policyHash }) as Record<string, unknown>;
