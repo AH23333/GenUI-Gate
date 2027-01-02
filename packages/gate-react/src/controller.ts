@@ -438,6 +438,153 @@ function validateIngestResult(raw: unknown): IngestResult {
   });
 }
 
+const CONTROLLER_STAGED_KEYS = [
+  'id',
+  'zone',
+  'seq',
+  'irPrime',
+  'irPrimeHash',
+  'verdict',
+  'trace',
+  'arbitration',
+  'confirmation',
+  'diff',
+] as const;
+const CONTROLLER_COMMITTED_KEYS = [
+  ...CONTROLLER_STAGED_KEYS,
+  'committedSeq',
+  'focusHint',
+  'inflightCount',
+] as const;
+const CONTROLLER_COMMIT_RESULT_KEYS = ['status', 'proposal', 'supersededId'] as const;
+const CONTROLLER_ABORT_RESULT_KEYS = ['status', 'abortedId'] as const;
+const CONTROLLER_REVERT_RESULT_KEYS = ['status', 'snapshot', 'revertedProposalId', 'cancelledInflight'] as const;
+
+function resultIsPlainObject(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object') return false;
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    return false;
+  }
+  if (isArray) return false;
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(raw);
+  } catch {
+    return false;
+  }
+  return proto === Object.prototype || proto === null;
+}
+
+function resultField(record: object, key: string, label: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(record, key);
+  } catch {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.${key} must be an own data property`);
+  }
+  return descriptor.value;
+}
+
+function assertResultKeys(record: object, allowed: readonly string[], label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`${label} keys must be readable`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || !allowed.includes(key)) {
+      throw new RangeError(`${label} has unknown key "${String(key)}"`);
+    }
+  }
+}
+
+function assertResultNullableId(value: unknown, key: string, label: string): void {
+  if (value !== null && (typeof value !== 'string' || value.trim() === '')) {
+    throw new RangeError(`${label}.${key} must be a non-empty string or null`);
+  }
+}
+
+function validateControllerCommitResult(raw: unknown): CommitResult {
+  const label = 'confirm result';
+  if (!resultIsPlainObject(raw)) throw new RangeError(`${label} must be a plain object`);
+  const record = raw as object;
+  assertResultKeys(record, CONTROLLER_COMMIT_RESULT_KEYS, label);
+  const status = resultField(record, 'status', label);
+  if (status !== 'committed' && status !== 'no-staged' && status !== 'confirmation-required') {
+    throw new RangeError(`${label}.status must be committed, no-staged, or confirmation-required`);
+  }
+  const proposal = resultField(record, 'proposal', label);
+  assertResultNullableId(resultField(record, 'supersededId', label), 'supersededId', label);
+  if (status === 'committed') {
+    if (!resultIsPlainObject(proposal)) {
+      throw new RangeError(`${label}.proposal must be a plain object when status is committed`);
+    }
+    resultField(proposal as object, 'irPrime', `${label}.proposal`);
+    assertResultKeys(proposal as object, CONTROLLER_COMMITTED_KEYS, `${label}.proposal`);
+  } else if (proposal !== null) {
+    throw new RangeError(`${label}.proposal must be null unless status is committed`);
+  }
+  return raw as CommitResult;
+}
+
+function validateControllerAbortResult(raw: unknown): AbortResult {
+  const label = 'abortPreview result';
+  if (!resultIsPlainObject(raw)) throw new RangeError(`${label} must be a plain object`);
+  const record = raw as object;
+  assertResultKeys(record, CONTROLLER_ABORT_RESULT_KEYS, label);
+  const status = resultField(record, 'status', label);
+  if (status !== 'aborted' && status !== 'no-staged') {
+    throw new RangeError(`${label}.status must be aborted or no-staged`);
+  }
+  const abortedId = resultField(record, 'abortedId', label);
+  assertResultNullableId(abortedId, 'abortedId', label);
+  if (status === 'aborted' && abortedId === null) {
+    throw new RangeError(`${label}.abortedId must be a non-empty string when status is aborted`);
+  }
+  if (status === 'no-staged' && abortedId !== null) {
+    throw new RangeError(`${label}.abortedId must be null when status is no-staged`);
+  }
+  return raw as AbortResult;
+}
+
+function validateControllerRevertResult(raw: unknown): RevertResult {
+  const label = 'revert result';
+  if (!resultIsPlainObject(raw)) throw new RangeError(`${label} must be a plain object`);
+  const record = raw as object;
+  assertResultKeys(record, CONTROLLER_REVERT_RESULT_KEYS, label);
+  const status = resultField(record, 'status', label);
+  if (status !== 'reverted' && status !== 'no-snapshot' && status !== 'snapshot-corrupted') {
+    throw new RangeError(`${label}.status must be reverted, no-snapshot, or snapshot-corrupted`);
+  }
+  const snapshot = resultField(record, 'snapshot', label);
+  const revertedProposalId = resultField(record, 'revertedProposalId', label);
+  const cancelledInflight = resultField(record, 'cancelledInflight', label);
+  assertResultNullableId(revertedProposalId, 'revertedProposalId', label);
+  if (typeof cancelledInflight !== 'number' || !Number.isSafeInteger(cancelledInflight) || cancelledInflight < 0) {
+    throw new RangeError(`${label}.cancelledInflight must be a non-negative safe integer`);
+  }
+  if (status === 'reverted') {
+    if (!resultIsPlainObject(snapshot)) {
+      throw new RangeError(`${label}.snapshot must be a plain object when status is reverted`);
+    }
+    resultField(snapshot as object, 'irPrime', `${label}.snapshot`);
+    assertResultKeys(snapshot as object, CONTROLLER_COMMITTED_KEYS, `${label}.snapshot`);
+    if (revertedProposalId === null) {
+      throw new RangeError(`${label}.revertedProposalId must be a non-empty string when status is reverted`);
+    }
+  } else if (snapshot !== null || revertedProposalId !== null) {
+    throw new RangeError(`${label}.snapshot and revertedProposalId must be null unless status is reverted`);
+  }
+  return raw as RevertResult;
+}
+
 function snapshotQueue(queue: PendingFrameQueue): QueueOps {
   if (queue === null || typeof queue !== 'object') {
     throw new TypeError('queue must be a PendingFrameQueue');
@@ -631,16 +778,18 @@ export class GateSurfaceController implements SurfaceController {
 
   /** 人工确认（Apply）：commit(confirmed: true) → 指标记 userConfirmed */
   confirm(): CommitResult {
-    return this.runWithRefresh(() => this.session.commit(this.zone, { confirmed: true }));
+    return this.runWithRefresh(() => validateControllerCommitResult(this.session.commit(this.zone, { confirmed: true })));
   }
 
   /** 人工拒绝（Discard） */
   abortPreview(): AbortResult {
-    return this.runWithRefresh(() => this.session.abort(this.zone));
+    return this.runWithRefresh(() => validateControllerAbortResult(this.session.abort(this.zone)));
   }
 
   revert(steps = 1): RevertResult {
-    return this.runWithRefresh(() => this.session.revert(this.zone, steps));
+    return this.runWithRefresh(() =>
+      validateControllerRevertResult(this.session.revert(this.zone, steps)),
+    );
   }
 
   lock(): void {
@@ -753,7 +902,7 @@ export class GateSurfaceController implements SurfaceController {
     if (this.autoCommit && !needsConfirm) {
       // 低风险自动应用（v2 §5.2）：不带 confirmed → 指标记 autoApplied
       try {
-        this.session.commit(this.zone);
+        validateControllerCommitResult(this.session.commit(this.zone));
       } catch (error) {
         // 单帧隔离同样覆盖 autoCommit：session 的 onEvent 观察者抛错不能
         // 中断 processQueue 丢下后续帧；state 已在 session 内落定，refresh 仍会反映。

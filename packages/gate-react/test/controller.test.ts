@@ -557,6 +557,59 @@ describe('constructor', () => {
     expect(controller.ingestFrame(frame(1, 'pass'))).toEqual(good);
   });
 
+  it('rejects malformed commit/abort/revert results instead of returning forged statuses (KAN-665)', () => {
+    const malformed = {
+      commit: { status: 'committed', proposal: null, supersededId: null },
+      abort: { status: 'aborted', abortedId: '   ' },
+      revert: { status: 'reverted', snapshot: null, revertedProposalId: null, cancelledInflight: -1 },
+    };
+    const session = {
+      stage: () => ({ status: 'denied-blocked' }),
+      commit: () => malformed.commit,
+      abort: () => malformed.abort,
+      revert: () => malformed.revert,
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    } as unknown as ProposalSession;
+    const controller = new GateSurfaceController({ zone: 'main', session, evaluate: specEvaluate });
+    expect(() => controller.confirm()).toThrow(RangeError);
+    expect(() => controller.abortPreview()).toThrow(RangeError);
+    expect(() => controller.revert(1)).toThrow(RangeError);
+
+    const accessorResult = { status: 'aborted', abortedId: 'p1' };
+    Object.defineProperty(accessorResult, 'status', { enumerable: true, get: () => 'aborted' });
+    const hostileSession = {
+      ...session,
+      abort: () => accessorResult,
+    } as unknown as ProposalSession;
+    const hostile = new GateSurfaceController({ zone: 'main', session: hostileSession, evaluate: specEvaluate });
+    expect(() => hostile.abortPreview()).toThrow(RangeError);
+
+    let autoCommitCalls = 0;
+    const autoSession = {
+      ...session,
+      stage: () => ({ status: 'staged', proposal: { verdict: 'pass', irPrime: node('n2') } }),
+      commit: () => {
+        autoCommitCalls += 1;
+        return { status: 'committed', proposal: null, supersededId: null };
+      },
+    } as unknown as ProposalSession;
+    const auto = new GateSurfaceController({
+      zone: 'main',
+      session: autoSession,
+      evaluate: specEvaluate,
+      autoCommit: true,
+    });
+    auto.ingestFrame(frame(1, 'pass'));
+    expect(auto.processQueue()).toBe(1);
+    expect(autoCommitCalls).toBe(1);
+    expect(auto.getSnapshot().denied?.reason).toBe('gate-error');
+    expect(auto.getSnapshot().denied?.message).toContain('confirm result');
+  });
+
   it('初始快照字段 + 引用稳定', () => {
     const { controller } = wired();
     const state = controller.getSnapshot();
