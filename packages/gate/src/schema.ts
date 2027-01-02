@@ -420,7 +420,7 @@ function canonicalEqual(a: JsonValue, b: JsonValue): boolean {
 }
 
 function readSchemaKeyword(schema: unknown, key: string): { present: boolean; value: unknown } {
-  if (typeof schema !== 'object' || schema === null || isArrayValue(schema)) {
+  if (!isPlainObject(schema)) {
     throw new Error('schema must be an object');
   }
   const read = readOwnDataField(schema, key);
