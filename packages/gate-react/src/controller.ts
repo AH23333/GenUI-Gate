@@ -186,6 +186,39 @@ function readOwnOption(options: object, key: string, listedKeys?: ReadonlySet<st
   return readListedData(options, key, 'options', listedKeys);
 }
 
+function snapshotSessionRecord(value: unknown, label: string): unknown {
+  if (value === null) return null;
+  if (typeof value !== 'object') {
+    throw new RangeError(`${label} must be a plain proposal object or null`);
+  }
+  let isArray: boolean;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (isArray) throw new RangeError(`${label} must be a plain proposal object or null`);
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`${label} must be a plain proposal object or null`);
+  }
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(value, 'irPrime');
+  } catch {
+    throw new RangeError(`${label}.irPrime is not readable`);
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    throw new RangeError(`${label}.irPrime must be an own data property`);
+  }
+  return value;
+}
+
 const ARBITRATION_KEYS = ['userPreference', 'platformPolicy', 'agentRequest'] as const;
 
 function snapshotArbitration(value: unknown): ArbitrationRequest | undefined {
@@ -624,12 +657,16 @@ export class GateSurfaceController implements SurfaceController {
   }
 
   private computeState(): SurfaceState {
+    const locked = this.session.isZoneLocked(this.zone);
+    if (typeof locked !== 'boolean') {
+      throw new RangeError('session.isZoneLocked must return a boolean');
+    }
     return Object.freeze({
       zone: this.zone,
-      applied: this.session.getApplied(this.zone),
-      staged: this.session.getStaged(this.zone),
+      applied: snapshotSessionRecord(this.session.getApplied(this.zone), 'session.getApplied') as CommittedProposal | null,
+      staged: snapshotSessionRecord(this.session.getStaged(this.zone), 'session.getStaged') as StagedProposal | null,
       denied: this.denied,
-      locked: this.session.isZoneLocked(this.zone),
+      locked,
       queueFrames: this.queue.frameCount(),
       resyncRequired: this.queue.resyncRequired(),
     });

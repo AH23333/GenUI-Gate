@@ -950,6 +950,37 @@ describe('人工确认 / 拒绝 / 回滚', () => {
     expect(controller.getSnapshot().applied?.irPrime.id).toBe('n1');
   });
 
+  it('rejects malformed session snapshot results instead of exposing them in SurfaceState (KAN-660)', () => {
+    const base = {
+      stage: () => ({ status: 'denied-blocked' }),
+      commit: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abort: () => ({ status: 'no-staged', abortedId: null }),
+      revert: () => ({ status: 'no-snapshot', snapshot: null, revertedProposalId: null, cancelledInflight: 0 }),
+      lockZone: () => undefined,
+      unlockZone: () => undefined,
+      getApplied: () => null,
+      getStaged: () => null,
+      isZoneLocked: () => false,
+    };
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['getApplied array', { getApplied: () => [] }],
+      ['getStaged primitive', { getStaged: () => 'staged' }],
+      ['isZoneLocked string', { isZoneLocked: () => 'yes' }],
+      ['getApplied missing irPrime', { getApplied: () => ({ id: 'p1' }) }],
+    ];
+    for (const [label, overrides] of cases) {
+      expect(
+        () =>
+          new GateSurfaceController({
+            zone: 'main',
+            session: { ...base, ...overrides } as unknown as ProposalSession,
+            evaluate: specEvaluate,
+          }),
+        label,
+      ).toThrow(RangeError);
+    }
+  });
+
   it('abortPreview() → 回到无 staged', () => {
     const { controller } = wired();
     controller.ingestFrame(frame(1, 'pass'));
