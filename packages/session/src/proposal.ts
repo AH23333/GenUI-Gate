@@ -276,6 +276,61 @@ function snapshotTraceJson(
   }
 }
 
+/**
+ * canonicalize()/specHash() ignore hidden non-enumerable object fields, while
+ * gate, policy and diffTrees inspect them. Rejecting hidden fields before
+ * staging keeps irPrimeHash bound to every field the other stages can observe.
+ */
+function assertNoHiddenIrOwnFields(
+  value: unknown,
+  label: string,
+  depth = 0,
+  active = new Set<object>(),
+): void {
+  if (value === null || typeof value !== 'object') return;
+  if (depth > 256) throw new RangeError(`${label} nesting exceeds limit`);
+  let isArray = false;
+  try {
+    isArray = Array.isArray(value);
+  } catch {
+    throw new RangeError(`${label} is not readable`);
+  }
+  if (active.has(value)) throw new RangeError(`${label} must not contain cycles`);
+  active.add(value);
+  try {
+    let ownKeys: (string | symbol)[];
+    try {
+      ownKeys = Reflect.ownKeys(value);
+    } catch {
+      throw new RangeError(`${label} is not readable`);
+    }
+    for (const key of ownKeys) {
+      if (isArray && key === 'length') continue;
+      if (typeof key !== 'string') {
+        throw new RangeError(`${label} must not carry symbol keys`);
+      }
+      let descriptor: PropertyDescriptor | undefined;
+      try {
+        descriptor = Object.getOwnPropertyDescriptor(value, key);
+      } catch {
+        throw new RangeError(`${label}.${key} is not readable`);
+      }
+      if (descriptor === undefined) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+      if (!descriptor.enumerable) {
+        throw new RangeError(`${label}.${key} must not be non-enumerable`);
+      }
+      if (!('value' in descriptor)) {
+        throw new RangeError(`${label}.${key} must be an own data property`);
+      }
+      assertNoHiddenIrOwnFields(descriptor.value, `${label}.${key}`, depth + 1, active);
+    }
+  } finally {
+    active.delete(value);
+  }
+}
+
 function freezeTraceJson<T extends JsonValue>(value: T): T {
   if (value !== null && typeof value === 'object') {
     const record = value as unknown as Record<string, JsonValue>;
@@ -647,6 +702,7 @@ export class ProposalSession {
     // 否则非法 gateResult（非 JSON IR / 畸形 IR 形状）抛错时已经发出 staged-aborted
     // 且旧 staged 仍在，状态机与事件流/取证账本不一致。
     const baseline = existingState === undefined ? null : (this.currentApplied(existingState)?.irPrime ?? null);
+    assertNoHiddenIrOwnFields(irPrime, 'gateResult.ir');
     const irPrimeHash = specHash(irPrime);
     const diff = diffTrees(baseline, irPrime);
     const trace = Object.freeze(

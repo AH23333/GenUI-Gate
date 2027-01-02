@@ -870,6 +870,27 @@ describe('stage (v2 §9.1/§9.2)', () => {
     expect(events).toEqual([]);
   });
 
+  it('rejects hidden non-enumerable IR fields that specHash would omit from irPrimeHash', () => {
+    const props: Record<string, unknown> = { v: 1 };
+    Object.defineProperty(props, 'secret', { value: 'hidden', enumerable: false, configurable: true });
+    const hiddenPropNode = { ...T1, props } as unknown as IRNode;
+    const { session, events } = newSession();
+    expect(() => session.stage('z', mkGate(hiddenPropNode, 'pass'), { agentRequest: 'auto' })).toThrow(
+      /gateResult\.ir\.props\.secret must not be non-enumerable/,
+    );
+    expect(session.getStaged('z')).toBeNull();
+    expect(events).toEqual([]);
+
+    const slots: Record<string, unknown> = { default: [node('hidden-child', 'Text', { c: 'h' })] };
+    Object.defineProperty(slots, 'hiddenSlot', { value: [], enumerable: false, configurable: true });
+    const hiddenSlotNode = { ...T1, slots } as unknown as IRNode;
+    const { session: slotSession } = newSession();
+    expect(() => slotSession.stage('z', mkGate(hiddenSlotNode, 'pass'), { agentRequest: 'auto' })).toThrow(
+      /gateResult\.ir\.slots\.hiddenSlot must not be non-enumerable/,
+    );
+    expect(session.stage('z', mkGate(T1, 'pass'), { agentRequest: 'auto' }).status).toBe('staged');
+  });
+
   it('rejects non-plain gate results, trace entries, and trace JSON objects instead of coercing to empty', () => {
     const baseEntry = {
       ruleId: 'r',
