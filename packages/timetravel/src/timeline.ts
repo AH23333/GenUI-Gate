@@ -407,7 +407,11 @@ function snapshotTimelineJson(value: unknown, depth: number, active: Set<object>
 /** A canonical, JSON-parsed value is only a usable timeline tree when it has IRNode shape. */
 function isIrNodeTree(value: unknown): value is IRNode {
   if (!isPlainJsonRecord(value)) return false;
-  if (typeof value['id'] !== 'string' || typeof value['type'] !== 'string') return false;
+  const id = value['id'];
+  const type = value['type'];
+  if (typeof id !== 'string' || typeof type !== 'string') return false;
+  if (id.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(id)) return false;
+  if (type.trim() === '') return false;
   if (!isPlainJsonRecord(value['props']) || !isPlainJsonRecord(value['slots'])) return false;
   for (const slotName of Object.keys(value['slots'])) {
     const children = value['slots'][slotName];

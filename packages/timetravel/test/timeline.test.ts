@@ -426,6 +426,12 @@ describe('buildTimeline', () => {
       { id: 'x', type: 'Column', props: 'not-object', slots: {} },
       { id: 'x', type: 'Column', props: {}, slots: { default: 'not-array' } },
       { id: 'x', type: 'Column', props: {}, slots: { default: [{ id: 'child', type: 1, props: {}, slots: {} }] } },
+      { id: '   ', type: 'Column', props: {}, slots: {} },
+      { id: '\u00a0', type: 'Column', props: {}, slots: {} },
+      { id: 'x', type: '   ', props: {}, slots: {} },
+      { id: 'x', type: '\t\n', props: {}, slots: {} },
+      { id: 'x', type: '\u2003', props: {}, slots: {} },
+      { id: 'x', type: 'Column', props: {}, slots: { default: [{ id: '\u2003', type: 'Text', props: {}, slots: {} }] } },
     ];
     for (const forged of forgedTrees) {
       const snapshot = {
@@ -438,6 +444,12 @@ describe('buildTimeline', () => {
       expect(timeline.entries[0]!.integrity).toBe('tampered');
       expect(timeline.entries[0]!.diffCounts).toEqual(zeros);
     }
+    const controlIdTree = { id: '\r', type: 'Column', props: {}, slots: {} };
+    const controlIdTimeline = buildTimeline([
+      { ...base, irPrime: controlIdTree, irPrimeHash: specHash(controlIdTree) } as CommittedProposal,
+    ]);
+    expect(controlIdTimeline.tampered).toBe(false);
+    expect(controlIdTimeline.entries[0]!.integrity).toBe('verified');
   });
 
   it('防投毒：null 快照、非数组 trace 与非对象 trace 条目也不抛', () => {
