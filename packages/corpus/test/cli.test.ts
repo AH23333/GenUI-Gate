@@ -714,6 +714,37 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(t.out).toEqual([]);
   });
 
+  it('rejects blank roots and paths fields before handling even --help or --version', () => {
+    for (const field of ['officialRoot', 'communityRoot', 'officialDisplay', 'communityDisplay'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+        expect(() =>
+          runCorpusCli(
+            { ...makeIo().io, stdout() {} } as CliIo,
+            { ...ROOTS, [field]: blank },
+            PATHS,
+            VERSION,
+            ['--help'],
+          ),
+          `${field}=${JSON.stringify(blank)}`,
+        ).toThrow(`corpus: roots.${field} must be a non-empty string`);
+      }
+    }
+    for (const field of ['manifestPath', 'distDir'] as const) {
+      for (const blank of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+        expect(() =>
+          runCorpusCli(
+            { ...makeIo().io, stdout() {} } as CliIo,
+            ROOTS,
+            { ...PATHS, [field]: blank },
+            VERSION,
+            ['--version'],
+          ),
+          `${field}=${JSON.stringify(blank)}`,
+        ).toThrow(`corpus: paths.${field} must be a non-empty string`);
+      }
+    }
+  });
+
   it('reads io, roots, paths, args, and version via own descriptors without running getters', () => {
     let reads = 0;
     const base = makeIo();
@@ -784,8 +815,7 @@ describe('corpus CLI descriptor boundaries', () => {
     expect(reads).toBe(0);
 
     const out: string[] = [];
-    const boundIo: CliIo & { sink?: string[] } = {
-      read() {
+    const boundIo: CliIo & { sink?: string[] } = {      read() {
         throw new Error('unused');
       },
       list() {

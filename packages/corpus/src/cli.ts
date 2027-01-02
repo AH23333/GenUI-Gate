@@ -259,6 +259,9 @@ function readOwnStringField(target: unknown, key: string, label: string): string
   if (descriptor === undefined || !('value' in descriptor) || typeof descriptor.value !== 'string') {
     throw new RangeError(`${label}.${key} must be an own data string`);
   }
+  if (descriptor.value.trim() === '') {
+    throw new RangeError(`${label}.${key} must be a non-empty string`);
+  }
   return descriptor.value;
 }
 
