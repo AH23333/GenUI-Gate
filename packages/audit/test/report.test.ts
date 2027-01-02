@@ -768,3 +768,12 @@ describe('KAN-494 report adapter issue code uniqueness', () => {
     expect(() => renderJson(r)).toThrow(/duplicate code/);
   });
 });
+
+describe('KAN-497 report ruleHits ruleId uniqueness', () => {
+  it('rejects duplicate ruleHits for the same ruleId', () => {
+    const r = passingReport();
+    const hit = { ruleId: 'dup', severity: 'warn' as const, action: 'pass' as const, count: 1, samples: [] };
+    r.surfaces[0]!.ruleHits = [hit, { ...hit }];
+    expect(() => renderJson(r)).toThrow(/duplicate ruleId/);
+  });
+});

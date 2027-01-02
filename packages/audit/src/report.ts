@@ -384,6 +384,13 @@ function snapshotSurface(value: unknown, label: string): SurfaceAudit {
   const ruleHits = arrayField(value, 'ruleHits', label).map((hit, index) =>
     snapshotRuleHit(hit, `${label}.ruleHits[${index}]`),
   );
+  const seenRuleIds = new Set<string>();
+  for (const hit of ruleHits) {
+    if (seenRuleIds.has(hit.ruleId)) {
+      throw new RangeError(`${label}.ruleHits contains duplicate ruleId "${hit.ruleId}"`);
+    }
+    seenRuleIds.add(hit.ruleId);
+  }
   const verdictRank = ACTION_RANK.get(verdict);
   if (verdictRank !== undefined) {
     const stronger = ruleHits.find((hit) => {
