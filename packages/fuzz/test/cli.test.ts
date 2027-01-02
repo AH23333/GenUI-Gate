@@ -39,4 +39,14 @@ describe('fuzz CLI terminal sanitization (PIT-008)', () => {
     expect(firstLine).toBe('fuzzing 9 target(s) | seed s[31mX | 0 iterations / 30s budget per target');
     expect(result.stdout).not.toContain('\u001b');
   });
+
+  it('rejects empty and whitespace-only option values as missing', () => {
+    for (const flag of ['--target', '--iterations', '--seconds', '--seed']) {
+      for (const value of ['', '   ', '\t\n']) {
+        const result = runFuzz([flag, value, '--no-artifacts']);
+        expect(result.status).toBe(1);
+        expect(result.stderr.startsWith(`missing value for ${flag}\n`)).toBe(true);
+      }
+    }
+  });
 });

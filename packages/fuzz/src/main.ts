@@ -54,7 +54,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
       options.noArtifacts = true;
     } else if (arg === '--target' || arg === '--iterations' || arg === '--seconds' || arg === '--seed') {
       const value = argv[++i];
-      if (value === undefined || value.startsWith('--')) {
+      if (value === undefined || value.startsWith('--') || value.trim() === '') {
         process.stderr.write(`missing value for ${arg}\n${USAGE}`);
         process.exit(1);
       }
