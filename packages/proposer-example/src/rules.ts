@@ -30,7 +30,7 @@ function requireSnapshotParams(raw: JsonObject): JsonObject {
 
 function requireString(params: JsonObject, key: string): string {
   const value = params[key];
-  if (typeof value !== 'string' || value === '') {
+  if (typeof value !== 'string' || value.trim() === '') {
     throw new RangeError(`param "${key}" must be a non-empty string`);
   }
   return value;
@@ -218,7 +218,10 @@ function blockedDeepChain(surfaceId: string): ProposerRule {
  * 全部确定性：同 surfaceId + 同 params 恒得同一帧。
  */
 export function createDemoRules(surfaceId: string = DEMO_SURFACE_ID): ProposerRule[] {
-  if (typeof surfaceId !== 'string' || surfaceId === '') {
+  if (
+    typeof surfaceId !== 'string' ||
+    (surfaceId.trim() === '' && !/[\x00-\x1f\x7f-\x9f]/.test(surfaceId))
+  ) {
     throw new RangeError('surfaceId must be a non-empty string');
   }
   return [

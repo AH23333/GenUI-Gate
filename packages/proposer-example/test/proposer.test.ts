@@ -517,6 +517,9 @@ describe('demo 规则目录', () => {
 
   it('createDemoRules 空 surfaceId 抛 RangeError', () => {
     expect(() => createDemoRules('')).toThrow(RangeError);
+    for (const blank of ['   ', '\u00a0', '\u2003']) {
+      expect(() => createDemoRules(blank)).toThrow(RangeError);
+    }
   });
 
   it('create-restaurant-list：root[title, cards, footer] + dataModel.restaurants', () => {
@@ -540,6 +543,9 @@ describe('demo 规则目录', () => {
       { ruleId: 'create-restaurant-list', params: { restaurants: [{ name: 'A' }] } },
       { ruleId: 'create-restaurant-list', params: { restaurants: [{ name: 'A', cuisine: 'B' }] } },
       { ruleId: 'create-restaurant-list', params: { restaurants: [{ name: 'A', cuisine: 'B', rating: '' }] } },
+      { ruleId: 'create-restaurant-list', params: { restaurants: [{ name: '   ', cuisine: 'B', rating: '4.0' }] } },
+      { ruleId: 'create-restaurant-list', params: { restaurants: [{ name: 'A', cuisine: '\u00a0', rating: '4.0' }] } },
+      { ruleId: 'create-restaurant-list', params: { restaurants: [{ name: 'A', cuisine: 'B', rating: '\u2003' }] } },
     ];
     for (const goal of bad) {
       expect(() => proposer.propose(goal), JSON.stringify(goal.params)).toThrow(RangeError);
@@ -561,6 +567,12 @@ describe('demo 规则目录', () => {
     expect(components.find((entry) => entry['id'] === 'filter_chip')!['text']).toBe('Open now');
     expect(() => proposer.propose({ ruleId: 'add-filter-chip', params: {} })).toThrow(RangeError);
     expect(() => proposer.propose({ ruleId: 'add-filter-chip', params: { label: '' } })).toThrow(RangeError);
+    for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() => proposer.propose({ ruleId: 'add-filter-chip', params: { label: blank } })).toThrow(RangeError);
+      expect(() =>
+        proposer.propose({ ruleId: 'set-sort-order', params: { field: blank } }),
+      ).toThrow(RangeError);
+    }
   });
 
   it('show-restaurant-details：footer 挂载 details 卡；字段校验', () => {
@@ -573,6 +585,13 @@ describe('demo 规则目录', () => {
       const params: Record<string, string> = { name: 'A', rating: '4.0', distance: '1 mi', deliveryTime: '10 min' };
       delete params[key];
       expect(() => proposer.propose({ ruleId: 'show-restaurant-details', params })).toThrow(RangeError);
+    }
+    for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      for (const key of ['name', 'rating', 'distance', 'deliveryTime']) {
+        const params: Record<string, string> = { name: 'A', rating: '4.0', distance: '1 mi', deliveryTime: '10 min' };
+        params[key] = blank;
+        expect(() => proposer.propose({ ruleId: 'show-restaurant-details', params })).toThrow(RangeError);
+      }
     }
   });
 
