@@ -702,4 +702,19 @@ describe('checkBudget sparse slot children guard', () => {
       }
     }
   });
+
+  it('rejects non-plain budget records (KAN-532)', () => {
+    const ir = node('root', {});
+    const dateBudgets = Object.assign(new Date(), { ...DEFAULT_BUDGETS });
+    class CustomBudgets {
+      maxTextLength = DEFAULT_BUDGETS.maxTextLength;
+      maxListLength = DEFAULT_BUDGETS.maxListLength;
+    }
+    for (const budgets of [dateBudgets, new CustomBudgets()]) {
+      expect(() => checkBudget(ir, budgets as never)).toThrow(/budgets must be a plain object/);
+      expect(() => createBudgetPropVisitor(budgets as never, [])).toThrow(/budgets must be a plain object/);
+    }
+    const nullProto = Object.assign(Object.create(null), DEFAULT_BUDGETS);
+    expect(checkBudget(ir, nullProto as never)).toEqual([]);
+  });
 });

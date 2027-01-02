@@ -250,6 +250,15 @@ export function snapshotLimits(limits: Limits): Limits {
     throw new RangeError('limits must be an object');
   }
   if (isArray) throw new RangeError('limits must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(limits);
+  } catch {
+    throw new RangeError('limits must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('limits must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(limits);

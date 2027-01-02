@@ -260,6 +260,15 @@ function snapshotBudgets(budgets: Budgets): Budgets {
     throw new RangeError('budgets must be an object');
   }
   if (isArray) throw new RangeError('budgets must be an object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(budgets);
+  } catch {
+    throw new RangeError('budgets must be an object');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('budgets must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(budgets);

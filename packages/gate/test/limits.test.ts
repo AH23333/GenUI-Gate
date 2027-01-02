@@ -660,4 +660,20 @@ describe('checkLimits sparse prop array guard', () => {
       }
     }
   });
+
+  it('rejects non-plain limits records (KAN-532)', () => {
+    const ir = leaf('root');
+    const dateLimits = Object.assign(new Date(), { ...DEFAULT_LIMITS });
+    class CustomLimits {
+      maxDepth = DEFAULT_LIMITS.maxDepth;
+      maxNodes = DEFAULT_LIMITS.maxNodes;
+      maxChildrenPerNode = DEFAULT_LIMITS.maxChildrenPerNode;
+      maxPropBytes = DEFAULT_LIMITS.maxPropBytes;
+    }
+    for (const limits of [dateLimits, new CustomLimits()]) {
+      expect(() => checkLimits(ir, limits as never)).toThrow(/limits must be a plain object/);
+    }
+    const nullProto = Object.assign(Object.create(null), DEFAULT_LIMITS);
+    expect(checkLimits(ir, nullProto as never)).toEqual([]);
+  });
 });
