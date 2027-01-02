@@ -343,6 +343,101 @@ function bindQueueMember(member: MethodLookup, queue: object, label: string): (.
   return member.fn.bind(queue) as (...args: unknown[]) => unknown;
 }
 
+const INGEST_RESULT_KEYS = ['status', 'frameBytes', 'queueFrames', 'queueBytes', 'dropped', 'resync'] as const;
+const INGEST_STATUSES = ['queued', 'dropped-invalid', 'dropped-oversized', 'overflow'] as const;
+
+function validateIngestResult(raw: unknown): IngestResult {
+  if (raw === null || typeof raw !== 'object') {
+    throw new RangeError('queue.ingest result must be a plain object');
+  }
+  let isArray = false;
+  try {
+    isArray = Array.isArray(raw);
+  } catch {
+    throw new RangeError('queue.ingest result is not readable');
+  }
+  if (isArray) throw new RangeError('queue.ingest result must be a plain object');
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(raw);
+  } catch {
+    throw new RangeError('queue.ingest result is not readable');
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError('queue.ingest result must be a plain object');
+  }
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(raw);
+  } catch {
+    throw new RangeError('queue.ingest result keys are not readable');
+  }
+  for (const key of keys) {
+    if (typeof key !== 'symbol' && !(INGEST_RESULT_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`queue.ingest result has unknown key "${key}"`);
+    }
+    if (typeof key === 'symbol') throw new RangeError('queue.ingest result must not contain symbol keys');
+  }
+  const read = (key: (typeof INGEST_RESULT_KEYS)[number]): unknown => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(raw as object, key);
+    } catch {
+      throw new RangeError(`queue.ingest result.${key} is not readable`);
+    }
+    if (descriptor === undefined || !('value' in descriptor)) {
+      throw new RangeError(`queue.ingest result.${key} must be an own data property`);
+    }
+    return descriptor.value;
+  };
+  const status = read('status');
+  if (typeof status !== 'string' || !(INGEST_STATUSES as readonly string[]).includes(status)) {
+    throw new RangeError('queue.ingest result.status must be queued, dropped-invalid, dropped-oversized, or overflow');
+  }
+  const frameBytes = read('frameBytes');
+  const queueFrames = read('queueFrames');
+  const queueBytes = read('queueBytes');
+  const dropped = read('dropped');
+  const resync = read('resync');
+  for (const [name, value] of [
+    ['frameBytes', frameBytes],
+    ['queueFrames', queueFrames],
+    ['queueBytes', queueBytes],
+    ['dropped', dropped],
+  ] as const) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`queue.ingest result.${name} must be a non-negative safe integer`);
+    }
+  }
+  if (typeof resync !== 'boolean') {
+    throw new RangeError('queue.ingest result.resync must be a boolean');
+  }
+  const statusValue = status as (typeof INGEST_STATUSES)[number];
+  if (statusValue === 'queued') {
+    if (frameBytes === 0 || resync || dropped !== 0) {
+      throw new RangeError('queue.ingest result queued frame must be non-empty without drops or resync');
+    }
+  } else if (statusValue === 'dropped-invalid') {
+    if (frameBytes !== 0 || resync || dropped !== 0) {
+      throw new RangeError('queue.ingest result dropped-invalid must have zero bytes and no drops or resync');
+    }
+  } else if (statusValue === 'dropped-oversized') {
+    if (frameBytes === 0 || resync || dropped !== 0) {
+      throw new RangeError('queue.ingest result dropped-oversized must have positive bytes and no drops or resync');
+    }
+  } else if (!resync || dropped === 0 || frameBytes === 0) {
+    throw new RangeError('queue.ingest result overflow must report dropped frames and resync');
+  }
+  return Object.freeze({
+    status: statusValue,
+    frameBytes: frameBytes as number,
+    queueFrames: queueFrames as number,
+    queueBytes: queueBytes as number,
+    dropped: dropped as number,
+    resync,
+  });
+}
+
 function snapshotQueue(queue: PendingFrameQueue): QueueOps {
   if (queue === null || typeof queue !== 'object') {
     throw new TypeError('queue must be a PendingFrameQueue');
@@ -353,7 +448,7 @@ function snapshotQueue(queue: PendingFrameQueue): QueueOps {
   const frameCount = bindQueueMember(readQueueMetric(queue, 'frameCount'), queue, 'frameCount');
   const resyncRequired = bindQueueMember(readQueueMetric(queue, 'resyncRequired'), queue, 'resyncRequired');
   return {
-    ingest: (payload) => ingest(payload) as ReturnType<PendingFrameQueue['ingest']>,
+    ingest: (payload) => validateIngestResult(ingest(payload)),
     takeOldest: () => takeOldest() as ReturnType<PendingFrameQueue['takeOldest']>,
     clear: () => {
       clear();

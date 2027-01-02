@@ -498,6 +498,65 @@ describe('constructor', () => {
     }
   });
 
+  it('rejects malformed queue.ingest results instead of returning them to callers (KAN-664)', () => {
+    const session = new ProposalSession();
+    const makeQueue = (ingestResult: unknown): PendingFrameQueue => {
+      const proto = Object.create(PendingFrameQueue.prototype);
+      Object.defineProperty(proto, 'frameCount', { get: () => 0 });
+      Object.defineProperty(proto, 'resyncRequired', { get: () => false });
+      const queue = Object.create(proto) as PendingFrameQueue;
+      Object.assign(queue, {
+        ingest: () => ingestResult,
+        takeOldest: () => null,
+        clear: () => undefined,
+      });
+      return queue;
+    };
+    const base = {
+      status: 'queued',
+      frameBytes: 4,
+      queueFrames: 1,
+      queueBytes: 4,
+      dropped: 0,
+      resync: false,
+    };
+    for (const malformed of [
+      null,
+      [],
+      new Date(),
+      { ...base, status: 'bogus' },
+      { ...base, frameBytes: -1 },
+      { ...base, queueFrames: 1.5 },
+      { ...base, queueBytes: Number.NaN },
+      { ...base, dropped: -1 },
+      { ...base, resync: 'no' },
+      { ...base, extra: true },
+      { ...base, status: 'overflow', resync: false },
+      { ...base, status: 'dropped-invalid', frameBytes: 9 },
+      (() => {
+        const accessor = { ...base };
+        Object.defineProperty(accessor, 'frameBytes', { enumerable: true, get: () => 4 });
+        return accessor;
+      })(),
+    ]) {
+      const controller = new GateSurfaceController({
+        zone: 'main',
+        session,
+        evaluate: specEvaluate,
+        queue: makeQueue(malformed),
+      });
+      expect(() => controller.ingestFrame(frame(1, 'pass'))).toThrow(RangeError);
+    }
+    const good = { ...base, status: 'overflow', dropped: 2, resync: true, queueFrames: 1 };
+    const controller = new GateSurfaceController({
+      zone: 'main',
+      session,
+      evaluate: specEvaluate,
+      queue: makeQueue(good),
+    });
+    expect(controller.ingestFrame(frame(1, 'pass'))).toEqual(good);
+  });
+
   it('初始快照字段 + 引用稳定', () => {
     const { controller } = wired();
     const state = controller.getSnapshot();
