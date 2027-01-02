@@ -177,6 +177,16 @@ function snapshotLoaderRoots(roots: CorpusRoots): CorpusRoots {
   ) {
     throw new RangeError('corpus roots fields must be own data strings');
   }
+  for (const [field, value] of [
+    ['officialRoot', officialRoot],
+    ['communityRoot', communityRoot],
+    ['officialDisplay', officialDisplay],
+    ['communityDisplay', communityDisplay],
+  ] as const) {
+    if (value.trim() === '') {
+      throw new RangeError(`corpus roots.${field} must be a non-empty string`);
+    }
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(roots as object);
