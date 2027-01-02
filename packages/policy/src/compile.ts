@@ -333,7 +333,7 @@ function validateFixer(action: VerdictAction, raw: unknown, layer: PolicyLayerNa
 }
 
 function validateMessage(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 200) {
+  if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 200) {
     return null;
   }
   return raw;

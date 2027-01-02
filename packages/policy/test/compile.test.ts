@@ -37,6 +37,17 @@ describe('compilePolicy', () => {
     expect(compilePolicy(doc).policyHash).toBe(compiled.policyHash);
   });
 
+  it('rejects whitespace-only rule messages', () => {
+    for (const message of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      expectIssue(
+        {
+          baseline: [{ id: 'r', severity: 'info', action: 'pass', message }],
+        },
+        'rule.message must be a non-empty string (<= 200 chars)',
+      );
+    }
+  });
+
   it('compiles an empty document', () => {
     const compiled = compilePolicy({});
     expect(compiled.rules).toHaveLength(0);
