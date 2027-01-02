@@ -963,6 +963,28 @@ describe('applyFixes', () => {
     expect(reads).toBe(0);
   });
 
+  it('rejects non-plain top-level fixer nodes instead of returning live raw objects (KAN-504)', () => {
+    const invalidNodes: unknown[] = [
+      new Date(0),
+      new Map(),
+      new (class FixerNode {
+        id = 'n';
+        type = 'Text';
+        props = {};
+        slots = {};
+      })(),
+    ];
+    for (const node of invalidNodes) {
+      const result = applyFixes(root, [request({ nodePath: '<root>', fixer: 'bad' })], {
+        bad: () => ({ node: node as IRNode, before: null, after: null }),
+      });
+      expect(result.applied).toBe(0);
+      expect(result.ir).toBe(root);
+      expect(result.ir).not.toBe(node);
+      expect(result.trace[0]).toMatchObject({ action: 'block' });
+    }
+  });
+
   it('requires fixer before/after snapshots to be plain JSON data without running getters', () => {
     let reads = 0;
     const nested: Record<string, unknown> = {};

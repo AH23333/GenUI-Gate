@@ -342,6 +342,13 @@ function snapshotFixerResult(result: unknown): FixerResult | null {
   } catch {
     return null;
   }
+  let nodeProto: object | null;
+  try {
+    nodeProto = Object.getPrototypeOf(node);
+  } catch {
+    return null;
+  }
+  if (nodeProto !== Object.prototype && nodeProto !== null) return null;
   // The returned node is the next IR view handed to post-fix limits, schema,
   // policy recheck and eventually the host. Snapshot it once through the same
   // descriptor-safe cloner used for fixer input so a stateful Proxy/accessor
