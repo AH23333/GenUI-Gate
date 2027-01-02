@@ -348,7 +348,11 @@ export class LoopBridge implements SurfaceController {
 
   /** 提议一帧（goal 确定性：同 goal 恒同一帧） */
   propose(goal: ProposerGoal): ClosedLoopState {
-    return this.runWithSync(() => this.ops.propose(goal));
+    return this.runWithSync(() => {
+      const result = this.ops.propose(goal);
+      snapshotLoopState(result);
+      return result;
+    });
   }
 
   confirm(): CommitResult {

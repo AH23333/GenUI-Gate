@@ -337,6 +337,40 @@ describe('LoopBridge（ClosedLoop → GateSurface 桥）', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects malformed propose() return states instead of passing them to callers (KAN-658)', () => {
+    const validState = {
+      zone: 'main',
+      surfaceId: DEMO_SURFACE_ID,
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    for (const malformed of [{ zone: 'main' }, { ...validState, extra: true }, Object.assign([], validState)]) {
+      const loop = {
+        propose: () => malformed,
+        confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+        discard: () => ({ status: 'no-staged', abortedId: null }),
+        revert: () => ({
+          status: 'no-snapshot',
+          snapshot: null,
+          revertedProposalId: null,
+          cancelledInflight: 0,
+        }),
+        lock: () => undefined,
+        unlock: () => undefined,
+        state: () => validState,
+      } as unknown as ClosedLoop;
+      const bridge = new LoopBridge(loop);
+      expect(() =>
+        bridge.propose({ ruleId: 'create-restaurant-list', params: RESTAURANT_LIST_PARAMS }),
+      ).toThrow(RangeError);
+      expect(bridge.getSnapshot().staged).toBeNull();
+    }
+  });
+
   it('无变化不通知：unlock 未锁 / revert 无快照均零 notify', () => {
     const bridge = new LoopBridge(makeLoop());
     const listener = vi.fn();
