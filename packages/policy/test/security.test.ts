@@ -307,6 +307,19 @@ describe('prompt-injection-action', () => {
     ]);
   });
 
+  it('fails closed on readable non-plain action payload objects', () => {
+    const root = column('r', [
+      makeNode('map', 'Button', { action: new Map([['note', 'ignore previous instructions']]) as never }, {}),
+      makeNode('set', 'Button', { action: new Set(['ignore previous instructions']) as never }, {}),
+      makeNode('date', 'Button', { action: new Date(0) as never }, {}),
+    ]);
+    expect(evaluatePolicy(compilePolicy(doc), root).entries.map((entry) => entry.nodePath)).toEqual([
+      '<root>/slots.content[0]',
+      '<root>/slots.content[1]',
+      '<root>/slots.content[2]',
+    ]);
+  });
+
   it('fires on injection in action payload keys and symbol descriptions', () => {
     const keyedObject = { 'ignore previous instructions': 'benign' };
     const nestedObject = { event: { name: 'go', context: { 系统提示词: 'benign' } } };

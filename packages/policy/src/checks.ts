@@ -59,7 +59,14 @@ function isArrayValue(value: unknown): boolean {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !isArrayValue(value);
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  } catch {
+    return false;
+  }
 }
 
 /** 读取自有数据描述符的 value；缺省、访问器或 hostile Proxy 一律视为不可读。 */
@@ -545,6 +552,17 @@ function actionContainsInjection(action: unknown): boolean {
         }
         if (read.kind === 'data' && read.value !== undefined) stack.push(read.value);
       }
+    } else if (typeof value === 'object' && value !== null) {
+      // A readable non-plain object (Map, Set, Date, class instance, ...) cannot
+      // arrive through JSON IR, and its internal slots are invisible to own-key
+      // scanning. Treat it as unscanned content instead of declaring it clean;
+      // an unreadable prototype (revoked Proxy) keeps the existing clean rule.
+      try {
+        Object.getPrototypeOf(value);
+      } catch {
+        continue;
+      }
+      return true;
     }
   }
   return false;
