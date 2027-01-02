@@ -162,6 +162,15 @@ function snapshotCaptureIo(io: CaptureIo): CaptureIo {
   const list = readMethod('list');
   const exists = readMethod('exists');
   const writeExclusive = readMethod('writeExclusive');
+  let ioProto: object | null;
+  try {
+    ioProto = Object.getPrototypeOf(io);
+  } catch {
+    throw new RangeError('capture: io must be an object');
+  }
+  if (ioProto !== Object.prototype && ioProto !== null) {
+    throw new RangeError('capture: io must be a plain object');
+  }
   return {
     read: (path: string) => read.call(io, path) as string,
     list: (dir: string) => list.call(io, dir) as string[],
@@ -199,6 +208,15 @@ function snapshotCaptureRoots(roots: CorpusRoots): CorpusRoots {
   const communityRoot = readRoot('communityRoot');
   const officialDisplay = readRoot('officialDisplay');
   const communityDisplay = readRoot('communityDisplay');
+  let rootsProto: object | null;
+  try {
+    rootsProto = Object.getPrototypeOf(roots);
+  } catch {
+    throw new RangeError('capture: roots must be an object');
+  }
+  if (rootsProto !== Object.prototype && rootsProto !== null) {
+    throw new RangeError('capture: roots must be a plain object');
+  }
   let keys: (string | symbol)[];
   try {
     keys = Reflect.ownKeys(roots as object);

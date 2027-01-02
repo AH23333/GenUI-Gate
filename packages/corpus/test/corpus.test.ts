@@ -871,6 +871,12 @@ describe('corpus loader descriptor boundaries', () => {
     }
     expect(() => loadCorpus(Object.assign([], io) as unknown as CorpusIo, FAKE_ROOTS)).toThrow(RangeError);
     expect(() => loadCorpus(io, Object.assign([], FAKE_ROOTS) as unknown as CorpusRoots)).toThrow(RangeError);
+    expect(() => loadCorpus(Object.assign(new Date(), io) as unknown as CorpusIo, FAKE_ROOTS)).toThrow(
+      /corpus io must be a plain object/,
+    );
+    expect(() => loadCorpus(io, Object.assign(new Date(), FAKE_ROOTS) as unknown as CorpusRoots)).toThrow(
+      /corpus roots must be a plain object/,
+    );
     expect(reads).toBe(0);
     expect(loadCorpus(io, FAKE_ROOTS)).toHaveLength(2);
   });

@@ -299,6 +299,10 @@ describe('captureSpecimen (real agent output -> community specimen)', () => {
     expect(() => captureSpecimen(arrayIo, ROOTS, makeRequest())).toThrow(/io must be an object/);
     const arrayRoots = Object.assign([], ROOTS) as unknown as CorpusRoots;
     expect(() => captureSpecimen(makeIo().io, arrayRoots, makeRequest())).toThrow(/roots must be an object/);
+    const dateIo = Object.assign(new Date(), makeIo().io) as unknown as CaptureIo;
+    expect(() => captureSpecimen(dateIo, ROOTS, makeRequest())).toThrow(/io must be a plain object/);
+    const dateRoots = Object.assign(new Date(), ROOTS) as unknown as CorpusRoots;
+    expect(() => captureSpecimen(makeIo().io, dateRoots, makeRequest())).toThrow(/roots must be a plain object/);
     expect(captureSpecimenId(makeRequest())).toBe('agent-run');
   });
 

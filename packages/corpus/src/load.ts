@@ -137,6 +137,15 @@ function assertRecord(value: unknown, label: string): asserts value is object {
     throw new RangeError(`${label} must be an object with own data fields`);
   }
   if (isArray) throw new RangeError(`${label} must be an object with own data fields`);
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError(`${label} must be an object with own data fields`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`${label} must be a plain object`);
+  }
 }
 
 function snapshotLoaderIo(io: CorpusIo): CorpusIo {
