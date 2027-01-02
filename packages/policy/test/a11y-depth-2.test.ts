@@ -353,3 +353,48 @@ describe('baseline a11y enforce integration through gate (v2 7.3)', () => {
     expect(result.verdict).toBe('pass');
   });
 });
+
+describe('whitespace-only accessibility names are not declarations', () => {
+  const doc: PolicyDocument = {
+    baseline: [
+      { id: 'name', check: 'interactive-name', severity: 'warn', action: 'requireApproval', message: 'no name' },
+      { id: 'alt', check: 'image-alt', severity: 'warn', action: 'requireApproval', message: 'no alt' },
+      { id: 'label', check: 'field-label', severity: 'warn', action: 'requireApproval', message: 'no label' },
+      { id: 'media', check: 'media-description', severity: 'warn', action: 'requireApproval', message: 'no media alt' },
+      { id: 'lang', check: 'has-lang', severity: 'warn', action: 'requireApproval', message: 'no lang' },
+    ],
+  };
+
+  it('fires on blank text, alt, label, media title/path and lang declarations', () => {
+    const root = makeNode('r', 'Column', { lang: '   ' }, {
+      content: [
+        makeNode('button', 'Button', { text: '   ', action: { event: { name: 'go' } } }, {}),
+        makeNode('buttonLabel', 'Button', { action: { event: { name: 'go' } }, accessibility: { label: '   ' } }, {}),
+        makeNode('image', 'Image', { alt: '   ' }, {}),
+        makeNode('field', 'TextField', { label: '   ' }, {}),
+        makeNode('chart', 'Chart', { title: '   ' }, {}),
+        makeNode('map', 'GoogleMap', { description: { '@path': '   ' } }, {}),
+      ],
+    });
+    const entries = evaluatePolicy(compilePolicy(doc), root).entries;
+    expect(entries.map((entry) => [entry.ruleId, entry.nodePath])).toEqual([
+      ['lang', '<root>'],
+      ['name', '<root>/slots.content[0]'],
+      ['name', '<root>/slots.content[1]'],
+      ['alt', '<root>/slots.content[2]'],
+      ['label', '<root>/slots.content[3]'],
+      ['media', '<root>/slots.content[4]'],
+      ['media', '<root>/slots.content[5]'],
+    ]);
+  });
+
+  it('does not treat whitespace-only slot text as an accessible name', () => {
+    const root = makeNode('r', 'Column', { lang: 'en' }, {
+      content: [
+        makeNode('button', 'Button', { action: { event: { name: 'go' } } }, { child: [text('blank', '   ')] }),
+      ],
+    });
+    const result = evaluatePolicy(compilePolicy(doc), root);
+    expect(result.entries.map((entry) => entry.ruleId)).toEqual(['name']);
+  });
+});

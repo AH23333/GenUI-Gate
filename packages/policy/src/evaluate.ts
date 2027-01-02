@@ -350,7 +350,7 @@ function collectPolicyContext(root: IRNode): { ctx: TreeContext; nodes: PolicyNo
   walkTree(root, (node, path, type, props, depth) => {
     const textRead = readOwnDataField(props, 'text');
     const text = textRead.kind === 'data' ? textRead.value : undefined;
-    const hasText = typeof text === 'string' && text !== '';
+    const hasText = typeof text === 'string' && text.trim() !== '';
     nodes.push({ node, path, type, props, depth, hasText });
     const role = a11yRoleFromProps(props);
     if (role !== null && LANDMARK_ROLES.has(role)) landmarks += 1;

@@ -140,9 +140,9 @@ export const A11Y_FIELD_TYPES: ReadonlySet<string> = new Set([
  */
 export const A11Y_MEDIA_TYPES: ReadonlySet<string> = new Set(['Chart', 'GoogleMap', 'AudioPlayer']);
 
-/** 非空字符串判定（a11y 名源判定的统一口径） */
+/** 非空字符串判定（a11y 名源判定的统一口径；纯空白不构成可读名称/替代文本/语言声明） */
 function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value !== '';
+  return typeof value === 'string' && value.trim() !== '';
 }
 
 /** accessibility 元数据读取：非对象一律视为无元数据（宽容但确定） */
@@ -185,7 +185,7 @@ export function nodeDeclaresLang(node: IRNode): boolean {
  * 绑定面校准是后续独立议题 [假设，P0 校准点]。
  */
 function isDeclaredAlternative(value: unknown): boolean {
-  if (typeof value === 'string') return value !== '';
+  if (typeof value === 'string') return value.trim() !== '';
   if (!isPlainObject(value)) return false;
   let keys: (string | symbol)[];
   try {
@@ -201,7 +201,7 @@ function isDeclaredAlternative(value: unknown): boolean {
     return false;
   }
   const path = ownDataValue(value, keys[0]);
-  return typeof path === 'string' && path !== '';
+  return typeof path === 'string' && path.trim() !== '';
 }
 
 /**
