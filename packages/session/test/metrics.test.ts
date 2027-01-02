@@ -718,6 +718,28 @@ describe('zone 校验与快照形状', () => {
     expect(metrics.snapshot().zones).toEqual([]);
   });
 
+  it('rejects blank proposal identity fields on every event kind without mutating state', () => {
+    const metrics = new SessionMetrics();
+    const invalid: SessionEvent[] = [
+      { kind: 'staged', zone: 'z', proposalId: '', seq: 1, verdict: 'pass' },
+      { kind: 'staged', zone: 'z', proposalId: '   ', seq: 1, verdict: 'pass' },
+      { kind: 'staged-aborted', zone: 'z', proposalId: '', seq: 1, reason: 'user-abort' },
+      { kind: 'committed', zone: 'z', proposalId: '', committedSeq: 1, supersededId: null, userConfirmed: false },
+      { kind: 'committed', zone: 'z', proposalId: 'p1', committedSeq: 1, supersededId: ' ', userConfirmed: false },
+      { kind: 'reverted', zone: 'z', restoredProposalId: '', revertedProposalId: null, steps: 1, cancelledInflight: 0 },
+      { kind: 'reverted', zone: 'z', restoredProposalId: 'p1', revertedProposalId: '\t', steps: 1, cancelledInflight: 0 },
+      { kind: 'snapshot-evicted', zone: 'z', proposalId: '\n' },
+      { kind: 'zone-locked', zone: 'z', abortedStagedId: '  ' },
+    ];
+    for (const event of invalid) {
+      expect(() => metrics.onEvent(event), JSON.stringify(event)).toThrow(RangeError);
+    }
+    expect(metrics.snapshot().zones).toEqual([]);
+    expect(metrics.snapshot().eventLog).toEqual([]);
+    metrics.onEvent({ kind: 'zone-locked', zone: 'z', abortedStagedId: null });
+    expect(metrics.snapshot().zones.map((report) => report.zone)).toEqual(['z']);
+  });
+
   it('rejects malformed or hostile events before mutating state or logging', () => {
     const metrics = new SessionMetrics();
     metrics.onEvent({ kind: 'staged', zone: 'z', proposalId: 'p1', seq: 1, verdict: 'pass' });

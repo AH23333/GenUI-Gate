@@ -374,14 +374,14 @@ function assertPositiveSteps(steps: unknown): void {
 }
 
 function assertEventString(name: string, value: unknown): void {
-  if (typeof value !== 'string') {
-    throw new RangeError(`event.${name} must be a string`);
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new RangeError(`event.${name} must be a non-empty string`);
   }
 }
 
 function assertEventNullableString(name: string, value: unknown): void {
-  if (value !== null && typeof value !== 'string') {
-    throw new RangeError(`event.${name} must be a string or null`);
+  if (value !== null && (typeof value !== 'string' || value.trim() === '')) {
+    throw new RangeError(`event.${name} must be a non-empty string or null`);
   }
 }
 
