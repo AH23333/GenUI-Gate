@@ -495,6 +495,20 @@ describe('genui-bench CLI multi-round submissions', () => {
     ).toThrow(/unknown key "expectedRuleId"/);
   });
 
+  it('rejects non-plain CLI task records like scoreCorpus', () => {
+    const { io } = makeIo();
+    const original = CORPUS[0]!;
+    const dateTask = Object.assign(new Date(), { ...original }) as unknown as BenchTask;
+    expect(() => runBenchCli(['--list'], io, VERSION, [dateTask])).toThrow(
+      /tasks\[0\] must be a plain object/,
+    );
+    expect(() => runBenchCli(['--self-test'], io, VERSION, [dateTask])).toThrow(
+      /tasks\[0\] must be a plain object/,
+    );
+    const nullProtoTask = Object.assign(Object.create(null) as Record<string, unknown>, original);
+    expect(runBenchCli(['--list'], io, VERSION, [nullProtoTask as unknown as BenchTask])).toBe(0);
+  });
+
   it('rejects array-backed CLI io instead of accepting named methods', () => {
     const { io } = makeIo();
     const arrayIo = Object.assign([], io) as unknown as CliIo;

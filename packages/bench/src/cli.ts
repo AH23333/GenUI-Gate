@@ -454,6 +454,15 @@ function snapshotBenchTasks(tasks: readonly BenchTask[]): BenchTask[] {
       throw new RangeError(`bench: tasks[${i}] must be an own data object`);
     }
     if (rawIsArray) throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    let rawProto: object | null;
+    try {
+      rawProto = Object.getPrototypeOf(raw);
+    } catch {
+      throw new RangeError(`bench: tasks[${i}] must be an own data object`);
+    }
+    if (rawProto !== Object.prototype && rawProto !== null) {
+      throw new RangeError(`bench: tasks[${i}] must be a plain object`);
+    }
     let rawKeys: (string | symbol)[];
     try {
       rawKeys = Reflect.ownKeys(raw);
