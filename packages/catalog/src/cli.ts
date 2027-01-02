@@ -217,7 +217,7 @@ export function runCatalogCli(argv: string[], io: CatalogCliIo, version: string)
       case '--lint':
       case '--tsconfig': {
         const value = safeArgv[i + 1];
-        if (value === undefined || value === '' || value.startsWith('-')) {
+        if (value === undefined || value.trim() === '' || value.startsWith('-')) {
           safeIo.stderr(`error: ${safeText(arg)} requires a value\n${USAGE}`);
           return 1;
         }

@@ -196,6 +196,21 @@ describe('catalog CLI', () => {
     }
   });
 
+  it('treats whitespace-only option values as missing instead of reading or writing blank paths', () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
+    const entry = join(dir, 'entry.ts');
+    for (const flag of ['--map', '--out', '--lint', '--tsconfig']) {
+      for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+        const { io, captured } = makeIo();
+        expect(runCatalogCli([entry, flag, blank], io, '0.1.0'), `${flag}=${JSON.stringify(blank)}`).toBe(1);
+        expect(captured.stderrText, `${flag}=${JSON.stringify(blank)}`).toContain(`${flag} requires a value`);
+        expect(captured.stdoutText, `${flag}=${JSON.stringify(blank)}`).toBe('');
+        expect(captured.written.size, `${flag}=${JSON.stringify(blank)}`).toBe(0);
+      }
+    }
+  });
+
   it('rejects duplicate value flags instead of silently using the last one', () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, 'entry.ts'), CORE, 'utf8');
