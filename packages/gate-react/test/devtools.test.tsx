@@ -580,6 +580,40 @@ describe('DevtoolsPanel（本地指标呈现，零网络出口）', () => {
     ).toThrow(/eventLog\[0\] has unknown key "extra"/);
   });
 
+  it('rejects unknown envelope fields and symbol keys on props, snapshot, surface, and denied', () => {
+    const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
+    const call = (props: unknown): unknown =>
+      DevtoolsPanel(props as unknown as Parameters<typeof DevtoolsPanel>[0]);
+    expect(call({ snapshot: snap, surface: SURFACE })).toBeDefined();
+
+    const propsWithSymbol: Record<PropertyKey, unknown> = { snapshot: snap };
+    propsWithSymbol[Symbol('injected')] = true;
+    expect(() => call(propsWithSymbol)).toThrow(/devtools props must not contain symbol keys/);
+    expect(() => call({ snapshot: snap, extra: true })).toThrow(/devtools props has unknown key "extra"/);
+
+    expect(() => call({ snapshot: { ...snap, injected: true } })).toThrow(
+      /props\.snapshot has unknown key "injected"/,
+    );
+    const hiddenSnapshot: Record<string, unknown> = { ...snap };
+    Object.defineProperty(hiddenSnapshot, 'injected', { value: true, enumerable: false });
+    expect(() => call({ snapshot: hiddenSnapshot })).toThrow(
+      /props\.snapshot has unknown key "injected"/,
+    );
+
+    expect(() => call({ snapshot: snap, surface: { ...SURFACE, bypass: true } })).toThrow(
+      /devtools surface has unknown key "bypass"/,
+    );
+    expect(() =>
+      call({
+        snapshot: snap,
+        surface: { ...SURFACE, denied: { reason: 'blocked', message: 'x', bypass: true } },
+      }),
+    ).toThrow(/devtools surface\.denied has unknown key "bypass"/);
+    expect(() =>
+      call({ snapshot: snap, surface: { ...SURFACE, denied: { reason: 'blocked' } } }),
+    ).toThrow(/devtools surface\.denied\.message must be/);
+  });
+
   it('rejects non-JSON primitives and non-finite numbers in injected snapshot data', () => {
     const snap = drive(staged(1, 'pass')).snapshot() as unknown as Record<string, unknown>;
     const call = (props: Record<string, unknown>): unknown =>

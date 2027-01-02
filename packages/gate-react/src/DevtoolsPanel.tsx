@@ -362,6 +362,34 @@ function assertEventLogEntryShape(value: unknown, label: string): void {
   }
 }
 
+const PANEL_PROP_KEYS = ['snapshot', 'surface', 'eventLimit'] as const;
+const SNAPSHOT_KEYS = ['eventLog', 'global', 'zones', 'perf'] as const;
+const SURFACE_KEYS = ['zone', 'applied', 'staged', 'denied', 'locked', 'queueFrames', 'resyncRequired'] as const;
+const DENIED_KEYS = ['reason', 'message'] as const;
+
+function assertPlainRecord(value: unknown, label: string): void {
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value as object);
+  } catch {
+    throw new RangeError(`${label} must be a plain record`);
+  }
+  if (proto !== Object.prototype && proto !== null) throw new RangeError(`${label} must be a plain record`);
+}
+
+function assertKnownOwnKeys(record: object, allowed: readonly string[], label: string): void {
+  let keys: (string | symbol)[];
+  try {
+    keys = Reflect.ownKeys(record);
+  } catch {
+    throw new RangeError(`${label} keys must be readable`);
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string') throw new RangeError(`${label} must not contain symbol keys`);
+    if (!allowed.includes(key)) throw new RangeError(`${label} has unknown key "${key}"`);
+  }
+}
+
 function snapshotPanelPropKeys(props: unknown): ReadonlySet<string> {
   let keys: (string | symbol)[];
   try {
@@ -378,7 +406,11 @@ function snapshotPanelPropKeys(props: unknown): ReadonlySet<string> {
   }
   const listedKeys = new Set<string>();
   for (const key of keys) {
-    if (typeof key === 'string') listedKeys.add(key);
+    if (typeof key !== 'string') throw new RangeError('devtools props must not contain symbol keys');
+    if (!(PANEL_PROP_KEYS as readonly string[]).includes(key)) {
+      throw new RangeError(`devtools props has unknown key "${key}"`);
+    }
+    listedKeys.add(key);
   }
   return listedKeys;
 }
@@ -500,6 +532,8 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
     throw new RangeError('devtools surface must be an object');
   }
   assertNotArrayRecord(surface, 'devtools surface must be an object');
+  assertPlainRecord(surface, 'devtools surface');
+  assertKnownOwnKeys(surface, SURFACE_KEYS, 'devtools surface');
   const zone = readOwnDataField(surface, 'zone', 'devtools surface');
   if (typeof zone !== 'string') throw new RangeError('devtools surface.zone must be a string');
   const locked = readOwnDataField(surface, 'locked', 'devtools surface');
@@ -517,11 +551,15 @@ function snapshotSurface(surface: unknown): SnapshotSurface {
   if (deniedRaw !== null) {
     if (typeof deniedRaw !== 'object') throw new RangeError('devtools surface.denied must be an object or null');
     assertNotArrayRecord(deniedRaw, 'devtools surface.denied must be an object or null');
+    assertPlainRecord(deniedRaw, 'devtools surface.denied');
+    assertKnownOwnKeys(deniedRaw, DENIED_KEYS, 'devtools surface.denied');
     const reason = readOwnDataField(deniedRaw, 'reason', 'devtools surface.denied');
     if (typeof reason !== 'string') throw new RangeError('devtools surface.denied.reason must be a string');
     if (!(DENIED_REASONS as readonly string[]).includes(reason)) {
       throw new RangeError('devtools surface.denied.reason must be blocked, user-lock, or gate-error');
     }
+    const message = readOwnDataField(deniedRaw, 'message', 'devtools surface.denied');
+    if (typeof message !== 'string') throw new RangeError('devtools surface.denied.message must be a string');
     denied = { reason: reason as DeniedReason };
   }
   return { zone, locked, queueFrames, resyncRequired, denied };
@@ -544,6 +582,8 @@ function snapshotPanelProps(props: DevtoolsPanelProps): SnapshotPanelProps {
     throw new RangeError('devtools props.snapshot must be an object');
   }
   assertNotArrayRecord(rawSnapshot, 'devtools props.snapshot must be an object');
+  assertPlainRecord(rawSnapshot, 'devtools props.snapshot');
+  assertKnownOwnKeys(rawSnapshot, SNAPSHOT_KEYS, 'devtools props.snapshot');
   const rawLog = readOwnDataField(rawSnapshot, 'eventLog', 'devtools snapshot');
   const rawGlobal = readOwnDataField(rawSnapshot, 'global', 'devtools snapshot');
   const rawZones = readOwnDataField(rawSnapshot, 'zones', 'devtools snapshot');
