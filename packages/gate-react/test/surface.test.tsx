@@ -539,6 +539,8 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     const badProps: Array<Record<string, unknown>> = [
       { fallback: 'not-a-component' },
       { confirmBar: 42 },
+      { fallback: { $$typeof: Symbol('bogus') } },
+      { confirmBar: { $$typeof: Symbol.for('react.element'), type: 'span', props: {} } },
       { pendingBadge: 123 },
       { onSkip: 'nope' },
     ];

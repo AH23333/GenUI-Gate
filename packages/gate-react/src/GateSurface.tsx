@@ -3,7 +3,7 @@ import type { ComponentType, ReactElement, ReactNode } from 'react';
 import type { VerdictAction } from '@genui/gate';
 import type { IRNode } from '@genui/ir';
 import type { DeniedState, SurfaceController } from './controller';
-import { IrView } from './IrView';
+import { IrView, isTaggedReactComponent } from './IrView';
 import type { ComponentCatalog, IrSkipReason } from './IrView';
 import { PendingBoundary } from './PendingBoundary';
 
@@ -118,15 +118,7 @@ interface SafeGateSurfaceProps {
 }
 
 function isComponentType(value: unknown): boolean {
-  if (typeof value === 'function') return true;
-  if (value === null || typeof value !== 'object') return false;
-  let descriptor: PropertyDescriptor | undefined;
-  try {
-    descriptor = Object.getOwnPropertyDescriptor(value, '$$typeof');
-  } catch {
-    return false;
-  }
-  return descriptor !== undefined && 'value' in descriptor && typeof descriptor.value === 'symbol';
+  return typeof value === 'function' || isTaggedReactComponent(value);
 }
 
 function snapshotSurfaceProps(props: GateSurfaceProps): SafeGateSurfaceProps {

@@ -68,6 +68,19 @@ function readOwnData(record: object, key: string): { readonly ok: boolean; reado
   }
 }
 
+const REACT_COMPONENT_OBJECT_TAGS = new Set<symbol>([
+  Symbol.for('react.memo'),
+  Symbol.for('react.forward_ref'),
+  Symbol.for('react.lazy'),
+]);
+
+/** True only for React's own object-form component types (memo/forwardRef/lazy), never arbitrary symbols or elements. */
+export function isTaggedReactComponent(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const tag = readOwnData(value as object, '$$typeof');
+  return tag.ok && typeof tag.value === 'symbol' && REACT_COMPONENT_OBJECT_TAGS.has(tag.value);
+}
+
 function readCatalogComponent(
   catalog: unknown,
   type: string,
@@ -80,10 +93,7 @@ function readCatalogComponent(
   // <div>); numbers/booleans/null crash createElement. Only functions and the
   // $$typeof-tagged component objects (memo/forwardRef/lazy) are components.
   if (typeof value === 'function') return value as ComponentType<CatalogComponentProps>;
-  if (typeof value === 'object' && value !== null) {
-    const tag = readOwnData(value as object, '$$typeof');
-    if (tag.ok && typeof tag.value === 'symbol') return value as ComponentType<CatalogComponentProps>;
-  }
+  if (isTaggedReactComponent(value)) return value as ComponentType<CatalogComponentProps>;
   return undefined;
 }
 

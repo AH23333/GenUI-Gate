@@ -420,6 +420,19 @@ describe('IrView（IR′ → React 渲染）', () => {
     }
   });
 
+  it('catches objects with arbitrary $$typeof symbols as catalog-missing instead of crashing React', () => {
+    const node = n('fake', 'Label', { text: 'x' });
+    const fakeElement = { $$typeof: Symbol.for('react.element'), type: 'span', key: null, ref: null, props: {} };
+    for (const value of [{ $$typeof: Symbol('bogus') }, fakeElement]) {
+      const bad = { Panel: catalog['Panel'], Label: value } as unknown as ComponentCatalog;
+      const onSkip = vi.fn<(reason: IrSkipReason, node: unknown) => void>();
+      const { container } = render(<IrView node={node} catalog={bad} onSkip={onSkip} />);
+      expect(container.innerHTML).toBe('');
+      expect(onSkip).toHaveBeenCalledWith('catalog-missing', node);
+      cleanup();
+    }
+  });
+
   it('memo/forwardRef 组件对象（$$typeof 标记）仍可渲染', () => {
     const MemoLabel = memo(({ node: inner }: CatalogComponentProps) => (
       <span data-testid={`memo-${inner.id}`}>{String(inner.props.text ?? '')}</span>
