@@ -472,10 +472,10 @@ function arbitrationTraceEntries(zone: string, arbitration: ArbitrationResult): 
 }
 
 function assertZone(zone: string): void {
-  if (typeof zone !== 'string' || zone === '') {
+  if (typeof zone !== 'string' || zone.trim() === '') {
     throw new RangeError('zone must be a non-empty string');
   }
-  if (zone === '*') {
+  if (zone.trim() === '*') {
     // SessionMetrics 保留 '*' 作为全局聚合标签；在这里提前拒绝，避免事件发出后
     // 观察者拒绝导致 session 状态已变更而调用方看到异常（半落定）。
     throw new RangeError('zone "*" is reserved for the global aggregate report');

@@ -1337,6 +1337,18 @@ describe('zone 参数校验与 getZones', () => {
     expect(() => session.registerInflight('', new SpyToken())).toThrow(RangeError);
   });
 
+  it('空白 zone 名与空白包裹的保留名 → RangeError 且不产生状态/事件', () => {
+    const { session, events } = newSession();
+    for (const zone of ['   ', '\t\n', ' * ']) {
+      expect(() => session.stage(zone, mkGate(T1, 'pass'), {})).toThrow(RangeError);
+      expect(() => session.commit(zone)).toThrow(RangeError);
+      expect(() => session.lockZone(zone)).toThrow(RangeError);
+      expect(() => session.getApplied(zone)).toThrow(RangeError);
+    }
+    expect(session.getZones()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
   it("保留 zone '*' → RangeError 且不产生状态/事件（与 SessionMetrics 全局标签契约一致）", () => {
     const { session, events } = newSession();
     expect(() => session.stage('*', mkGate(T1, 'pass'), {})).toThrow(RangeError);
