@@ -341,19 +341,33 @@ function readRequiredField(target: object, key: string, label: string): unknown 
 
 type ExpectationFieldValidator = (value: unknown, label: string) => void;
 
-function expectStringField(value: unknown, label: string): void {
-  if (typeof value !== 'string') throw new RangeError(`${label} must be a string`);
+function expectNonBlankStringField(value: unknown, label: string): void {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new RangeError(`${label} must be a non-empty string`);
+  }
+}
+
+function expectSha256HexField(value: unknown, label: string): void {
+  if (typeof value !== 'string' || !IR_HASH_PATTERN.test(value)) {
+    throw new RangeError(`${label} must be a 64-hex sha256 string`);
+  }
+}
+
+function expectNullableSha256HexField(value: unknown, label: string): void {
+  if (value !== null && (typeof value !== 'string' || !POLICY_HASH_PATTERN.test(value))) {
+    throw new RangeError(`${label} must be a 64-hex sha256 string or null`);
+  }
+}
+
+function expectTipHashField(value: unknown, label: string): void {
+  if (typeof value !== 'string' || !TIP_HASH_PATTERN.test(value)) {
+    throw new RangeError(`${label} must be '' or a 64-hex sha256 string`);
+  }
 }
 
 function expectNonNegativeSafeIntegerField(value: unknown, label: string): void {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${label} must be a non-negative safe integer`);
-  }
-}
-
-function expectNullableStringField(value: unknown, label: string): void {
-  if (value !== null && typeof value !== 'string') {
-    throw new RangeError(`${label} must be a string or null`);
   }
 }
 
@@ -473,9 +487,9 @@ export function verifyAttestation(value: unknown, publicKeyPem: string, expected
   // itself is malformed or badly signed; otherwise artifact content can mask
   // a configuration typo as an in-band bad-format/bad-signature result.
   const expectation = snapshotExpectation<VerifyExpectation>(expected, ['irHash', 'gateVersion', 'policyHash'], {
-    irHash: expectStringField,
-    gateVersion: expectStringField,
-    policyHash: expectNullableStringField,
+    irHash: expectSha256HexField,
+    gateVersion: expectNonBlankStringField,
+    policyHash: expectNullableSha256HexField,
   });
   const attestation = snapshotAttestation(value);
   if (attestation === null) {
@@ -652,9 +666,9 @@ export function verifyLedgerAnchor(
     'entryCount',
     'gateVersion',
   ], {
-    tipHash: expectStringField,
+    tipHash: expectTipHashField,
     entryCount: expectNonNegativeSafeIntegerField,
-    gateVersion: expectStringField,
+    gateVersion: expectNonBlankStringField,
   });
   const anchor = snapshotLedgerAnchor(value);
   if (anchor === null) {

@@ -761,6 +761,58 @@ describe('verify expectation descriptors', () => {
     );
     expect(reads).toBe(0);
   });
+
+  it('rejects blank gate versions and malformed hash expectations fail-loud before inspecting artifacts', () => {
+    const attestation = signVerdict(gateResult(), { gateVersion: '1.2.3', privateKeyPem: KEY.privateKeyPem });
+    const anchor = signLedgerAnchor('', 0, { gateVersion: 'v', privateKeyPem: KEY.privateKeyPem });
+    const badAttestationExpectations: unknown[] = [
+      { irHash: '' },
+      { irHash: '   ' },
+      { irHash: 'not-a-hash' },
+      { irHash: 'A'.repeat(64) },
+      { gateVersion: '' },
+      { gateVersion: '   ' },
+      { gateVersion: '\t\n' },
+      { policyHash: '' },
+      { policyHash: '   ' },
+      { policyHash: 'not-a-hash' },
+      { policyHash: 'A'.repeat(64) },
+    ];
+    for (const expected of badAttestationExpectations) {
+      expect(() => verifyAttestation(attestation, KEY.publicKeyPem, expected as never), JSON.stringify(expected)).toThrow(
+        RangeError,
+      );
+      expect(() => verifyAttestation(null, KEY.publicKeyPem, expected as never), JSON.stringify(expected)).toThrow(
+        RangeError,
+      );
+    }
+    const badAnchorExpectations: unknown[] = [
+      { tipHash: '   ' },
+      { tipHash: 'not-a-hash' },
+      { tipHash: 'A'.repeat(64) },
+      { gateVersion: '' },
+      { gateVersion: '   ' },
+      { gateVersion: '\u2003' },
+    ];
+    for (const expected of badAnchorExpectations) {
+      expect(() => verifyLedgerAnchor(anchor, KEY.publicKeyPem, expected as never), JSON.stringify(expected)).toThrow(
+        RangeError,
+      );
+      expect(() => verifyLedgerAnchor(null, KEY.publicKeyPem, expected as never), JSON.stringify(expected)).toThrow(
+        RangeError,
+      );
+    }
+    expect(verifyAttestation(attestation, KEY.publicKeyPem, {
+      irHash: attestation.irHash,
+      gateVersion: '1.2.3',
+      policyHash: null,
+    }).ok).toBe(true);
+    expect(verifyLedgerAnchor(anchor, KEY.publicKeyPem, {
+      tipHash: '',
+      entryCount: 0,
+      gateVersion: 'v',
+    }).ok).toBe(true);
+  });
 });
 
 describe('signing payload descriptors', () => {
