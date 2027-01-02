@@ -518,6 +518,46 @@ describe('GateSurface（v2 §5.2 pending-inert + §14 fallback）', () => {
     }
   });
 
+  it('rejects non-plain snapshot, applied, staged, and denied records while keeping null-prototype records', () => {
+    const catalog = makeCatalog(vi.fn());
+    const baseState = {
+      zone: 'main',
+      applied: null,
+      staged: null,
+      denied: null,
+      locked: false,
+      queueFrames: 0,
+      resyncRequired: false,
+    };
+    const makeBridge = (state: unknown): SurfaceController => ({
+      subscribe: () => () => undefined,
+      getSnapshot: () => state as SurfaceState,
+      confirm: () => ({ status: 'no-staged', proposal: null, supersededId: null }),
+      abortPreview: () => ({ status: 'no-staged', abortedId: null }),
+    });
+    const treeNode = tree('1');
+    const denied = { reason: 'blocked', message: 'blocked by gate' };
+    const states: unknown[] = [
+      Object.assign(new Date(0), baseState, { denied }),
+      { ...baseState, applied: Object.assign(new Date(0), { irPrime: treeNode }) },
+      { ...baseState, staged: Object.assign(new Date(0), { verdict: 'pass', irPrime: treeNode }) },
+      { ...baseState, denied: Object.assign(new Date(0), denied) },
+    ];
+    const suppressed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const state of states) {
+        expect(() => render(<GateSurface controller={makeBridge(state)} catalog={catalog} />)).toThrow(RangeError);
+      }
+    } finally {
+      suppressed.mockRestore();
+    }
+    const nullProtoState: Record<string, unknown> = Object.assign(Object.create(null) as Record<string, unknown>, baseState);
+    const nullProtoApplied = Object.assign(Object.create(null) as Record<string, unknown>, { irPrime: treeNode });
+    nullProtoState['applied'] = nullProtoApplied;
+    const view = render(<GateSurface controller={makeBridge(nullProtoState)} catalog={catalog} />);
+    expect(view.container.querySelector('[data-genui-surface]')?.getAttribute('data-genui-zone')).toBe('main');
+  });
+
   it('rejects optional props with non-contract runtime types', () => {
     const w = wired();
     const catalog = makeCatalog(w.onClick);

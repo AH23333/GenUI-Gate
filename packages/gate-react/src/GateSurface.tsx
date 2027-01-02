@@ -235,6 +235,15 @@ function readNullableStateObject(value: unknown, label: string): Record<string, 
   if (isArray) {
     throw new RangeError(`gate-surface: ${label} must be an own data object or null`);
   }
+  let proto: object | null;
+  try {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    throw new RangeError(`gate-surface: ${label} must be an own data object or null`);
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    throw new RangeError(`gate-surface: ${label} must be an own data object or null`);
+  }
   return value as Record<string, unknown>;
 }
 
@@ -252,6 +261,15 @@ function snapshotSurfaceState(raw: unknown): SurfaceViewState {
     throw new RangeError('gate-surface: snapshot must be an object with own data fields');
   }
   if (rawIsArray) {
+    throw new RangeError('gate-surface: snapshot must be an object with own data fields');
+  }
+  let rawProto: object | null;
+  try {
+    rawProto = Object.getPrototypeOf(raw);
+  } catch {
+    throw new RangeError('gate-surface: snapshot must be an object with own data fields');
+  }
+  if (rawProto !== Object.prototype && rawProto !== null) {
     throw new RangeError('gate-surface: snapshot must be an object with own data fields');
   }
   const zone = readOwnDataField(raw, 'zone', 'gate-surface: snapshot');
