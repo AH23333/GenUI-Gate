@@ -105,6 +105,9 @@ describe('RuleProposer 注册期校验（fail-loud）', () => {
   it('rule.id 空/非字符串抛 RangeError', () => {
     expect(() => new RuleProposer([{ ...CHIP_RULE(), id: '' }])).toThrow(RangeError);
     expect(() => new RuleProposer([{ ...CHIP_RULE(), id: 7 as unknown as string }])).toThrow(RangeError);
+    for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() => new RuleProposer([{ ...CHIP_RULE(), id: blank }])).toThrow(RangeError);
+    }
   });
 
   it('description 非字符串抛 TypeError', () => {
@@ -463,6 +466,9 @@ describe('RuleProposer.propose 校验（fail-loud，不静默降级）', () => {
     expect(() => proposer.propose({ ruleId: '' })).toThrow(RangeError);
     expect(() => proposer.propose({ ruleId: 1 as unknown as string })).toThrow(RangeError);
     expect(() => proposer.propose({} as ProposerGoal)).toThrow(RangeError);
+    for (const blank of ['   ', '\t\n', '\u00a0', '\u2003']) {
+      expect(() => proposer.propose({ ruleId: blank })).toThrow(/goal\.ruleId must be a non-empty string/u);
+    }
   });
 
   it('params 非对象抛 RangeError', () => {

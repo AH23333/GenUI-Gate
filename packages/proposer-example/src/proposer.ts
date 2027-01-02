@@ -241,7 +241,7 @@ export class RuleProposer {
         throw new TypeError('each rule must be an object');
       }
       const idField = readOwnField(rule, 'id');
-      if (!idField.readable || typeof idField.value !== 'string' || idField.value === '') {
+      if (!idField.readable || typeof idField.value !== 'string' || idField.value.trim() === '') {
         throw new RangeError('rule.id must be a non-empty string');
       }
       const id = idField.value;
@@ -305,7 +305,7 @@ export class RuleProposer {
       listedGoalKeys.add(key);
     }
     const ruleIdField = readOwnField(goal, 'ruleId');
-    if (!ruleIdField.readable || typeof ruleIdField.value !== 'string' || ruleIdField.value === '') {
+    if (!ruleIdField.readable || typeof ruleIdField.value !== 'string' || ruleIdField.value.trim() === '') {
       throw new RangeError('goal.ruleId must be a non-empty string');
     }
     const ruleId = ruleIdField.value;
