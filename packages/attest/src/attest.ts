@@ -436,7 +436,7 @@ function snapshotAttestation(value: unknown): VerdictAttestation | null {
     return null;
   }
   const signature = ownDataProperty(value, 'signature');
-  if (!signature.present || typeof signature.value !== 'string' || signature.value.length === 0) return null;
+  if (!signature.present || typeof signature.value !== 'string' || signature.value.trim() === '') return null;
   return {
     formatVersion: ATTESTATION_FORMAT_VERSION,
     gateVersion: gateVersion.value,
@@ -615,7 +615,7 @@ function snapshotLedgerAnchor(value: unknown): LedgerAnchor | null {
   }
   if ((tipHash.value === '') !== (entryCount.value === 0)) return null;
   const signature = ownDataProperty(value, 'signature');
-  if (!signature.present || typeof signature.value !== 'string' || signature.value.length === 0) return null;
+  if (!signature.present || typeof signature.value !== 'string' || signature.value.trim() === '') return null;
   return {
     formatVersion: LEDGER_ANCHOR_FORMAT_VERSION,
     kind: LEDGER_ANCHOR_KIND,

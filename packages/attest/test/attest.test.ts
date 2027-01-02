@@ -251,6 +251,8 @@ describe('verifyAttestation', () => {
     { ...SIGNED, policyHash: 7 },
     { ...SIGNED, policyHash: 'not-a-64-hex-hash' },
     { ...SIGNED, signature: '' },
+    { ...SIGNED, signature: '   ' },
+    { ...SIGNED, signature: '\t\n' },
   ];
 
   for (const [index, value] of FORMAT_CASES.entries()) {
@@ -823,6 +825,20 @@ describe('whitespace-only gate versions', () => {
         reason: 'bad-format',
       });
       const badAnchor = { ...validAnchor, gateVersion };
+      expect(isLedgerAnchor(badAnchor)).toBe(false);
+      expect(verifyLedgerAnchor(badAnchor, KEY.publicKeyPem)).toMatchObject({
+        ok: false,
+        reason: 'bad-format',
+      });
+    }
+    for (const signature of ['', '   ', '\t\n', '\u00a0', '\u2003']) {
+      const badAttestation = { ...validAttestation, signature };
+      expect(isAttestation(badAttestation)).toBe(false);
+      expect(verifyAttestation(badAttestation, KEY.publicKeyPem)).toMatchObject({
+        ok: false,
+        reason: 'bad-format',
+      });
+      const badAnchor = { ...validAnchor, signature };
       expect(isLedgerAnchor(badAnchor)).toBe(false);
       expect(verifyLedgerAnchor(badAnchor, KEY.publicKeyPem)).toMatchObject({
         ok: false,
